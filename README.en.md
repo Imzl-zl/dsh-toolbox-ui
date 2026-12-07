@@ -172,11 +172,11 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 | Item | Verified |
 |---|---|
-| DeepSeek Harness | Admission support starts at `0.2.1-rc.5`; verified `0.2.1-rc.5` (Cordis 4.0.5 / Loader 1.0.6), `0.2.2-rc.3` and `0.2.2-rc.5` (the latter two both Cordis 4.1.0 / Loader 1.1.0). Older hosts remain historical regression targets, not part of the current release support surface. |
+| DeepSeek Harness | Admission support starts at `0.2.1-rc.5`; verified `0.2.1-rc.5` (Cordis 4.0.5 / Loader 1.0.6) and `0.2.2-rc.5` (Cordis 4.1.0 / Loader 1.1.0). Older hosts remain historical regression targets, not part of the current release support surface. |
 | Node.js | the runtime DSH ships with / supports |
 | Platform | Windows; Linux and macOS use the same DSH Web contract |
 
-Current release admission starts at **0.2.1-rc.5**: the 0.2.1 compatibility adapter and the 0.2.2 step-owned toolSet / standalone executor path are covered. Older hosts remain historical loader regression targets, not release admission targets; newer Loader/Include lifecycle behavior is validated as a matched host set.
+Current release admission starts at **0.2.1-rc.5**: the 0.2.1 compatibility adapter and the 0.2.2 step-owned toolSet / standalone executor path are covered. Older hosts remain historical loader regression targets, not release admission targets; the CI host matrix runs one representative leg per supported minor generation (`0.2.1-rc.5` floor and `0.2.2-rc.5` baseline) in isolated install trees with each host's declared Cordis/Loader set, and any red leg blocks publishing.
 
 ## Development
 

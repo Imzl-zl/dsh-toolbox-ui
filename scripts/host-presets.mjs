@@ -1,4 +1,6 @@
 // 宿主矩阵的腿清单——**唯一**的一份。
+// Note: 每个支持的宿主 minor 代次只留一条代表腿（下界 + 当前基线），不堆叠同代旧 RC
+// —— .agents/notes/implemented/2026-12-07-upstream-drift-and-host-window-policy.md
 //
 // 为什么单独成模块：这份表原本写在 `scripts/host-matrix.mjs` 的模块顶层，而那个文件被 import
 // 就会真的跑一遍安装（顶层有副作用），所以用例读不到它；`.github/workflows/ci.yml` 于是手抄了
@@ -17,6 +19,5 @@
 //     不靠 skip 把另一代跳过去。
 export const HOSTS = {
   '0.2.1-rc.5': { cordis: '~4.0.5', loader: '~1.0.6', include: '1.0.10', stepToolset: '0' },
-  '0.2.2-rc.3': { cordis: '~4.1.0', loader: '~1.1.0', include: '~1.1.0', stepToolset: '1' },
   '0.2.2-rc.5': { cordis: '~4.1.0', loader: '~1.1.0', include: '~1.1.0', stepToolset: '1' },
 }

@@ -43,7 +43,7 @@ const DEV_BASELINE = MATRIX_BASELINE || '0.2.2-rc.5'
 // 锁文件里解析出的具体版本。**从 DEV_BASELINE 推导**，不要另写一处：这里原本硬编码
 // /^0\.1\.5-rc\.2/，于是 bump 基线时就有了第二个真源。
 const DEV_BASELINE_VERSION = DEV_BASELINE.replace(/^[^0-9]*/, '')
-// Cordis 的已验窗口覆盖 0.2.1-rc.5 的 4.0.5 与 0.2.2 系列（rc.3 / rc.5）的 4.1.0；上界
+// Cordis 的已验窗口覆盖 0.2.1-rc.5 的 4.0.5 与 0.2.2 基线（rc.5）的 4.1.0；上界
 // 明确挡住下一代未验证的 4.2。
 const CORDIS_PEER = '>=4.0.5 <4.2.0'
 // dev 基线跟随已验证宿主（0.2.2-rc.5）自带的那一代（~4.1.0）：peer 窗口说的是"能装哪些"，

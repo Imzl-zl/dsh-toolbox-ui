@@ -62,6 +62,8 @@ async function boot({ base, patch, server }) {
     home: join(root, 'home'),
     startedBundles: [],
     overlays: [],
+    // DSH 0.2.3 renamed ProfileContext.overlays to overlayPaths; supply both for cross-generation fixtures.
+    overlayPaths: [],
     telemetryDisabledEnv: undefined,
   }
   const ctx = new Context()

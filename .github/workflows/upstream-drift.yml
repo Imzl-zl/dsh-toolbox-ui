@@ -2,6 +2,13 @@ name: upstream-drift
 
 # Runtime contracts are separate from the development pin assertions in ci.yml.
 # Every npm version gets a fresh job; source HEAD is a separate commit-identified candidate.
+#
+# Signal policy (.agents/notes/implemented/2026-12-07-upstream-drift-and-host-window-policy.md):
+# - Supported / candidate channels (baseline, latest, next) are blocking: a failure turns
+#   the workflow red immediately (including when an upcoming major/minor first lands on `next`).
+# - Preview channels (alpha-only versions and unreleased source HEAD) are advisory: they still run
+#   the full runtime suite and report drift in the job summary + warning annotations without causing
+#   weekly alert fatigue on unstable alpha churn.
 on:
   schedule:
     - cron: '0 3 * * 1'
@@ -32,7 +39,7 @@ jobs:
           const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
           const baseline = manifest.devDependencies['@deepseek-ai/dsh-agent']
           const targets = new Map()
-          for (const [label, version] of [['baseline', baseline], ['npm-rc', '0.2.2-rc.3'], ...['latest', 'next', 'alpha'].map(tag => [tag, tags[tag]])]) {
+          for (const [label, version] of [['baseline', baseline], ...['latest', 'next', 'alpha'].map(tag => [tag, tags[tag]])]) {
             if (version === undefined) {
               console.log(`::notice::npm channel ${label} is absent`)
               continue
@@ -42,20 +49,29 @@ jobs:
             target.labels.push(label)
             targets.set(version, target)
           }
-          const matrix = { include: [...targets.values()].map(target => ({ ...target, label: target.labels.join('+') })) }
+          const matrix = {
+            include: [...targets.values()].map(target => ({
+              ...target,
+              label: target.labels.join('+'),
+              advisory: target.labels.every(label => label === 'alpha'),
+            })),
+          }
           console.log(JSON.stringify(matrix, null, 2))
           appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\n`)
           NODE
 
   npm:
     needs: targets
-    name: npm ${{ matrix.version }} (${{ matrix.label }})
+    name: npm ${{ matrix.version }} (${{ matrix.label }})${{ matrix.advisory && ' [advisory]' || '' }}
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.advisory }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
     env:
       HOST_VERSION: ${{ matrix.version }}
+      HOST_LABEL: ${{ matrix.label }}
+      HOST_ADVISORY: ${{ matrix.advisory }}
       DSH_EXPECT_STEP_TOOLSET: ${{ matrix.modern }}
     steps:
       - uses: actions/checkout@v7
@@ -69,10 +85,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Resolve the complete matching host set
+      - id: resolve
+        name: Resolve the complete matching host set
         run: |
           node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from 'node:fs'
+          import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
           const version = process.env.HOST_VERSION
           const metadata = async (name, optional = false) => {
             const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/${version}`, { signal: AbortSignal.timeout(60000) })
@@ -80,17 +97,46 @@ jobs:
             if (!response.ok) throw new Error(`${name}@${version}: HTTP ${response.status}`)
             return response.json()
           }
+          // 0.2.2 ships dsh-tool-executor-{native,ptc}; 0.2.3+ replaced them with dsh-tool-registry-{native,ptc}.
+          // Probe by generation instead of blindly inheriting devDependencies from the baseline manifest.
+          const toolPackageGroups = [
+            { kind: 'tool-executor', names: ['@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-tool-executor-ptc'] },
+            { kind: 'tool-registry', names: ['@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-tool-registry-ptc'] },
+          ]
+          const optionalToolNames = new Set(toolPackageGroups.flatMap(group => group.names))
           const host = await metadata('@deepseek-ai/dsh')
           const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
           const names = new Set([
-            ...Object.keys(manifest.devDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-')),
-            ...Object.keys(manifest.peerDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-')),
+            ...Object.keys(manifest.devDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-') && !optionalToolNames.has(name)),
+            ...Object.keys(manifest.peerDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-') && !optionalToolNames.has(name)),
             '@deepseek-ai/dsh-system-prompt',
           ])
-          // These packages do not exist on the legacy baseline. Modern fixtures must import
-          // both executors successfully; a missing modern artifact must fail, not skip.
-          for (const name of ['@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-tool-executor-ptc']) {
-            if (await metadata(name, true)) names.add(name)
+          let toolPackageKind = 'none'
+          for (const group of toolPackageGroups) {
+            const present = []
+            for (const name of group.names) {
+              if (await metadata(name, true)) present.push(name)
+            }
+            if (present.length === group.names.length) {
+              toolPackageKind = group.kind
+              for (const name of present) names.add(name)
+              break
+            }
+            if (present.length > 0) {
+              throw new Error(`Incomplete ${group.kind} package set for ${version}: found ${present.join(', ')}`)
+            }
+          }
+          // Modern hosts must ship one complete tool presentation/registry pair; a missing modern artifact must fail, not skip.
+          if (process.env.DSH_EXPECT_STEP_TOOLSET === '1' && toolPackageKind === 'none') {
+            throw new Error(`No modern tool executor/registry package pair found on npm for ${version}`)
+          }
+          // Remove devDependencies from the disposable checkout that do not exist in the target generation,
+          // otherwise pnpm retains the baseline 0.2.2 copies and mixes two host generations in node_modules.
+          const staleToolPackages = [...optionalToolNames].filter(name => !names.has(name) && Object.hasOwn(manifest.devDependencies, name))
+          if (staleToolPackages.length > 0) {
+            for (const name of staleToolPackages) delete manifest.devDependencies[name]
+            writeFileSync('package.json', `${JSON.stringify(manifest, null, 2)}\n`)
+            rmSync('pnpm-lock.yaml', { force: true })
           }
           const specs = [...names].map(name => `${name}@${version}`)
           for (const name of ['@deepseek-ai/cordis', '@deepseek-ai/cordis-plugin-loader', '@deepseek-ai/cordis-plugin-include']) {
@@ -98,8 +144,16 @@ jobs:
             if (typeof range !== 'string' || range.length === 0) throw new Error(`Missing host dependency: ${name}`)
             specs.push(`${name}@${range}`)
           }
-          writeFileSync('host-package-specs.json', JSON.stringify({ version, integrity: host.dist.integrity, names: [...names], specs }, null, 2))
+          writeFileSync('host-package-specs.json', JSON.stringify({
+            version,
+            integrity: host.dist.integrity,
+            toolPackageKind,
+            staleToolPackages,
+            names: [...names],
+            specs,
+          }, null, 2))
           console.log(readFileSync('host-package-specs.json', 'utf8'))
+          appendFileSync(process.env.GITHUB_OUTPUT, `tool_package_kind=${toolPackageKind}\n`)
           NODE
       - name: Install DSH and Cordis / Loader / Include together
         run: |
@@ -124,7 +178,8 @@ jobs:
           const toolsRequire = createRequire(require.resolve('@deepseek-ai/dsh-tools'))
           assert.equal(toolsRequire.resolve('@deepseek-ai/cordis'), require.resolve('@deepseek-ai/cordis'), 'tools must use the same Cordis instance')
           NODE
-      - name: Run runtime contracts with a 60-second test timeout
+      - id: tests
+        name: Run runtime contracts with a 60-second test timeout
         run: |
           mkdir -p "$DSH_HOME" "$DSH_AGENTS_HOME"
           files=()
@@ -132,10 +187,32 @@ jobs:
             [[ "$file" == test/package-contract.test.mjs ]] || files+=("$file")
           done
           node --test --test-timeout=60000 "${files[@]}"
+      - name: Publish drift summary
+        if: always()
+        env:
+          RESOLVE_OUTCOME: ${{ steps.resolve.outcome }}
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          TOOL_PACKAGE_KIND: ${{ steps.resolve.outputs.tool_package_kind || 'unknown' }}
+        run: |
+          role=$([[ "$HOST_ADVISORY" == "true" ]] && echo "advisory" || echo "blocking")
+          {
+            echo "### npm \`$HOST_VERSION\` (\`$HOST_LABEL\`)"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Role | \`$role\` |"
+            echo "| Tool packages | \`$TOOL_PACKAGE_KIND\` |"
+            echo "| Resolve | \`$RESOLVE_OUTCOME\` |"
+            echo "| Runtime tests | \`$TEST_OUTCOME\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$HOST_ADVISORY" == "true" && ( "$TEST_OUTCOME" != "success" || "$RESOLVE_OUTCOME" != "success" ) ]]; then
+            echo "::warning::Advisory upstream drift detected on npm $HOST_VERSION ($HOST_LABEL, tool packages: $TOOL_PACKAGE_KIND, resolve: $RESOLVE_OUTCOME, tests: $TEST_OUTCOME)."
+          fi
 
   source-head:
-    name: source HEAD candidate (not an npm release)
+    name: source HEAD candidate (not an npm release) [advisory]
     runs-on: ubuntu-latest
+    continue-on-error: true
     env:
       DSH_EXPECT_STEP_TOOLSET: '1'
     steps:
@@ -157,13 +234,17 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Identify and build the source candidate
+      - id: build
+        name: Identify and build the source candidate
         working-directory: upstream
         run: |
-          echo "source candidate commit: $(git rev-parse HEAD)"
+          commit=$(git rev-parse HEAD)
+          echo "source candidate commit: $commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
           pnpm install --frozen-lockfile
           pnpm run build:artifacts --profile official
-      - name: Stage plugin tests within the built source dependency tree
+      - id: stage
+        name: Stage plugin tests within the built source dependency tree
         run: |
           fixture="$GITHUB_WORKSPACE/upstream/.plugin-contracts/toolbox"
           mkdir -p "$fixture" "$DSH_HOME" "$DSH_AGENTS_HOME"
@@ -180,30 +261,64 @@ jobs:
           npm install --prefix "$fixture" --workspaces=false --ignore-scripts --package-lock=false --legacy-peer-deps
           cp "$RUNNER_TEMP/plugin-package.json" "$fixture/package.json"
           node --input-type=module - "$fixture" <<'NODE'
-          import { globSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs'
+          import { appendFileSync, globSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
           import { dirname, resolve } from 'node:path'
           const fixture = process.argv[2]
           const source = resolve('upstream')
           const root = JSON.parse(readFileSync(resolve(source, 'package.json'), 'utf8'))
           const plugin = JSON.parse(readFileSync(resolve(fixture, 'package.json'), 'utf8'))
-          const required = new Set([
-            ...Object.keys(plugin.devDependencies).filter(name => name.startsWith('@deepseek-ai/')),
-            ...Object.keys(plugin.peerDependencies).filter(name => name.startsWith('@deepseek-ai/')),
-            '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-tool-executor-ptc',
-          ])
+          const toolPackageGroups = [
+            { kind: 'tool-executor', names: ['@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-tool-executor-ptc'] },
+            { kind: 'tool-registry', names: ['@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-tool-registry-ptc'] },
+          ]
+          const optionalToolNames = new Set(toolPackageGroups.flatMap(group => group.names))
+          const workspaceDirs = new Map()
           for (const pattern of root.workspaces) {
             for (const path of globSync(`${pattern}/package.json`, { cwd: source })) {
               const absolute = resolve(source, path)
               const manifest = JSON.parse(readFileSync(absolute, 'utf8'))
-              if (!required.delete(manifest.name)) continue
-              const link = resolve(fixture, 'node_modules', manifest.name)
-              mkdirSync(dirname(link), { recursive: true })
-              symlinkSync(dirname(absolute), link, 'dir')
+              if (manifest.name) workspaceDirs.set(manifest.name, dirname(absolute))
             }
           }
-          if (required.size) throw new Error(`Missing source packages: ${[...required].join(', ')}`)
+          const required = new Set([
+            ...Object.keys(plugin.devDependencies).filter(name => name.startsWith('@deepseek-ai/') && !optionalToolNames.has(name)),
+            ...Object.keys(plugin.peerDependencies).filter(name => name.startsWith('@deepseek-ai/') && !optionalToolNames.has(name)),
+            '@deepseek-ai/dsh-system-prompt',
+          ])
+          let toolPackageKind = 'none'
+          for (const group of toolPackageGroups) {
+            const present = group.names.filter(name => workspaceDirs.has(name))
+            if (present.length === group.names.length) {
+              toolPackageKind = group.kind
+              for (const name of present) required.add(name)
+              break
+            }
+            if (present.length > 0) {
+              throw new Error(`Incomplete ${group.kind} source package set: found ${present.join(', ')}`)
+            }
+          }
+          if (toolPackageKind === 'none') {
+            throw new Error('Missing source tool packages: neither dsh-tool-executor-{native,ptc} nor dsh-tool-registry-{native,ptc} was found')
+          }
+          const missing = []
+          const linked = []
+          for (const name of required) {
+            const target = workspaceDirs.get(name)
+            if (!target) {
+              missing.push(name)
+              continue
+            }
+            const link = resolve(fixture, 'node_modules', name)
+            mkdirSync(dirname(link), { recursive: true })
+            symlinkSync(target, link, 'dir')
+            linked.push(name)
+          }
+          if (missing.length) throw new Error(`Missing source packages: ${missing.join(', ')}`)
+          writeFileSync(resolve(fixture, '.source-host-packages.json'), JSON.stringify({ toolPackageKind, names: linked.sort() }, null, 2))
+          appendFileSync(process.env.GITHUB_OUTPUT, `tool_package_kind=${toolPackageKind}\n`)
           NODE
-      - name: Verify source identities and run candidate contracts
+      - id: tests
+        name: Verify source identities and run candidate contracts
         working-directory: upstream/.plugin-contracts/toolbox
         run: |
           node --input-type=module <<'NODE'
@@ -212,12 +327,8 @@ jobs:
           import { createRequire } from 'node:module'
           import { resolve, sep } from 'node:path'
           const require = createRequire(import.meta.url)
-          const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
           const source = realpathSync(resolve('../..')) + sep
-          const names = new Set([
-            ...Object.keys(manifest.devDependencies).filter(name => name.startsWith('@deepseek-ai/')),
-            '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-tool-executor-ptc',
-          ])
+          const { names } = JSON.parse(readFileSync('.source-host-packages.json', 'utf8'))
           for (const name of names) {
             const path = realpathSync(require.resolve(`${name}/package.json`))
             assert.ok(path.startsWith(source) && !path.includes(`${sep}node_modules${sep}.pnpm${sep}`), `${name} must come from source HEAD: ${path}`)
@@ -231,3 +342,25 @@ jobs:
             [[ "$file" == test/package-contract.test.mjs ]] || files+=("$file")
           done
           node --test --test-timeout=60000 "${files[@]}"
+      - name: Publish source HEAD drift summary
+        if: always()
+        env:
+          SOURCE_COMMIT: ${{ steps.build.outputs.commit || 'unknown' }}
+          STAGE_OUTCOME: ${{ steps.stage.outcome }}
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          TOOL_PACKAGE_KIND: ${{ steps.stage.outputs.tool_package_kind || 'unknown' }}
+        run: |
+          {
+            echo "### source HEAD (\`${SOURCE_COMMIT:0:8}\`)"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Role | \`advisory\` |"
+            echo "| Commit | \`$SOURCE_COMMIT\` |"
+            echo "| Tool packages | \`$TOOL_PACKAGE_KIND\` |"
+            echo "| Stage | \`$STAGE_OUTCOME\` |"
+            echo "| Runtime tests | \`$TEST_OUTCOME\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$TEST_OUTCOME" != "success" || "$STAGE_OUTCOME" != "success" ]]; then
+            echo "::warning::Advisory upstream drift detected on source HEAD ($SOURCE_COMMIT, tool packages: $TOOL_PACKAGE_KIND, stage: $STAGE_OUTCOME, tests: $TEST_OUTCOME)."
+          fi

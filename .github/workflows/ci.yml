@@ -60,7 +60,6 @@ jobs:
       matrix:
         include:
           - host: 0.2.1-rc.5
-          - host: 0.2.2-rc.3
           - host: 0.2.2-rc.5
     steps:
       - uses: actions/checkout@v7

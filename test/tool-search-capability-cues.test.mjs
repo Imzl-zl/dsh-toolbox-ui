@@ -10,6 +10,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import Tools from '@deepseek-ai/dsh-tools'
 import { installToolSearchRuntime, instructionFingerprint } from '../lib/tool-search-runtime.js'
 import { resolveToolLoadingPolicy } from '../lib/tool-loading-policy.js'
+import { PROJECTION_KEY } from '../lib/tool-search-state.js'
 
 const require = createRequire(import.meta.url)
 const toolsRequire = createRequire(require.resolve('@deepseek-ai/dsh-tools'))
@@ -45,8 +46,13 @@ async function createHost(t, { presentation = 'native', rows = BASE, own = [{ ..
   const projectionHandles = new Set()
   // The host persistence boundary stores actual v2 metadata produced by execute below.
   // It supplies no pre-selected discovery names and does not render capabilities.
+  // Route by projection key so host-owned projections (e.g. SystemPrompt admissions on 0.2.3+)
+  // keep their own state and lifecycle without colliding with plugin handle tracking.
   ctx.provide('sessionProjections', {
-    async register() {
+    async register(def) {
+      if (def?.key !== PROJECTION_KEY) {
+        return { stateOf: () => def?.init?.(), async dispose() {} }
+      }
       const handle = {
         stateOf: (session) => persisted.get(session),
         async dispose() { projectionHandles.delete(handle) },
@@ -54,7 +60,7 @@ async function createHost(t, { presentation = 'native', rows = BASE, own = [{ ..
       projectionHandles.add(handle)
       return handle
     },
-    stateOf: (session) => persisted.get(session),
+    stateOf: (session, key) => (key === undefined || key === PROJECTION_KEY ? persisted.get(session) : undefined),
   })
   ctx.provide('loader', { import: importHost })
   await ctx.plugin(SystemPrompt)

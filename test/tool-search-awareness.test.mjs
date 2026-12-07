@@ -8,6 +8,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import Tools from '@deepseek-ai/dsh-tools'
 import { installToolSearchRuntime } from '../lib/tool-search-runtime.js'
 import { capabilityCues } from '../lib/tool-discovery-cues.js'
+import { PROJECTION_KEY } from '../lib/tool-search-state.js'
 
 const require = createRequire(import.meta.url)
 const fromTools = createRequire(require.resolve('@deepseek-ai/dsh-tools'))
@@ -33,7 +34,10 @@ async function fixture(t, { presentation = 'native', definitions = rows } = {}) 
   const persisted = new Map()
   ctx.provide('loader', { import: importer })
   ctx.provide('sessionProjections', {
-    async register() {
+    async register(def) {
+      if (def?.key !== PROJECTION_KEY) {
+        return { stateOf: () => def?.init?.(), async dispose() {} }
+      }
       return { stateOf: (session) => persisted.get(session), async dispose() {} }
     },
   })

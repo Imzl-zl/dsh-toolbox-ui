@@ -591,6 +591,68 @@ test('workspace MCPs resolve through the host loader rather than the plugin own 
   }
 })
 
+test('two workspaces with the same serverName get distinct Cordis 4.2 symbol root keys when dsh-scope does not match', async () => {
+  const { installAgentRuntime: install, workspaceMountErrorsView } = await import('../lib/workspace-runtime.js')
+  const cordisRoot = Symbol.for('cordis.root')
+  const fixture = await createRuntimeFixture()
+  const wsB = await mkdtemp(join(tmpdir(), 'dsh-mcp-rt-b-'))
+  try {
+    await mkdir(join(wsB, '.dsh'), { recursive: true })
+    await writeFile(join(wsB, '.dsh', 'mcp.json'), JSON.stringify({
+      mcpServers: { db: { command: 'run-db-b' } },
+    }, null, 2))
+    const sharedRoot = fixture.ctx
+    fixture.ctx[cordisRoot] = sharedRoot
+    const activeByOwner = new WeakMap()
+    const owners = []
+    const scopeMod = {
+      createScope(parent) {
+        const scopedCtx = Object.assign(Object.create(parent), {
+          plugin(_plugin, config) {
+            // Mirrors Cordis 4.2 mcp-client serverName dedup when scopeOf(ctx) returns undefined.
+            const owner = this[cordisRoot]
+            owners.push(owner)
+            let names = activeByOwner.get(owner)
+            if (!names) { names = new Set(); activeByOwner.set(owner, names) }
+            if (names.has(config.serverName)) {
+              const rejected = Promise.reject(new Error(`mcp-client: serverName "${config.serverName}" is already in use by another mcp-client instance — pick a unique serverName in cordis.yml`))
+              rejected.catch(() => {})
+              return rejected
+            }
+            names.add(config.serverName)
+            const fiber = Promise.resolve()
+            fiber.catch = () => fiber
+            return fiber
+          },
+          extend(meta = {}) { return Object.assign(Object.create(this), meta) },
+        })
+        return { ctx: scopedCtx, dispose() {} }
+      },
+    }
+    fixture.ctx.loader.import = async (name) => {
+      if (name === '@deepseek-ai/dsh-scope') return scopeMod
+      return { apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }
+    }
+    install(fixture.ctx)
+    const createdA = await fixture.agentsService.create({ setup: undefined })
+    await createdA.setup(fixture.agentCtx, fixture.agentCtx.sessionAgent)
+    const sessionB = makeSession(fixture, 'cordis42-b')
+    sessionB.sessionAgent.session.header.cwd = wsB
+    const createdB = await fixture.agentsService.create({ setup: undefined })
+    await createdB.setup(sessionB, sessionB.sessionAgent)
+
+    assert.deepEqual(workspaceMountErrorsView(fixture.wsRoot), [])
+    assert.deepEqual(workspaceMountErrorsView(wsB), [])
+    assert.equal(owners.length, 2)
+    assert.notEqual(owners[0], sharedRoot)
+    assert.notEqual(owners[1], sharedRoot)
+    assert.notEqual(owners[0], owners[1])
+  } finally {
+    await fixture.cleanup()
+    await rm(wsB, { recursive: true, force: true })
+  }
+})
+
 // 挂载点是官方的 agent/created 串行监听器：安装只订阅事件，宿主服务一个字节都不动；
 // cleanup 注销订阅。（旧实现包装 agents.create/resume，那条路已删除。）
 // 就绪预算是给"首轮"的，不是给"每次写盘"的：挂载要在预算内等就绪，而配置对齐
