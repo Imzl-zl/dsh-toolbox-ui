@@ -1610,3 +1610,152 @@ test('目录没被截断时不留截断日志', async () => {
   }
 })
 
+// ── 分层返回：尾部候选只列名字（省上下文但不丢召回）────────────────────────
+//
+// 20 个工具、maxResults 默认 10：前 10 条给完整 schema 并加载，余下只出现在 alsoMatching，
+// 一句话都不加载。三条不变量：① 不进发现集；② 守卫照旧拒；③ `select:` 取到后才可用。
+
+test('alsoMatching：尾部候选只给名字与用途，不加载、不进发现集', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const value = await fixture.registered.get('tool_search').execute({ query: 'browser work' }, { agent: fixture.agent })
+    assert.equal(value.matches.length, 10, '前 10 条照旧给完整 schema')
+    assert.equal(value.discoveredTools.length, 10)
+    // 20 条全命中 → 尾部 8 条（MORE_MATCH_LIMIT），只给 name + purpose。
+    assert.equal(value.alsoMatching.length, 8)
+    const loaded = new Set(value.matches.map((match) => match.name))
+    for (const entry of value.alsoMatching) {
+      assert.equal(loaded.has(entry.name), false, '尾部候选不得重复出现在 matches 里')
+      assert.equal(value.discoveredTools.includes(entry.name), false, '尾部候选不是本次新发现')
+      assert.equal(value.discoverySnapshot.orderedNames.includes(entry.name), false, '尾部候选不进发现集')
+      assert.equal(Object.hasOwn(entry, 'parameters'), false, '尾部候选不给 schema')
+      assert.equal(Object.hasOwn(entry, 'signature'), false, '尾部候选不给签名')
+      assert.ok(typeof entry.purpose === 'string' || entry.purpose === null)
+    }
+    // 说清它未加载：否则模型会以为"这些也能直接调"，而守卫会拒——自相矛盾。
+    assert.match(value.instruction, /alsoMatching/)
+    assert.match(value.instruction, /not loaded/i)
+    assert.match(value.instruction, /select:/)
+    // 守卫照旧拒绝尾部候选（这正是"说清了"的证明）。
+    for (const entry of value.alsoMatching) {
+      assert.match(fixture.guards[0]({ name: entry.name, agent: fixture.agent }) ?? '', /deferred/)
+    }
+    // 取到之后才可用。
+    const picked = value.alsoMatching[0].name
+    const loadedValue = await fixture.registered.get('tool_search').execute({ query: `select:${picked}` }, { agent: fixture.agent })
+    assert.equal(loadedValue.matches[0].name, picked)
+    assert.equal(fixture.guards[0]({ name: picked, agent: fixture.agent }), undefined)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('alsoMatching：select 形态没有尾部候选；没有多出来的命中时字段不出现', async () => {
+  // 用三条描述互不重叠的夹具：`alpha` 只命中一条 ⇒ 没有尾部候选，
+  // 于是这个字段**整个不出现**（空数组会变成"有一个空的候选列表"这样一条假事实）。
+  const schemas = [
+    { name: 'mcp__jshook__alpha', description: 'handles alpha packets', parameters: null },
+    { name: 'mcp__jshook__beta', description: 'handles beta packets', parameters: null },
+    { name: 'mcp__jshook__gamma', description: 'handles gamma packets', parameters: null },
+  ]
+  const fixture = createFixture({ schemas, config: DEFER_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const selected = await search.execute({ query: 'select:mcp__jshook__alpha' }, { agent: fixture.agent })
+    assert.equal(Object.hasOwn(selected, 'alsoMatching'), false, 'select 按名字取，没有"尾部"这个概念')
+    const narrow = await search.execute({ query: 'alpha' }, { agent: fixture.agent })
+    assert.equal(narrow.matches.length, 1, '前提自检：这条查询只命中一个工具')
+    assert.equal(Object.hasOwn(narrow, 'alsoMatching'), false)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('alsoMatching：已发现的工具不进尾部候选（不把已加载的说成未加载）', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: { ...DEFER_CONFIG, maxResults: 3 } })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const first = await search.execute({ query: 'browser work' }, { agent: fixture.agent })
+    assert.equal(first.matches.length, 3)
+    assert.ok(first.alsoMatching.length > 0)
+    // 把第一批只加载了 3 个；第二次再查同一句话，已发现的 3 个不得出现在尾部候选里。
+    const second = await search.execute({ query: 'browser work' }, { agent: fixture.agent })
+    const discovered = new Set(second.discoverySnapshot.orderedNames)
+    for (const entry of second.alsoMatching ?? []) {
+      assert.equal(discovered.has(entry.name), false, `${entry.name} 已加载，不得出现在 alsoMatching`)
+    }
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+// ── select 落空：只读近名候选 ─────────────────────────────────────────────
+
+test('nearMatches：select 拼错时给只读近名候选，但不加载、不改发现集', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const value = await fixture.registered.get('tool_search').execute({ query: 'select:jshook_tool_1' }, { agent: fixture.agent })
+    // 协议本体不变：matches 仍是那条 found:false 的标记（既有断言按它钉住"单下划线不反拼"）。
+    assert.deepEqual(value.matches, [{ name: 'jshook_tool_1', found: false }])
+    assert.deepEqual(value.discoveredTools, [])
+    // 候选挂在顶层、随每条未命中给出 requested，模型才知道是谁的建议。
+    assert.equal(value.nearMatches.length, 1)
+    assert.equal(value.nearMatches[0].requested, 'jshook_tool_1')
+    assert.ok(value.nearMatches[0].candidates.length > 0)
+    for (const candidate of value.nearMatches[0].candidates) {
+      assert.equal(Object.hasOwn(candidate, 'parameters'), false, '近名候选只给名字与用途')
+      assert.match(fixture.guards[0]({ name: candidate.name, agent: fixture.agent }) ?? '', /deferred/, '近名候选没有被加载')
+    }
+    assert.match(value.instruction, /nearMatches/)
+    assert.match(value.instruction, /character for character/, '既有"逐字复制"的说法必须还在')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('nearMatches：一个字都不重合时不出现该字段（绝不返回"最像的那个"）', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const value = await fixture.registered.get('tool_search').execute({ query: 'select:zzzz_nothing' }, { agent: fixture.agent })
+    assert.deepEqual(value.matches, [{ name: 'zzzz_nothing', found: false }])
+    assert.equal(Object.hasOwn(value, 'nearMatches'), false)
+    assert.doesNotMatch(value.instruction, /nearMatches/)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+// ── 零命中的语种诊断 ─────────────────────────────────────────────────────
+
+test('零命中：查询含非拉丁字母且目录全英文时，回执点名"这些工具是英文的"', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const value = await fixture.registered.get('tool_search').execute({ query: '截图 浏览器' }, { agent: fixture.agent })
+    assert.equal(value.matches.length, 0)
+    // 既有契约不变：仍是那套"先抄名字、再换词"的配方。
+    assert.match(value.instruction, /may still exist/)
+    assert.match(value.instruction, /select:<name>/)
+    // 新增的定向那句：仅当目录整份都是英文时才说。
+    assert.match(value.instruction, /English/)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('零命中：目录里有中文描述时不再劝模型换英文（那是指错路）', async () => {
+  const schemas = [
+    { name: 'mcp__zh__shot', description: '截取当前屏幕的截图并保存', parameters: { type: 'object' } },
+    { name: 'mcp__zh__open', description: '打开浏览器页面', parameters: { type: 'object' } },
+  ]
+  const fixture = createFixture({ schemas, config: { deferServers: ['zh'], serverNames: ['zh'] } })
+  try {
+    // 查询用一段**对不上**的中文（不碰 description 里的任何词）→ 零命中。
+    const value = await fixture.registered.get('tool_search').execute({ query: '天气预报' }, { agent: fixture.agent })
+    assert.equal(value.matches.length, 0)
+    assert.match(value.instruction, /may still exist/)
+    assert.doesNotMatch(value.instruction, /named and described in English/)
+  } finally {
+    fixture.cleanup()
+  }
+})
+

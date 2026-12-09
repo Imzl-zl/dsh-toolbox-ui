@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   applyStem,
   buildCatalog,
+  contentTerms,
+  findNearToolNames,
   parseQuery,
   searchCatalog,
   stemToken,
@@ -341,3 +343,72 @@ test('searchCatalog select: 裸名大小写不敏感，缺失仍然原样回报 
   // 全名精确查询保持原行为（O(1) 查表，不进入后缀扫描）。
   assert.equal(searchCatalog(catalog, 'select:mcp__alpha__Take_Screenshot')[0].name, 'mcp__alpha__Take_Screenshot')
 })
+
+// ── 查询侧语法功能词（STOP_WORDS）──────────────────────────────────────────
+//
+// 缺陷本体：BM25 的 IDF 对任何出现过的词恒正，所以 "send a telegram message" 在没有任何
+// Telegram 工具时，仅凭 `a` 也会把一堆无关工具判成正分、塞满 maxResults。
+// 下面四条分别钉住：降噪生效、纯功能词返回空、内容词照旧、以及"名字是标识符不是语法"。
+
+test('contentTerms: 只去语法功能词，一个动作动词都不去', () => {
+  assert.deepEqual(contentTerms(['the', 'a', 'to', 'for', 'tool', 'tools', 'please']), [])
+  // 动作动词与领域名词必须原样保留——它们才是检索意图。
+  for (const token of ['get', 'set', 'list', 'read', 'run', 'find', 'search', 'create', 'delete', 'update', 'send', 'open', 'close', 'file', 'user', 'note']) {
+    assert.deepEqual(contentTerms([token]), [token], `${token} 不是语法功能词，不得被去掉`)
+  }
+})
+
+test('searchCatalog: 只有语法功能词的查询不再靠停用词凑出命中', () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__alpha__send_message', description: 'Send a message to a channel', parameters: null },
+    { name: 'mcp__alpha__create_file', description: 'Create a file in the workspace', parameters: null },
+  ])
+  // 旧行为：`a` / `the` 在两条描述里都出现，会给出正分并"命中"。
+  assert.deepEqual(searchCatalog(catalog, 'a the for'), [])
+  // 真内容词照旧命中。
+  assert.deepEqual(searchCatalog(catalog, 'send a message').map((match) => match.name), ['mcp__alpha__send_message'])
+  // 全是语法词 + 恰好是某个工具名：仍然确定性置顶（名字是标识符，不是语法）。
+  const named = buildCatalog([{ name: 'mcp__alpha__the', description: 'the', parameters: null }])
+  assert.deepEqual(searchCatalog(named, 'the').map((match) => match.name), ['mcp__alpha__the'])
+})
+
+test('searchCatalog: +server 的约束词不过滤（它是硬约束，不是检索意图）', () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__alpha__a', description: 'alpha a', parameters: null },
+    { name: 'mcp__beta__a', description: 'beta a', parameters: null },
+  ])
+  const matches = searchCatalog(catalog, '+beta the tool', 10, false)
+  assert.deepEqual(matches.map((match) => match.name), ['mcp__beta__a'], '约束词里含语法词也不得退回"整台服务器"')
+})
+
+// ── findNearToolNames：select 落空时的只读候选 ─────────────────────────────
+
+test('findNearToolNames: 只按名字 token 重合，不猜、不返回目录外的名字', () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__alpha__create_issue', description: 'ghost description with symbol words', parameters: null },
+    { name: 'mcp__alpha__create_file', description: 'd', parameters: null },
+    { name: 'mcp__beta__list_issues', description: 'd', parameters: null },
+  ])
+  // create_isue：只有 create 重合（issue 拼错），所以返回两条 create_*，且都不看描述。
+  const near = findNearToolNames(catalog, 'create_isue', 5, false)
+  assert.deepEqual(near.map((entry) => entry.name), ['mcp__alpha__create_file', 'mcp__alpha__create_issue'])
+  // 一个字都不重合 ⇒ 空数组，绝不返回"最像的那个"。
+  assert.deepEqual(findNearToolNames(catalog, 'zzzz_nothing', 5, false), [])
+  // 候选必须真的在目录里（返回的是目录条目，不是拼出来的名字）。
+  const names = new Set(catalog.keys())
+  for (const entry of near) assert.ok(names.has(entry.name))
+})
+
+test('findNearToolNames: 平手按 code-unit 序，同一输入在任何机器上同一顺序', () => {
+  const catalog = buildCatalog(['b', 'a', 'c'].map((suffix) => ({ name: `mcp__alpha__item_${suffix}`, description: 'd', parameters: null })))
+  const near = findNearToolNames(catalog, 'item', 5, false)
+  assert.deepEqual(near.map((entry) => entry.name), ['mcp__alpha__item_a', 'mcp__alpha__item_b', 'mcp__alpha__item_c'])
+})
+
+test('findNearToolNames: 各自带上来源描述（由调用方决定怎么裁剪）', () => {
+  const catalog = buildCatalog([{ name: 'mcp__alpha__read_note', description: 'Read one note from the vault.', parameters: null }])
+  assert.deepEqual(findNearToolNames(catalog, 'read_note_typo', 5, false), [
+    { name: 'mcp__alpha__read_note', description: 'Read one note from the vault.' },
+  ])
+})
+

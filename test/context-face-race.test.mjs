@@ -190,10 +190,10 @@ function createFixture(t, { observeConnection = false } = {}) {
       assert.ok(used, '必须断言真实详情卡片中的用量，而非空树或总览行')
       assert.equal(textOf(used), client.__contextRace.formatTokens(response.budget.used), '旧响应不得覆盖有效报告的用量')
     },
-    assertNoError() { assert.equal(byClass(render(), 'dsh-mcp-ctx-foot-err').length, 0, '旧错误不得覆盖有效报告状态') },
+    assertNoError() { assert.equal(byClass(render(), 'dsh-mcp-ctx-top-err').length, 0, '旧错误不得覆盖有效报告状态') },
     assertLoading(expected) {
       const tree = render()
-      const loading = byClass(tree, 'dsh-mcp-ctx-foot-live').length > 0
+      const loading = byClass(tree, 'dsh-mcp-ctx-top-live').length > 0
         || byClass(tree, 'dsh-mcp-ctx-empty').some((node) => textOf(node) === '正在读取上下文…')
       assert.equal(loading, expected, 'loading 只能由当前请求收尾')
     },
@@ -417,10 +417,10 @@ test('同 target：旧成功不能清除后发请求的错误', timeout, async (
   const current = await fixture.poll()
   current.fail(new Error('current poll disconnected'))
   await fixture.settle()
-  assert.equal(byClass(fixture.render(), 'dsh-mcp-ctx-foot-err').length, 1, '当前错误必须正常展示')
+  assert.equal(byClass(fixture.render(), 'dsh-mcp-ctx-top-err').length, 1, '当前错误必须正常展示')
   old.reply(reportFor('A', 220))
   await fixture.settle()
-  assert.equal(byClass(fixture.render(), 'dsh-mcp-ctx-foot-err').length, 1, '旧成功不能把当前错误改成健康状态')
+  assert.equal(byClass(fixture.render(), 'dsh-mcp-ctx-top-err').length, 1, '旧成功不能把当前错误改成健康状态')
 })
 
 for (const kind of ['success', 'result-error', 'rpc-error']) {

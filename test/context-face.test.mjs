@@ -837,8 +837,7 @@ test('上下文面：条目很多时明细与块图都封顶，并如实写出�
 
 
 // ── ⑦ 双语：措辞在客户端，所以英文界面不会漏中文 ──────────────────────────────
-test('上下文面：切成 English 后明细的措辞跟着翻（宿主只给事实）', async (t) => {
-  // 宿主曾把 "8 条消息" / "37 个工具的 schema" / "×37" 拼在报告里。中文界面看不出问题，
+test('上下文面：切成 English 后明细的措辞跟着翻（宿主只给事实）', async (t) => {  // 宿主曾把 "8 条消息" / "37 个工具的 schema" / "×37" 拼在报告里。中文界面看不出问题，
   // 英文界面原样漏中文——而两边的单测各自都是绿的（一边断言字符串、一边断言 DOM）。
   // 这条从**渲染结果**出发：数据照样是中文标题的会话，但界面文案必须是英文。
   const internals = loadInternals()
@@ -864,4 +863,71 @@ test('上下文面：切成 English 后明细的措辞跟着翻（宿主只给�
   } finally {
     internals.setLocaleActive(null)
   }
+})
+
+// ── ⑧ 「图 → 表」联动：图例是可点的筛选入口 ──────────────────────────────────
+//
+// 图与表是同一件事的两种视图（谁占着 × 具体是谁），所以它们并排；而"只看这一类"必须
+// 能从图上直接发起——窄列里的小色块点不到，图例才是可靠入口。这条钉住联动真的接上了。
+test('上下文面：点图例筛到该类，再点一次回到全部（图与表联动）', async (t) => {
+  const internals = loadInternals()
+  withUnmount(t, internals)
+  const { props, tree } = await mount(internals, REPORT)
+  const legend = collectAll(tree, (node) => node.props?.className === 'dsh-mcp-ctx-legend')[0]
+  const picks = collectAll(legend, (node) => typeof node.props?.className === 'string' && node.props.className.includes('pick'))
+  assert.ok(picks.length >= 3, `图例项要可点（实际 ${picks.length} 项）`)
+  // 剩余空间不是可筛的一类：它没有明细行，点了也筛不出东西。
+  assert.ok(picks.every((node) => !allText(node).includes('剩余空间')), '剩余空间不该是可点的筛选项')
+
+  const toolPick = picks.find((node) => allText(node).includes('工具定义'))
+  assert.ok(toolPick, '图例里要有「工具定义」这一项')
+  assert.equal(toolPick.props['aria-pressed'], false)
+  toolPick.props.onClick()
+  const filtered = internals.__render(internals.ContextFace, props)
+  const rows = collectAll(filtered, (node) => node.props?.className === 'dsh-mcp-ctx-row')
+  assert.equal(rows.length, 1, '点图例后明细只剩该类的行')
+  assert.match(allText(rows[0]), /工具定义/)
+  const selected = collectAll(filtered, (node) => typeof node.props?.className === 'string' && node.props.className.includes('pick') && node.props['aria-pressed'] === true)
+  assert.equal(selected.length, 1, '选中的图例项要报出 aria-pressed（不只靠颜色）')
+
+  // 再点一次回到「全部」——不是"切到下一类"。
+  collectAll(filtered, (node) => typeof node.props?.className === 'string' && node.props.className.includes('pick') && allText(node).includes('工具定义'))[0].props.onClick()
+  const restored = internals.__render(internals.ContextFace, props)
+  assert.equal(collectAll(restored, (node) => node.props?.className === 'dsh-mcp-ctx-row').length, 4, '再点一次回到全部（4 行）')
+})
+
+test('上下文面：比例总览条覆盖全部分类，段宽按值分配', async (t) => {
+  const internals = loadInternals()
+  withUnmount(t, internals)
+  const { tree } = await mount(internals, REPORT)
+  const strip = collectAll(tree, (node) => node.props?.className === 'dsh-mcp-ctx-strip')[0]
+  assert.ok(strip, '要有比例总览条')
+  const segs = collectAll(strip, (node) => typeof node.props?.className === 'string' && node.props.className.includes('dsh-mcp-ctx-strip-seg'))
+  // REPORT 里三类有量（系统/工具/工具结果/会话内容 = 4 类），0 值的不画。
+  assert.equal(segs.length, 4, `段的条数应等于有量的分类数（实际 ${segs.length}）`)
+  // 顺序与块图、图例同一个固定分类序（三者共用 CONTEXT_KIND_ORDER，不各排各的）。
+  const kinds = segs.map((seg) => ['system', 'tools', 'tool-result', 'attachment', 'conversation']
+    .find((kind) => String(seg.props.className).includes('kind-' + kind)))
+  assert.deepEqual(kinds, ['system', 'tools', 'tool-result', 'conversation'], '比例条的段顺序必须与分类顺序一致')
+  // flex-grow 就是值本身：工具结果（54K token）是四条里最大的，它必须也拿到最大的权重。
+  const grows = segs.map((seg) => Number(String(seg.props.style.flex).split(' ')[0]))
+  assert.ok(grows.every((value) => value > 0), '每段都要参与分配')
+  assert.equal(grows[kinds.indexOf('tool-result')], Math.max(...grows), '最大的一类要拿到最大的段宽')
+})
+
+test('上下文面：每轮柱分两层（缓存与新付）并标出首尾轮次', async (t) => {
+  const internals = loadInternals()
+  withUnmount(t, internals)
+  const { tree } = await mount(internals, REPORT)
+  const bars = collectAll(tree, (node) => node.props?.className === 'dsh-mcp-ctx-turn-bar')
+  assert.equal(bars.length, 2, 'REPORT 有两轮')
+  // 已用 324K、缓存读 320760 → 新付那一截约占 1%（仍要画出来，所以有下限）。
+  const fresh = collectAll(tree, (node) => node.props?.className === 'dsh-mcp-ctx-turn-fresh')
+  assert.equal(fresh.length, 2, '每根柱都要有"新付"那一层')
+  assert.ok(Number(String(fresh[0].props.style.height).replace('%', '')) >= 2, '极小的新增也要看得见')
+  // 首尾刻度：一屏几十根柱子时，"第 1 根是哪一轮"不写出来就得靠数。
+  const axis = collectAll(tree, (node) => node.props?.className === 'dsh-mcp-ctx-turn-axis')[0]
+  assert.ok(axis, '趋势图要有首尾轮次刻度')
+  assert.match(allText(axis), /第 1 轮/)
+  assert.match(allText(axis), /第 2 轮/)
 })
