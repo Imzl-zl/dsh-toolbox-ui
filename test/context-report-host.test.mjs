@@ -76,3 +76,40 @@ test('投影缺席时如实给 null，不把「没有」写成 0', async () => {
   assert.equal(report.tools.tokens, null, '宿主没给价格时要如实为空')
   assert.equal(report.tools.total, 2, '没有价格不影响工具数量本身')
 })
+
+test('自动视图只在多会话总览跳过详情；默认、指定、单会话和空状态契约不变', async () => {
+  const { ctx } = fakeHost({ projectionState: PROJECTION_STATE, pressure: { pressureTokens: 12, contextWindow: 100 } })
+  const session = ctx.get('sessions').list()[0]
+  const other = { ...session, id: 'recent', snapshotEvents: () => [
+    { type: 'request/header', seq: 1, time: 42 }, { type: 'turn/start', seq: 2, time: 43 },
+  ] }
+  let sessions = [session, other]
+  ctx.get('agents').list = () => sessions.map((session) => ({ session }))
+  ctx.get('sessions').list = () => sessions
+  let measures = 0
+  ctx.get('tokenMeter').measure = () => { measures++; return null }
+  const self = { ctx, catalogFacts: () => ({ budget: null, deferredServers: [], lastAssembly: null }) }
+  const load = (payload) => McpManagerGateway.prototype.contextReport.call(self, payload)
+
+  const full = await load({})
+  assert.equal(full.session.id, other.id)
+  assert.equal(measures, 1)
+  const summary = await load({ view: 'auto' })
+  assert.deepEqual(summary.sessions, full.sessions)
+  assert.equal(measures, 1, '总览不应回放任何会话的节点价格')
+  assert.equal(summary.view, 'overview')
+  assert.ok(!Object.hasOwn(summary, 'items') && !Object.hasOwn(summary, 'catalog'))
+  for (const [id, expected] of [[session.id, session.id], ['gone', other.id]]) {
+    const detail = await load({ view: 'auto', sessionId: id })
+    assert.equal(detail.session.id, expected)
+    assert.equal(detail.tools.tokens, 77)
+  }
+  sessions = [session]
+  const single = await load({ view: 'auto' })
+  assert.equal(single.session.id, session.id)
+  assert.equal(single.tools.tokens, 77)
+  sessions = []
+  const empty = await load({ view: 'auto' })
+  assert.equal(empty.empty, true)
+  assert.deepEqual(empty.sessions, [])
+})

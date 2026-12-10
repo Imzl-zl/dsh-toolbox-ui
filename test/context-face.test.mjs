@@ -362,6 +362,7 @@ test('上下文面：读不到"当前会话"时不瞎编 id，交给宿主默认
   // ⚠️ 不用 deepEqual({})：payload 是 VM realm 里造出来的对象，原型与测试 realm 不同，
   // 严格深比较会因原型不同而失败（看起来像"{} !== {}"）。断言字段本身。
   assert.equal(reports[0][1]?.sessionId, undefined, '读不到当前会话时不传 sessionId（不编一个假 id）')
+  assert.equal(reports[0][1]?.view, 'auto', '总览轮询必须请求按会话数选取轻量列表或完整详情')
 })
 
 test('上下文面：最近的工具搜索在这里（不在工具页），按时间倒序且点名/关键词分开', async (t) => {

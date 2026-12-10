@@ -1,5 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import Tools from '@deepseek-ai/dsh-tools'
 import { McpManagerGateway } from '../lib/index.js'
 
 // 回归（真机发现）：0.2.2 把 MCP 客户端的工具注册在**它自己的条目作用域**里，根的
@@ -80,3 +84,81 @@ test('工具加载面板：没有会话时也必须列出 MCP 条目作用域里
   assert.ok(names.includes('pwsh'), '已存在会话里的 pwsh 必须出现')
   assert.ok(names.includes('working_directory'), '根作用域的工具照常保留')
 })
+
+test('设置读取必须保留宿主对非 lossless 参数的错误，不能以元数据成功绕过', async () => {
+  const definition = { name: 'invalid_schema', description: 'invalid', parameters: { properties: { value: { const: 1n } } } }
+  // 直接使用真宿主的投影函数作为 oracle，不重写它的 JSON 校验。
+  const tools = { definitions: () => [definition], resolve() {}, schemas: Tools.prototype.schemas }
+  let expected
+  try { tools.schemas() } catch (error) { expected = error }
+  assert.ok(expected, '真宿主必须拒绝这份不可无损序列化的参数')
+  const self = {
+    ctx: { tools, loader: { entries: () => [] }, get: () => undefined },
+    globalToolLoading: { mode: 'legacy', groups: {}, tools: {} },
+    loadingPolicy: McpManagerGateway.prototype.loadingPolicy,
+    collectAvailableTools: McpManagerGateway.prototype.collectAvailableTools,
+  }
+  await assert.rejects(() => McpManagerGateway.prototype.toolLoadingSettings.call(self),
+    (error) => error.constructor === expected.constructor && error.message === expected.message)
+})
+
+for (const project of [false, true]) {
+  test(`工具设置只取一轮宿主元数据并保留${project ? '项目' : '全局'}继承、顺序和作用域`, async (t) => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dsh-policy-view-'))
+    t.after(() => rm(cwd, { recursive: true, force: true }))
+    const name = 'mcp__alpha__read'
+    await mkdir(join(cwd, '.dsh'))
+    await writeFile(join(cwd, '.dsh', 'mcp.json'), JSON.stringify({
+      mcpServers: {}, toolLoading: { tools: { [name]: 'resident' } },
+    }))
+    let enumerations = 0, schemaCopies = 0
+    const registry = (...names) => {
+      const definitions = names.map((name) => ({ name, description: name, parameters: { type: 'object' } }))
+      return { resolve() {}, definitions: () => definitions, schemas: () => { schemaCopies++; return structuredClone(definitions) } }
+    }
+    const entries = ['alpha', 'alpha__other'].map((serverName) => ({
+      options: { name: '@deepseek-ai/dsh-mcp-client', config: { serverName, defer: false } },
+      fiber: { ctx: { tools: registry('entry_only') } },
+    }))
+    const ambiguous = 'mcp__alpha__other__read'
+    const agents = [
+      { session: { header: { cwd } }, ctx: { tools: registry(name, 'same_project') } },
+      { session: { header: { cwd: tmpdir() } }, ctx: { tools: registry('different_project') } },
+    ]
+    const ctx = {
+      loader: { entries: () => { enumerations++; return entries } },
+      tools: registry('tool_search', name, ambiguous),
+      get: (key) => ({ agents: { list: () => agents }, workspaceRegistry: { list: () => [{ path: cwd }] } })[key],
+    }
+    const gateway = {
+      ctx, globalToolLoading: { mode: 'legacy', groups: {}, tools: { [name]: 'deferred' } },
+      customGroups: { readers: { tools: [name], policy: 'resident' } },
+      loadingPolicy: McpManagerGateway.prototype.loadingPolicy,
+      collectAvailableTools: McpManagerGateway.prototype.collectAvailableTools,
+    }
+    const load = () => project
+      ? McpManagerGateway.prototype.workspaceToolLoading.call(gateway, { wsPath: cwd })
+      : McpManagerGateway.prototype.toolLoadingSettings.call(gateway)
+    const view = await load()
+    assert.deepEqual(view.tools.map((row) => row.name), project
+      ? ['tool_search', name, ambiguous, 'same_project']
+      : ['tool_search', name, 'entry_only', 'same_project', 'different_project'])
+    const row = view.tools[1]
+    assert.deepEqual(row, {
+      name, owner: 'alpha', kind: 'mcp', description: name, protected: false,
+      policy: project ? 'resident' : 'deferred', reason: project ? 'project-tool' : 'global-tool',
+      inheritedPolicy: project ? 'deferred' : 'resident', inheritedReason: project ? 'global-tool' : 'user-group',
+    })
+    assert.equal(view.tools[0].protected, true)
+    assert.deepEqual(view.groups, [{ owner: 'alpha', configured: 'inherit', inherited: 'resident' }])
+    // 零复制会绕过上面的宿主错误校验；只要求每个原有来源投影一次，不按工具重读。
+    assert.deepEqual({ enumerations, schemaCopies }, { enumerations: 1, schemaCopies: project ? 2 : 5 })
+
+    // 同一个进程下一次读取就能看到新值，不等代次、TTL 或重连。
+    gateway.globalToolLoading = { ...gateway.globalToolLoading, tools: {} }
+    entries[0].options.config.defer = true
+    const next = await load()
+    assert.equal(next.groups[0].inherited, 'deferred')
+    assert.equal(project ? next.tools[1].inheritedReason : next.tools[1].reason, 'user-group')
+  })
+}
