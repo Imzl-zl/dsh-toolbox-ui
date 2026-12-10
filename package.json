@@ -1,7 +1,7 @@
 {
   "name": "dsh-toolbox-ui",
   "version": "1.16.1",
-  "description": "Responsive MCP management UI and skills manager for DeepSeek Harness Web — floating panel, JSON import, profile-backed Host Remote management, and a skill market with a hard license gate.",
+  "description": "Responsive MCP management UI and skills manager for DeepSeek Harness Web \u2014 floating panel, JSON import, profile-backed Host Remote management, and a skill market with a hard license gate.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Imzl-zl/dsh-toolbox-ui.git"
@@ -50,7 +50,8 @@
     "@deepseek-ai/dsh-scope": ">=0.2.1-rc.5 <0.3.0",
     "@deepseek-ai/dsh-skill": ">=0.2.1-rc.5 <0.3.0",
     "@deepseek-ai/dsh-tools": ">=0.2.1-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.2.1-rc.5 <0.3.0"
+    "@deepseek-ai/dsh-typert-protocol": ">=0.2.1-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-home-paths": ">=0.2.1-rc.5 <0.3.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
@@ -70,7 +71,8 @@
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "@deepseek-ai/dsh-typert-loader": "0.2.2-rc.5",
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@deepseek-ai/dsh-home-paths": "0.2.2-rc.5"
   },
   "dsh": {
     "bundle": {

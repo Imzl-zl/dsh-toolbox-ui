@@ -42,6 +42,9 @@ importers:
       '@deepseek-ai/dsh-atomic-write':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-home-paths':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/dsh-mcp-client':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(85ee72f7cb756c5cbec543f322525a85)

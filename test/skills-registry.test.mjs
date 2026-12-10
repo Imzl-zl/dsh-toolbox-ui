@@ -376,7 +376,7 @@ test('real registry winners stay distinct from install targets and disabled losi
   let providerFiber = ctx.plugin(providerPlugin, config)
   await providerFiber
   const host = {
-    get: (name) => ctx.get(name),
+    get: (name) => name === 'workspaceRegistry' ? { list: () => [{ path: project }] } : ctx.get(name),
     loader: { *entries() { yield { options: { name: '@deepseek-ai/dsh-skill-filesystem', config } } } },
   }
   const expectedCatalog = async () => {

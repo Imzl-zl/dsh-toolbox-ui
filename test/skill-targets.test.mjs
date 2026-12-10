@@ -19,7 +19,8 @@ import { listSkillViews, resolveSkillReference, resolveTargetReference, skillTar
 const PROVIDER = '@deepseek-ai/dsh-skill-filesystem'
 
 /** 造一个 loader 替身：provider 条目带着它的 config（真值就从这里取）。 */
-const ctxWith = (config) => ({
+const ctxWith = (config, workspaces = []) => ({
+  get: () => ({ list: () => workspaces.map(path => ({ path })) }),
   loader: { entries: () => [{ options: { name: PROVIDER, config } }] },
 })
 
@@ -87,7 +88,7 @@ test('六档位置都列出来，并按宿主 rank 排序', async () => {
   await mkdir(join(project, 'packages', 'inner'), { recursive: true })
 
   const { targets } = await skillTargetsView(
-    ctxWith({ dshHome, agentsHome, customSkillDirs: [custom], bundledSkillDir: bundled }),
+    ctxWith({ dshHome, agentsHome, customSkillDirs: [custom], bundledSkillDir: bundled }, [join(project, 'packages', 'inner')]),
     // 工作区给的是子目录：项目根必须往上找到 .git 那一层
     { workspaces: [join(project, 'packages', 'inner')] },
   )
@@ -152,7 +153,7 @@ test('同一个物理目录只列一次（DSH_HOME 与工作区重合时）', as
   await mkdir(join(project, '.dsh', 'skills'), { recursive: true })
 
   const { targets } = await skillTargetsView(
-    ctxWith({ dshHome: join(project, '.dsh'), agentsHome: join(base, 'agents-home') }),
+    ctxWith({ dshHome: join(project, '.dsh'), agentsHome: join(base, 'agents-home') }, [project]),
     { workspaces: [project] },
   )
   const skillsRoot = join(project, '.dsh', 'skills')
@@ -174,7 +175,7 @@ test('includeDefaultRoots=false 时不列默认位置（与 provider 的 roots �
   const base = await tempRoot()
   const custom = join(base, 'only-custom')
   const { targets } = await skillTargetsView(
-    ctxWith({ includeDefaultRoots: false, dshHome: base, agentsHome: base, customSkillDirs: [custom], bundledSkillDir: join(base, 'b') }),
+    ctxWith({ includeDefaultRoots: false, dshHome: base, agentsHome: base, customSkillDirs: [custom], bundledSkillDir: join(base, 'b') }, [base]),
     { workspaces: [base] },
   )
   assert.deepEqual(targets.map((t) => t.source), ['custom', 'bundled'],
@@ -213,7 +214,7 @@ test('同一个项目根只列一次，且不因找不到 provider 条目而失�
   const project = join(base, 'proj')
   await mkdir(join(project, '.git'), { recursive: true })
   // 两个工作区指向同一个项目（子目录 + 根）→ 项目位置只该出现一次
-  const { targets } = await skillTargetsView(ctxWith({ dshHome: base, agentsHome: base }), {
+  const { targets } = await skillTargetsView(ctxWith({ dshHome: base, agentsHome: base }, [project, join(project, 'sub')]), {
     workspaces: [project, join(project, 'sub')],
   })
   assert.equal(targets.filter((t) => t.source === 'project-dsh').length, 1)

@@ -21,6 +21,7 @@ const dshHostPackages = [
   '@deepseek-ai/dsh-mcp-client',
   '@deepseek-ai/dsh-scope',
   '@deepseek-ai/dsh-skill',
+  '@deepseek-ai/dsh-home-paths',
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-typert-protocol',
 ]

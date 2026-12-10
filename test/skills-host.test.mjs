@@ -363,6 +363,7 @@ test('merges project skills per workspace without duplicating globals', async ()
     { name: 'zhanggui', description: 'g', source: 'user-agents', provider: 'filesystem', invocation: {} },
   ]
   const ctx = skillsHost({
+    workspaceRegistry: { list: () => ['/ws/a', '/ws/b'].map(path => ({ path })) },
     skills: {
       async list(options = {}) {
         calls.push(options.cwd)
@@ -1055,7 +1056,7 @@ test('the three mutating RPCs take effect in the running host, not only on disk'
   // 宿主替身只补 loader（RPC 的引用核对要读 provider config）——`skills` 是**真的** ctx.skills，
   // 所以路径与真机逐字相同（skills-registry 的 skillsService 问的就是 ctx.get('skills')）。
   const hostCtx = {
-    get: (name) => ctx.get(name),
+    get: (name) => name === 'workspaceRegistry' ? { list: () => [workspace, nested].map(path => ({ path })) } : ctx.get(name),
     loader: { entries: () => [{ options: { name: '@deepseek-ai/dsh-skill-filesystem', config: { dshHome, agentsHome } } }] },
   }
 
@@ -1385,7 +1386,7 @@ test('the user-reported shape: linked skill dirs + DSH_HOME inside the workspace
   }, { dshHome, agentsHome, watch: false })
   await fiber
   const hostCtx = {
-    get: (name) => ctx.get(name),
+    get: (name) => name === 'workspaceRegistry' ? { list: () => [workspace, nested].map(path => ({ path })) } : ctx.get(name),
     loader: {
       entries: () => [{
         options: { name: '@deepseek-ai/dsh-skill-filesystem', config: { dshHome, agentsHome } },
@@ -1517,7 +1518,7 @@ test('the user shape with MISMATCHED disk names: every operation works and only 
   }, { dshHome, agentsHome, watch: false })
   await fiber
   const hostCtx = {
-    get: (name) => ctx.get(name),
+    get: (name) => name === 'workspaceRegistry' ? { list: () => [workspace, nested].map(path => ({ path })) } : ctx.get(name),
     loader: {
       entries: () => [{
         options: { name: '@deepseek-ai/dsh-skill-filesystem', config: { dshHome, agentsHome } },
