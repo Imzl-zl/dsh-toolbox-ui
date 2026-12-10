@@ -397,6 +397,15 @@ test('reads a skill body and its on-disk invocation in the same read', async () 
     assert.match(document.text, /body/)
     assert.deepEqual(document.invocation, { modelInvocable: true, userInvocable: true },
       '没写这两个字段时就是宿主默认值（都能调用）')
+    assert.deepStrictEqual(document.diagnosed, diagnoseSkill(document.text),
+      '完整诊断必须与正文同读返回，元数据消费者不应再解析同一份字节')
+    assert.strictEqual(document.invocation, document.diagnosed.invocation,
+      '调用权限与完整诊断共享同一次解析的结果')
+    await writeFile(target.path, '---\nname: changed\ndescription: new\ndisable-model-invocation: true\n---\n\nnew body\n')
+    const next = await readSkillDocument(target)
+    assert.equal(next.diagnosed.name, 'changed', '下一次读取立即看到新正文，不能新增陈旧诊断缓存')
+    assert.equal(next.invocation.modelInvocable, false)
+    assert.equal(document.diagnosed.name, 'zhanggui', '旧读取结果仍与旧正文配套')
   } finally {
     await rm(root, { recursive: true, force: true })
   }
