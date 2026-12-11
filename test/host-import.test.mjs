@@ -12,7 +12,7 @@ async function createProfileFixture(content, extraEntries = [], { live = null } 
   const patchPath = join(root, 'cordis.patch.yml')
   await writeFile(rootConfig, '[]\n')
   await writeFile(patchPath, content)
-  const entries = [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } }, ...extraEntries]
+  const entries = [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } }, ...extraEntries]
   // 真 loader 的 Entry 一定有 update()——setDisabled 与 update(spec) 改连接字段时在生产里就走它。
   // 桩上补一个最小实现（merge options，即 loader 的 replaceKeys 语义），否则这两条 RPC 路径
   // 在桩上会以 "entry.update is not a function" 炸掉，而那不是产品缺陷、是夹具不忠实。

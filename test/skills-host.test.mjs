@@ -49,7 +49,7 @@ test('MCP panel still activates on a real cordis Context when skills is absent',
       name: 'host-stub',
       apply(inner) {
         inner.provide('loader', {
-          entries: () => [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
+          entries: () => [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
         })
         // 工具服务的最小可用 mock：schemas 供 toolInventory/workspace 用，register/guard 供
         // ToolSearch 装配用（真实宿主恒提供三者——dsh-tools 服务契约）。
@@ -89,7 +89,7 @@ test('mounting the plugin exposes the skills service without a second patch entr
       name: 'host-stub',
       apply(inner) {
         inner.provide('loader', {
-          entries: () => [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
+          entries: () => [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
         })
         inner.provide('tools', { schemas: () => [], register: () => () => {}, guard: () => () => {} })
         inner.provide('skills', {
@@ -242,7 +242,7 @@ test('the handover probe ignores unrelated loader entries', async () => {
     loader: {
       entries: () => [
         { options: { id: 'mcp-manager-ui', name: 'dsh-toolbox-ui' } },
-        { options: { id: 'include', name: 'cordis:include' } },
+        { id: 'include', options: { id: 'include', name: 'cordis:include' } },
         { options: { id: 'mcp-github', name: '@deepseek-ai/dsh-mcp-client' } },
         { options: { id: 'skills-fs', name: 'skill-filesystem' } },
       ],
@@ -363,6 +363,7 @@ test('merges project skills per workspace without duplicating globals', async ()
     { name: 'zhanggui', description: 'g', source: 'user-agents', provider: 'filesystem', invocation: {} },
   ]
   const ctx = skillsHost({
+    workspaceRegistry: { list: () => ['/ws/a', '/ws/b'].map(path => ({ path })) },
     skills: {
       async list(options = {}) {
         calls.push(options.cwd)
@@ -1055,7 +1056,7 @@ test('the three mutating RPCs take effect in the running host, not only on disk'
   // 宿主替身只补 loader（RPC 的引用核对要读 provider config）——`skills` 是**真的** ctx.skills，
   // 所以路径与真机逐字相同（skills-registry 的 skillsService 问的就是 ctx.get('skills')）。
   const hostCtx = {
-    get: (name) => ctx.get(name),
+    get: (name) => name === 'workspaceRegistry' ? { list: () => [workspace, nested].map(path => ({ path })) } : ctx.get(name),
     loader: { entries: () => [{ options: { name: '@deepseek-ai/dsh-skill-filesystem', config: { dshHome, agentsHome } } }] },
   }
 
@@ -1385,7 +1386,7 @@ test('the user-reported shape: linked skill dirs + DSH_HOME inside the workspace
   }, { dshHome, agentsHome, watch: false })
   await fiber
   const hostCtx = {
-    get: (name) => ctx.get(name),
+    get: (name) => name === 'workspaceRegistry' ? { list: () => [workspace, nested].map(path => ({ path })) } : ctx.get(name),
     loader: {
       entries: () => [{
         options: { name: '@deepseek-ai/dsh-skill-filesystem', config: { dshHome, agentsHome } },
@@ -1517,7 +1518,7 @@ test('the user shape with MISMATCHED disk names: every operation works and only 
   }, { dshHome, agentsHome, watch: false })
   await fiber
   const hostCtx = {
-    get: (name) => ctx.get(name),
+    get: (name) => name === 'workspaceRegistry' ? { list: () => [workspace, nested].map(path => ({ path })) } : ctx.get(name),
     loader: {
       entries: () => [{
         options: { name: '@deepseek-ai/dsh-skill-filesystem', config: { dshHome, agentsHome } },

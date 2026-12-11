@@ -100,8 +100,8 @@ export async function waitFor(predicate, timeoutMs = WAIT_MS) {
 /**
  * @param {string} patchBody - 写进 cordis.patch.yml 的初始内容（插件只认这个文件）。
  */
-export async function createLoaderHost(patchBody) {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-o1-loader-'))
+export async function createLoaderHost(patchBody, { profileParent = tmpdir() } = {}) {
+  const root = await mkdtemp(join(profileParent, 'dsh-o1-loader-'))
   const patch = join(root, 'cordis.patch.yml')
   const baseConfig = join(root, 'cordis.yml')
   const home = join(root, 'home')
@@ -109,10 +109,11 @@ export async function createLoaderHost(patchBody) {
   await writeFile(patch, patchBody)
   await writeFile(baseConfig, '[]\n')
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'dsh-profile-test', version: '0.0.0' }, null, 2))
-  // profile 目录里的宿主包解析路径：真实 profile 的 node_modules 就是启动器装出来的那一份。
-  // 没有它，include 子树按自己的 baseUrl（= profile 目录）解析 `@deepseek-ai/dsh-mcp-client`
-  // 会失败——那是夹具缺东西，不是被测代码的问题。
-  await symlink(join(import.meta.dirname, '..', 'node_modules'), join(root, 'node_modules'), 'junction')
+  // A profile beneath the checkout resolves Host packages through the normal ancestor search;
+  // external temp profiles still receive the same node_modules link as before.
+  if (profileParent === tmpdir()) {
+    await symlink(join(import.meta.dirname, '..', 'node_modules'), join(root, 'node_modules'), 'junction')
+  }
   const profileContext = {
     name: 'test',
     dir: root,

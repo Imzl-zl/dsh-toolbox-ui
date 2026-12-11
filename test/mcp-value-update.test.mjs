@@ -234,7 +234,7 @@ test('the global Host update uses current-entry references and preserves lifecyc
   await writeFile(base, '[]\n')
   await writeFile(path, original)
   const entry = { options: { id: 'mcp-kept', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'kept', transport: 'stdio', command: { __jsExpr: 'process.execPath' } } }, disabled: false, fiber: { state: 2 } }
-  const entries = [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(base).href } } }, entry]
+  const entries = [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(base).href } } }, entry]
   const loader = { entries: () => entries }
   const ctx = { loader, tools: { schemas: () => [] }, get: (name) => name === 'loader' ? loader : undefined }
   const { McpManagerGateway } = await import('../lib/index.js')

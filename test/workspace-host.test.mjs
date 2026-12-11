@@ -22,7 +22,7 @@ async function createHostFixture(patchContent = '[]\n', registryWorkspaces = [],
     await mkdir(path, { recursive: true })
     extraWorkspaces[name] = path
   }
-  const entries = [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } }, ...extraEntries]
+  const entries = [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } }, ...extraEntries]
   // entry.parent.remove(id) 是 loader 里"停掉并移除一个条目"的原语，removeServer 走它
   // （不走 ctx.loader.remove——那条对 include 子树条目是静默 no-op，见 lib/index.js 的注释）。
   const group = {

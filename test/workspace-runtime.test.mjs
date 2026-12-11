@@ -1,3 +1,6 @@
+import { createScope as realCreateScope, scopeOf } from '@deepseek-ai/dsh-scope'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,6 +10,12 @@ import test from 'node:test'
 import { installAgentRuntime } from '../lib/workspace-runtime.js'
 import { projectMcpServers } from '../lib/workspace-runtime.js'
 import { agentToolLoadingPolicy, setAgentToolLoadingPolicy } from '../lib/workspace-runtime.js'
+// Internal-flow fixtures expose stable identities at bare and resolved URLs.
+// Actual package/provider wiring is exercised in real-scope-identity.test.mjs.
+const moduleRequire = createRequire(import.meta.url)
+const hostModuleNames = new Map(['@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-mcp-client', '@deepseek-ai/dsh-tools']
+  .map(name => [pathToFileURL(moduleRequire.resolve(name)).href, name]))
+const hostModuleName = name => hostModuleNames.get(name) ?? name
 // 把一份 session 展开成真实 setup 契约的两个参数：setup(agentCtx, agent)。
 const spawn = (s) => [s, s.sessionAgent]
 
@@ -84,7 +93,7 @@ function makeInactiveEffect() {
 // deferTools 默认 true = 生产时序：真实 mcp-client 的 apply 在 cordis 的微任务里才跑，工具要等
 // connect + tools/list 才注册，所以 setup 当场看到的一定是空集，投射完全依赖后续 tools/change。
 // 需要「工具已就绪」的用例显式调用 await fixture.connectAll()。
-async function createRuntimeFixture({ deferTools = true, extraServers = {}, idleTimeoutMs, readyTimeoutMs, pendingFiber = false, fiberErrors = {}, exclude = ['github'] } = {}) {
+async function createRuntimeFixture({ deferTools = true, extraServers = {}, idleTimeoutMs, readyTimeoutMs, pendingFiber = false, fiberErrors = {}, synchronousFailure = false, exclude = ['github'] } = {}) {
   const wsRoot = await mkdtemp(join(tmpdir(), 'dsh-mcp-rt-'))
   await mkdir(join(wsRoot, '.dsh'), { recursive: true })
   await writeFile(join(wsRoot, '.dsh', 'mcp.json'), JSON.stringify({
@@ -173,6 +182,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
     table.set(`mcp__${srv}__y`, mkDef('y'))
   }
   const scopeModule = {
+    scopeOf,
     createScope(_ctx, scopeKey) {
       scopedTools.set(scopeKey, new Map())
       // fiber 的形状与 cordis `ctx.plugin()` 的返回值对齐：thenable（await 它等到启动结束）
@@ -180,7 +190,9 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
       const scopedCtx = {
         plugin(plugin, config) {
           mounts.push([plugin, config])
-          connectionCount += 1                       // 每 (ws,server) 只应 +1
+          connectionCount += 1
+          if (synchronousFailure) throw new Error('synchronous start failure')
+          // 每 (ws,server) 只应 +1
           publishTargets.set(scopeKey, config.serverName)
           if (!deferTools) publish(scopeKey, config.serverName)
           // fiberErrors：模拟"官方 apply 自己拒绝"（serverName 已被占用、配置被宿主拒绝）。
@@ -203,8 +215,9 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
         // 插件给连接 ctx 挂一个独有 root 就是走这里（见 createSharedConnection 的判重键说明）。
         extend(meta = {}) { return Object.assign(Object.create(this), meta) },
       }
+      const tagged = realCreateScope({ plugin: () => ({ ctx: scopedCtx, dispose() {} }) }, scopeKey)
       const scope = {
-        key: scopeKey, ctx: scopedCtx, disposed: false,
+        key: scopeKey, ctx: tagged.ctx, disposed: false,
         // 模拟真实 quiesceFiber 的异步 teardown：serverName 在 teardown 完成后才归还。
         dispose() { this.disposed = true; scopedTools.delete(scopeKey); return new Promise((resolve) => setTimeout(() => { connectionCount -= 1; resolve() }, 5)) },
       }
@@ -230,21 +243,26 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
     if (!definition) { definition = { name: schema.name }; globalDefs.set(schema.name, definition) }
     return definition
   }
+  const mcpModule = { apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }
   const ctx = {
+    baseUrl: import.meta.url,
     loader: {
       entries: () => [
         { options: { name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'github' } } },
         { options: { name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'exa' } } },
       ],
-      import: async (name) => {
+      import: async (specifier) => {
+        const name = hostModuleName(specifier)
         if (name === '@deepseek-ai/dsh-scope') return scopeModule
+        if (name === '@deepseek-ai/dsh-tools') return { default: ToolRuntime }
         assert.equal(name, '@deepseek-ai/dsh-mcp-client')
-        return { apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }
+        return mcpModule
       },
     },
     // 全局工具（用于 exclude/restrict 展开）在无 scope 时返回；带 scopeKey 时返回该共享连接注册的工具。
     // 形状照抄 dsh-tools：view() 是唯一的重建入口，get()/schemas() 都是它上面的投影。
     tools: {
+      constructor: ToolRuntime,
       view(scope) {
         toolReads.views.push(scope)
         if (failToolReads) throw new Error('host tool view unavailable')
@@ -483,11 +501,11 @@ test('exclude owner disambiguation never denies ambiguous names (double undersco
     // 全局同时存在 my 与 my__server：mcp__my__server__x 的归属在两者间歧义
     // （可能是 my 的 raw tool server__x，也可能是 my__server 的 x）。
     fixture.ctx.loader = {
+      ...fixture.ctx.loader,
       entries: () => [
         { options: { name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'my' } } },
         { options: { name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'my__server' } } },
       ],
-      import: async () => ({ apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }),
     }
     fixture.setGlobalTools(['mcp__my__server__x'])
     await writeFile(join(fixture.wsRoot, '.dsh', 'mcp.json'), JSON.stringify({
@@ -563,6 +581,7 @@ test('workspace MCPs resolve through the host loader rather than the plugin own 
   try {
     const resolved = []
     const scopeMod = {
+      scopeOf,
       createScope(_ctx, scopeKey) {
         const scopedCtx = {
           plugin: (plugin, config) => { fixture.mounts.push([plugin, config]); const f = Promise.resolve(); f.catch = () => f; return f },
@@ -570,20 +589,21 @@ test('workspace MCPs resolve through the host loader rather than the plugin own 
           // 替身少了它会让"挂载真的发生"这条断言假失败——那是替身失真，不是插件的问题。
           extend(meta = {}) { return Object.assign(Object.create(this), meta) },
         }
-        return { ctx: scopedCtx, dispose() {} }
+        return realCreateScope({ plugin: () => ({ ctx: scopedCtx, dispose() {} }) }, scopeKey)
       },
     }
+    const importHost = fixture.ctx.loader.import
     fixture.ctx.loader.import = async (name) => {
       resolved.push(name)
-      if (name === '@deepseek-ai/dsh-scope') return scopeMod
-      return { apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }
+      if (hostModuleName(name) === '@deepseek-ai/dsh-scope') return scopeMod
+      return importHost(name)
     }
     install(fixture.ctx)
     const created = await fixture.agentsService.create({ setup: undefined })
     await created.setup(fixture.agentCtx, fixture.agentCtx.sessionAgent)
 
-    // 共享连接需要两个宿主模块：dsh-scope（造隔离作用域）与 mcp-client（真正连接）。
-    assert.deepEqual([...resolved].sort(), ['@deepseek-ai/dsh-mcp-client', '@deepseek-ai/dsh-scope'])
+    // Creation and actual registrar identity all go through the Host loader.
+    assert.deepEqual([...new Set(resolved.map(hostModuleName))].sort(), ['@deepseek-ai/dsh-mcp-client', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-tools'])
     assert.equal(fixture.mounts.length, 1, '项目 MCP 应通过宿主解析的模块真正挂载')
     assert.equal(workspaceMountErrorsView(fixture.wsRoot).length, 0)
   } finally {
@@ -591,7 +611,7 @@ test('workspace MCPs resolve through the host loader rather than the plugin own 
   }
 })
 
-test('two workspaces with the same serverName get distinct Cordis 4.2 symbol root keys when dsh-scope does not match', async () => {
+test('mismatched dsh-scope is rejected and disposed without replacing the application root', async () => {
   const { installAgentRuntime: install, workspaceMountErrorsView } = await import('../lib/workspace-runtime.js')
   const cordisRoot = Symbol.for('cordis.root')
   const fixture = await createRuntimeFixture()
@@ -605,6 +625,7 @@ test('two workspaces with the same serverName get distinct Cordis 4.2 symbol roo
     fixture.ctx[cordisRoot] = sharedRoot
     const activeByOwner = new WeakMap()
     const owners = []
+    let disposed = 0
     const scopeMod = {
       createScope(parent) {
         const scopedCtx = Object.assign(Object.create(parent), {
@@ -626,7 +647,7 @@ test('two workspaces with the same serverName get distinct Cordis 4.2 symbol roo
           },
           extend(meta = {}) { return Object.assign(Object.create(this), meta) },
         })
-        return { ctx: scopedCtx, dispose() {} }
+        return { ctx: scopedCtx, dispose() { disposed++ } }
       },
     }
     fixture.ctx.loader.import = async (name) => {
@@ -641,12 +662,11 @@ test('two workspaces with the same serverName get distinct Cordis 4.2 symbol roo
     const createdB = await fixture.agentsService.create({ setup: undefined })
     await createdB.setup(sessionB, sessionB.sessionAgent)
 
-    assert.deepEqual(workspaceMountErrorsView(fixture.wsRoot), [])
-    assert.deepEqual(workspaceMountErrorsView(wsB), [])
-    assert.equal(owners.length, 2)
-    assert.notEqual(owners[0], sharedRoot)
-    assert.notEqual(owners[1], sharedRoot)
-    assert.notEqual(owners[0], owners[1])
+    assert.match(workspaceMountErrorsView(fixture.wsRoot)[0].error, /module identity mismatch/)
+    assert.match(workspaceMountErrorsView(wsB)[0].error, /module identity mismatch/)
+    assert.equal(owners.length, 0)
+    assert.equal(disposed, 2)
+    assert.equal(fixture.ctx[cordisRoot], sharedRoot)
   } finally {
     await fixture.cleanup()
     await rm(wsB, { recursive: true, force: true })
@@ -1346,7 +1366,7 @@ test('shared project connection: concurrent setup of two sessions builds ONE con
     await readWorkspaceConfigCached(fixture.ctx, fixture.wsRoot)
     const originalImport = fixture.ctx.loader.import
     const mcpBarrier = []
-    fixture.ctx.loader.import = (name) => name === '@deepseek-ai/dsh-scope' ? originalImport(name) : new Promise((resolve) => mcpBarrier.push(resolve))
+    fixture.ctx.loader.import = (name) => name === '@deepseek-ai/dsh-mcp-client' ? new Promise((resolve) => mcpBarrier.push(resolve)) : originalImport(name)
     const A = makeSession(fixture, 'A')
     const B = makeSession(fixture, 'B')
     const created = await fixture.agentsService.create({ setup: undefined })
@@ -1357,7 +1377,7 @@ test('shared project connection: concurrent setup of two sessions builds ONE con
     const deadline = Date.now() + 2000
     while (mcpBarrier.length < 1 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 1))
     assert.ok(mcpBarrier.length >= 1, '至少一个 acquire 发起 mcp-client 模块加载，实际 ' + mcpBarrier.length)
-    for (const resolve of mcpBarrier) resolve({ apply: () => {}, inject: [], name: 'mcp-client', Config: undefined })
+    for (const resolve of mcpBarrier) resolve(originalImport('@deepseek-ai/dsh-mcp-client'))
     await Promise.all([pa, pb])
     assert.equal(fixture.mounts.length, 1, '并发 setup 必须只挂一份 mcp-client')
     assert.equal(fixture.connectionCount, 1, '并发 setup 必须只建一条连接')
@@ -1472,9 +1492,9 @@ test('shared project connection: a session disposed mid-connect returns its refe
     await readWorkspaceConfigCached(fixture.ctx, fixture.wsRoot)
     const originalImport = fixture.ctx.loader.import
     let releaseImport
-    fixture.ctx.loader.import = (name) => (name === '@deepseek-ai/dsh-scope'
-      ? originalImport(name)
-      : new Promise((resolve) => { releaseImport = () => resolve({ apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }) }))
+    fixture.ctx.loader.import = (name) => (name === '@deepseek-ai/dsh-mcp-client'
+      ? new Promise((resolve) => { releaseImport = () => resolve(originalImport(name)) })
+      : originalImport(name))
     const A = makeSession(fixture, 'A')
     const pending = (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
     const deadline = Date.now() + 2000
@@ -1506,9 +1526,9 @@ test('shared project connection: a plugin unloaded mid-connect returns the refer
     await readWorkspaceConfigCached(fixture.ctx, fixture.wsRoot)
     const originalImport = fixture.ctx.loader.import
     let releaseImport
-    fixture.ctx.loader.import = (name) => (name === '@deepseek-ai/dsh-scope'
-      ? originalImport(name)
-      : new Promise((resolve) => { releaseImport = () => resolve({ apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }) }))
+    fixture.ctx.loader.import = (name) => (name === '@deepseek-ai/dsh-mcp-client'
+      ? new Promise((resolve) => { releaseImport = () => resolve(originalImport(name)) })
+      : originalImport(name))
     const A = makeSession(fixture, 'A')
     const pending = (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
     const deadline = Date.now() + 2000
@@ -1884,9 +1904,9 @@ test('shared project connection: a connection still being established is visible
     install(fixture.ctx)
     const originalImport = fixture.ctx.loader.import
     let releaseImport
-    fixture.ctx.loader.import = (name) => (name === '@deepseek-ai/dsh-scope'
-      ? originalImport(name)
-      : new Promise((resolve) => { releaseImport = () => resolve({ apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }) }))
+    fixture.ctx.loader.import = (name) => (name === '@deepseek-ai/dsh-mcp-client'
+      ? new Promise((resolve) => { releaseImport = () => resolve(originalImport(name)) })
+      : originalImport(name))
     const A = makeSession(fixture, 'A')
     const pending = (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
     const deadline = Date.now() + 2000
@@ -2023,7 +2043,7 @@ test('R2: stale diagnostics are filtered by the current config at read time, not
     await writeFile(rootConfig, '[]\n')
     await writeFile(join(fixture.wsRoot, 'cordis.patch.yml'), '[]')
     const entries = fixture.ctx.loader.entries()
-    entries.push({ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } })
+    entries.push({ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } })
     fixture.ctx.loader.entries = () => entries
     // 真实失败路径：宿主拿不到 mcp-client。不是手工往表里塞一条记录。
     const originalImport = fixture.ctx.loader.import
@@ -2091,7 +2111,7 @@ async function makeProfileReadable(fixture) {
   await writeFile(rootConfig, '[]\n')
   await writeFile(join(fixture.wsRoot, 'cordis.patch.yml'), '[]')
   const entries = fixture.ctx.loader.entries()
-  entries.push({ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } })
+  entries.push({ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } })
   fixture.ctx.loader.entries = () => entries
 }
 
@@ -2311,4 +2331,17 @@ test("per-root 的可变状态只住在 HostState 里，不得再长出模块级
   // 反向：HostState 必须真的被用起来（少了这一半，“删掉所有状态”也能让上面几条变绿）。
   assert.ok(source.includes('import { HostState } from "./host-state.js"'), 'workspace-runtime 必须从 host-state.js 引入 HostState')
   assert.ok(source.includes("hostStateOf(ctx).dispose()"), "cleanup 必须调用 HostState.dispose（一处清）")
+})
+
+
+test('synchronous MCP startup failure releases the newly created scope', async () => {
+  const fixture = await createRuntimeFixture({ synchronousFailure: true })
+  try {
+    installAgentRuntime(fixture.ctx)
+    await fixture.agentsService.create().setup(fixture.agentCtx, fixture.agentCtx.sessionAgent)
+    assert.equal(fixture.createdScopes.length, 1)
+    assert.equal(fixture.createdScopes[0].disposed, true)
+    const { workspaceMountErrorsView } = await import('../lib/workspace-runtime.js')
+    assert.match(workspaceMountErrorsView(fixture.wsRoot)[0].error, /synchronous start failure/)
+  } finally { await fixture.cleanup() }
 })

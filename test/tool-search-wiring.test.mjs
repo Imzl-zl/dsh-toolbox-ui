@@ -46,7 +46,7 @@ async function mountPlugin(deferEntries, { toolsMode, patchBody = '[]\n', occupi
   const mcpEntries = deferEntries.map(({ entryId, ...config }) => ({
     options: { id: entryId ?? `mcp-${config.serverName}`, name: '@deepseek-ai/dsh-mcp-client', config },
   }))
-  const includeEntry = { options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }
+  const includeEntry = { id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }
   // create/remove 必须补：add / removeServer / installBuiltins 靠它们在**运行中的进程**里
   // 增删 loader 条目（旧行为只写盘）。桩上做同一份 entries 数组上的增删——稳定引用、可观测，
   // 与 entries() 同一个真相源。真正的"连上了、子进程退了"由 test/real-host-loader.test.mjs

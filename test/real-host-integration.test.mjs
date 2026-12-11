@@ -256,7 +256,7 @@ async function createRealHost(wsRoot, { scopeModuleUrl, globalServers = [] } = {
   }
 }
 
-test('real host: tools landing in the global layer are reported as a scope failure, not as a connection failure', { timeout: TEST_TIMEOUT_MS }, async () => {
+test('real host: duplicated scope modules are rejected before tools can leak globally', { timeout: TEST_TIMEOUT_MS }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-real-host-leak-'))
   const wsRoot = join(root, 'workspace')
   const server = join(root, 'fixture-server.mjs')
@@ -274,28 +274,9 @@ test('real host: tools landing in the global layer are reported as a scope failu
   try {
     await host.createAgent()
 
-    // 故障确实发生了：工具出现在全局视图里（泄漏），共享作用域层里没有。
-    const leaked = await waitFor(() => {
-      const names = host.tools.schemas().map((schema) => schema.name)
-      return names.includes('mcp__fixture__echo') ? names : undefined
-    })
-    assert.ok(leaked, '两份 dsh-scope 实例必须真的导致工具落到全局层（否则这条用例没测到东西）')
-
-    // 面板必须报「作用域故障」并给出可判定的原因，而不是让用户去查 MCP 配置。
-    const row = summarizeWorkspaceRow(host.ctx, wsRoot, { name: 'fixture', transport: 'stdio' }, undefined)
-    assert.equal(row.scopeFailed, true)
-    assert.equal(row.status, 'failed')
-    assert.match(row.lastError, /有多份模块实例/)
-    assert.notEqual(row.mountFailed, true)
-
-    const scopeErrors = workspaceScopeErrorsView(wsRoot)
-    assert.equal(scopeErrors.length, 1)
-    assert.equal(scopeErrors[0].serverName, 'fixture')
-    // 同一故障不得在轮询里反复刷日志
-    const warnings = host.warnings()
-    assert.equal(warnings.filter((line) => line.includes('作用域工具视图不可用')).length, 1, JSON.stringify(warnings))
-    summarizeWorkspaceRow(host.ctx, wsRoot, { name: 'fixture', transport: 'stdio' }, undefined)
-    assert.equal(host.warnings().filter((line) => line.includes('作用域工具视图不可用')).length, 1)
+    assert.equal(host.tools.schemas().some(row => row.name === 'mcp__fixture__echo'), false)
+    assert.match(workspaceMountErrorsView(wsRoot)[0].error, /module identity mismatch/)
+    assert.deepEqual(await projectConnectionsView(host.ctx), [])
   } finally {
     await host.cleanup()
     await rm(root, { recursive: true, force: true })
@@ -508,7 +489,7 @@ test('real host: project tool ownership does not re-admit an excluded global ser
 // 官方的 serverName 判重键会退化成 ctx.root。这一条钉住"那时也必须能用"：两个项目的同名条目
 // 照旧各自挂上，而不是第二个项目整批报 already in use（issue #4 评论的形状）。同一根因的另一面
 // ——工具确实落到了全局层——仍要如实报出来（那条作用域故障不能被沉默掉）。
-test('real host: two projects with the same server names still mount when dsh-scope is duplicated', { timeout: TEST_TIMEOUT_MS }, async () => {
+test('real host: two projects with the same server names mount with shared scope identity', { timeout: TEST_TIMEOUT_MS }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-two-workspaces-leak-'))
   const wsA = join(root, 'ws-a')
   const wsB = join(root, 'ws-b')
@@ -526,7 +507,7 @@ test('real host: two projects with the same server names still mount when dsh-sc
   }, null, 2))
 
   const scopeEntry = createRequire(import.meta.url).resolve('@deepseek-ai/dsh-scope')
-  const host = await createRealHost(wsA, { scopeModuleUrl: `${pathToFileURL(scopeEntry).href}?two-workspaces-leak` })
+  const host = await createRealHost(wsA)
   try {
     const agentA = await host.createAgent(wsA)
     const agentB = await host.createAgent(wsB)
@@ -550,11 +531,8 @@ test('real host: two projects with the same server names still mount when dsh-sc
       )
     }
 
-    // 4. 泄漏（同一根因的另一面）仍要被报出来：solo 没有同名实例，所以判定可下。
-    assert.ok(
-      await waitFor(() => workspaceScopeErrorsView(wsA).some((entry) => entry.serverName === 'solo')),
-      `工具落到全局层必须如实报出：${JSON.stringify(workspaceScopeErrorsView(wsA))}`,
-    )
+    assert.deepEqual(workspaceScopeErrorsView(wsA), [])
+    assert.equal(host.tools.schemas().some(row => row.name.startsWith('mcp__')), false)
   } finally {
     await host.cleanup()
     await rm(root, { recursive: true, force: true })
