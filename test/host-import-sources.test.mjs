@@ -44,7 +44,7 @@ async function createProfileFixture(content) {
   const patchPath = join(root, 'cordis.patch.yml')
   await writeFile(rootConfig, '[]\n')
   await writeFile(patchPath, content)
-  const entries = [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } }]
+  const entries = [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(rootConfig).href } } }]
   // 项目级写路径要求目标是**已注册**的工作区（真实宿主里项目标签就是注册表的内容）。夹具显式
   // 登记，而不是让测试假装没有这道门：忘记登记的用例会收到与真实宿主一样的报错。
   const openWorkspaces = []

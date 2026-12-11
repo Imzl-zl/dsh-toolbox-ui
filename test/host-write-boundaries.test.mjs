@@ -8,7 +8,7 @@ import { resolveSkillTarget } from '../lib/skills-file-ops.js'
 import { readPatch, withPatchWrite } from '../lib/patch-store.js'
 
 const provider = (config) => ({ options: { name: '@deepseek-ai/dsh-skill-filesystem', config } })
-const include = (path) => ({ options: { id: 'include', name: 'cordis:include', config: { path } } })
+const include = (path) => ({ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path } } })
 test('all enabled filesystem providers contribute their effective roots', async () => {
   const first = provider({ includeDefaultRoots: false, customSkillDirs: [{ __jsExpr: JSON.stringify(join(tmpdir(), 'first')) }] })
   const second = provider({ includeDefaultRoots: false })

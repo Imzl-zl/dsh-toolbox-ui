@@ -49,7 +49,7 @@ test('MCP panel still activates on a real cordis Context when skills is absent',
       name: 'host-stub',
       apply(inner) {
         inner.provide('loader', {
-          entries: () => [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
+          entries: () => [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
         })
         // 工具服务的最小可用 mock：schemas 供 toolInventory/workspace 用，register/guard 供
         // ToolSearch 装配用（真实宿主恒提供三者——dsh-tools 服务契约）。
@@ -89,7 +89,7 @@ test('mounting the plugin exposes the skills service without a second patch entr
       name: 'host-stub',
       apply(inner) {
         inner.provide('loader', {
-          entries: () => [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
+          entries: () => [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
         })
         inner.provide('tools', { schemas: () => [], register: () => () => {}, guard: () => () => {} })
         inner.provide('skills', {
@@ -242,7 +242,7 @@ test('the handover probe ignores unrelated loader entries', async () => {
     loader: {
       entries: () => [
         { options: { id: 'mcp-manager-ui', name: 'dsh-toolbox-ui' } },
-        { options: { id: 'include', name: 'cordis:include' } },
+        { id: 'include', options: { id: 'include', name: 'cordis:include' } },
         { options: { id: 'mcp-github', name: '@deepseek-ai/dsh-mcp-client' } },
         { options: { id: 'skills-fs', name: 'skill-filesystem' } },
       ],

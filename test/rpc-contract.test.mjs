@@ -66,7 +66,7 @@ test('真宿主里装配出的 Remote 标记与契约表逐方法同序（wire �
       name: 'host-stub',
       apply(inner) {
         inner.provide('loader', {
-          entries: () => [{ options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
+          entries: () => [{ id: 'include', options: { id: 'include', name: 'cordis:include', config: { path: pathToFileURL(patch).href } } }],
         })
         inner.provide('tools', { schemas: () => [], register: () => () => {}, guard: () => () => {} })
         inner.provide('skills', {})
