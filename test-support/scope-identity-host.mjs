@@ -1,13 +1,12 @@
 // Real package trees, Loader, ToolRuntime and MCP. Copies live below the checkout
 // so their unchanged external imports resolve through its installed node_modules.
 import assert from 'node:assert/strict'
-import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { installAgentRuntime } from '../lib/workspace-runtime.js'
 
 const require = createRequire(import.meta.url)
@@ -16,14 +15,50 @@ const SCOPE = '@deepseek-ai/dsh-scope'
 const TOOLS = '@deepseek-ai/dsh-tools'
 const MCP = '@deepseek-ai/dsh-mcp-client'
 
+async function packageDirectory(resolver, name) {
+  let directory = dirname(resolver.resolve(name))
+  for (;;) {
+    try {
+      if (JSON.parse(await readFile(join(directory, 'package.json'), 'utf8')).name === name) return directory
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+    const parent = dirname(directory)
+    if (parent === directory) throw new Error(`Cannot locate installed package ${name}`)
+    directory = parent
+  }
+}
+
 async function copyPackage(root, name) {
   const source = dirname(require.resolve(`${name}/package.json`))
+  const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
   const target = join(root, 'node_modules', ...name.split('/'))
   await mkdir(target, { recursive: true })
   await cp(join(source, 'lib'), join(target, 'lib'), { recursive: true })
   await copyFile(join(source, 'package.json'), join(target, 'package.json'))
-  const main = JSON.parse(await readFile(join(source, 'package.json'), 'utf8')).main
-  assert.deepEqual(await readFile(join(target, main)), await readFile(join(source, main)), `${name} must remain unmodified`)
+  assert.deepEqual(await readFile(join(target, manifest.main)), await readFile(join(source, manifest.main)), `${name} must remain unmodified`)
+  // A pnpm package's peers are not necessarily visible from the checkout root.
+  // Preserve their original physical identities; only scope is deliberately
+  // replaced by the scenario's copied package tree below.
+  const original = createRequire(join(source, 'package.json'))
+  for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
+    if ([SCOPE, TOOLS, MCP].includes(dependency)) continue
+    let installed
+    try {
+      installed = original.resolve(dependency)
+    } catch (error) {
+      if (error.code === 'MODULE_NOT_FOUND' && manifest.peerDependenciesMeta?.[dependency]?.optional) continue
+      throw error
+    }
+    try {
+      if (require.resolve(dependency) === installed) continue
+    } catch (error) {
+      if (error.code !== 'MODULE_NOT_FOUND') throw error
+    }
+    const link = join(target, 'node_modules', ...dependency.split('/'))
+    await mkdir(dirname(link), { recursive: true })
+    await symlink(await packageDirectory(original, dependency), link, process.platform === 'win32' ? 'junction' : 'dir')
+  }
   return target
 }
 
@@ -79,7 +114,11 @@ export async function createScopeIdentityHost({ loaderScope = 'local', mcpScope 
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     ctx = new Context()
     ctx.baseUrl = pathToFileURL(join(root, 'package.json')).href
-    await ctx.plugin(Loader)
+    // The floor Loader's native import resolves relative to its own package,
+    // not baseUrl. Copy it too so both Loader generations import this host tree.
+    const loaderPackage = await copyPackage(root, '@deepseek-ai/cordis-plugin-loader')
+    const { default: HostLoader } = await import(pathToFileURL(join(loaderPackage, 'lib/index.js')).href)
+    await ctx.plugin(HostLoader)
     // Optional native addons may expose internals even without a Node flag.
     // Select both real Loader paths deliberately: default native; flag v2.
     if (!process.execArgv.includes('--expose-internals')) ctx.loader.internal = undefined
