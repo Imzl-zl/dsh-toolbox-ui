@@ -42,7 +42,15 @@ const testSurface = [
   'CONTEXT_SHORT_LABELS',
   'CONTEXT_FILTERS',
   'BUILTIN_CATEGORY_LABELS',
+  'BUILTIN_LABELS',
+  'toolLabel',
+  'toolMatchesText',
+  'toolLoadingRow',
+  'itemPlaceholders',
   'EN_DICT',
+  'RU_DICT',
+  'pickCatalogText',
+  'localized',
   't',
   'preservedView',
   'PRESERVED_VALUE_LABEL',
@@ -65,7 +73,7 @@ assert.notEqual(instrumented, clientSource, 'client test export marker must stay
 function loadInstrumented() {
   const react = {
     Fragment: Symbol('Fragment'),
-    createElement() {},
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useCallback: (fn) => fn,
     useEffect() {},
     useMemo: (fn) => fn(),
@@ -224,6 +232,7 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     // 不是给懂行的人看的实测记录（证据留在 TUNING-DECISIONS 里）。
     ...i18n.SEARCH_PARAM_FIELDS.flatMap((field) => [field.label, field.about]),
     ...Object.values(i18n.BUILTIN_CATEGORY_LABELS),
+    ...Object.values(i18n.BUILTIN_LABELS),
     // 上下文面的两张分类表（图例与筛选器都从这里取中文原文）。
     ...Object.values(i18n.CONTEXT_KIND_LABELS ?? {}),
     ...(i18n.CONTEXT_FILTERS ?? []).map((kind) => kind.label),
@@ -437,7 +446,7 @@ test('every slot registration passes its label as a thunk', () => {
  * 全绿通过。链不模拟，就等于没测宿主真正的解析行为。
  */
 function createFakeLocale(initialActive = 'zh') {
-  const catalog = new Map([['zh', { id: 'zh', fallback: 'en' }], ['en', { id: 'en' }]])
+  const catalog = new Map([['zh', { id: 'zh', fallback: 'en' }], ['ru', { id: 'ru', fallback: 'en' }], ['en', { id: 'en' }]])
   const dicts = new Map() // ns → Map(locale → dict)
   const state = { active: initialActive }
   const calls = { register: [], bind: [], getLocale: 0, subscribe: [] }
@@ -531,7 +540,8 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
   try {
     // ① 中英两份，各只注册一次
     assert.equal(locale.calls.register.length, 1, '词典必须只注册一次（重复注册会被宿主拒绝）')
-    assert.deepEqual(locale.calls.register[0].slice(0, 2), ['dsh-toolbox-ui', ['zh', 'en']])
+    assert.deepEqual(locale.calls.register[0].slice(0, 2), ['dsh-toolbox-ui', ['zh', 'en', 'ru']])
+    assert.equal(locale.calls.register[0][2].ru, client.__i18n.RU_DICT)
     assert.equal(locale.calls.register[0][2].en, client.__i18n.EN_DICT, '英文必须是自带词典对象本身')
     assert.equal(locale.calls.register[0][2].zh['技能'], '技能', '中文那份是恒等词典（键即原文）')
     // ② 中文模式：恒等命中 → 中文（**只注册 en 的旧代码会在这里返回英文**）
@@ -541,6 +551,14 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     locale.switchTo('en')
     assert.equal(client.__i18n.getLocaleActiveForTest(), 'en')
     assert.equal(client.__i18n.t('技能'), 'Skills')
+    locale.switchTo('ru')
+    assert.equal(client.__i18n.t('技能'), 'Навыки')
+    assert.equal(client.__i18n.t('峰值 {peak} · 最新 {latest}', { peak: 12, latest: 3 }), 'Пик: 12 · последнее: 3')
+    const ru = client.__i18n.RU_DICT
+    const saved = ru['技能']
+    delete ru['技能']
+    try { assert.equal(client.__i18n.t('技能'), 'Skills') } finally { ru['技能'] = saved }
+    assert.equal(client.__i18n.t('不存在的键'), '不存在的键')
     locale.switchTo('zh')
     assert.equal(client.__i18n.t('技能'), '技能')
     // ④ effect 工厂返回值必须是函数
@@ -662,18 +680,100 @@ test('market copy stays Chinese by default and only follows an explicit "en"', a
   assert.equal((await hubSkillDetail('s', { fetch: fakeFetch, locale: 'en' })).summary, 'English summary')
 })
 
-test('the client only sends a locale when it is English', () => {
-  // 送给宿主的字段必须**只在英文时才出现**：缺省即中文优先，所以中文路径连字段都不带，
-  // 这样「中文默认不变」在 wire 上就是显然的，而不是靠宿主那边的默认值兜。
+test('external content uses English for all explicitly non-Chinese locales', () => {
+  // No locale service and Chinese preserve the original default; all other
+  // locales request publisher-original content, which may itself be Russian.
   const i18n = loadI18n()
   assert.equal(typeof i18n.contentLocale, 'function', 'client 需要暴露 contentLocale()')
 
   i18n.setLocaleActiveForTest(null)
   assert.equal(i18n.contentLocale(), undefined, '没有 locale 服务 → 不带字段')
+  assert.equal(i18n.localized({ zh: '中文', en: 'English' }), '中文')
   i18n.setLocaleActiveForTest('zh')
   assert.equal(i18n.contentLocale(), undefined, '中文 → 不带字段')
   i18n.setLocaleActiveForTest('en')
   assert.equal(i18n.contentLocale(), 'en')
   i18n.setLocaleActiveForTest('en-GB')
   assert.equal(i18n.contentLocale(), 'en')
+  for (const locale of ['ru', 'ru_RU', 'ja', 'fr', 'de', 'es', 'pt']) {
+    i18n.setLocaleActiveForTest(locale)
+    assert.equal(i18n.contentLocale(), 'en', locale)
+    assert.equal(i18n.pickCatalogText({ label: '中文', labelEn: 'English' }, 'label'), 'English')
+    assert.equal(i18n.pickCatalogText({ label: '中文' }, 'label'), '中文')
+    assert.equal(i18n.localized({ zh: '中文', en: 'English' }), 'English')
+  }
+  i18n.setLocaleActiveForTest('zh-CN')
+  assert.equal(i18n.contentLocale(), undefined)
+  assert.equal(i18n.pickCatalogText({ label: '中文', labelEn: 'English' }, 'label'), '中文')
+  assert.equal(i18n.localized({ zh: '中文', en: 'English' }), '中文')
+  assert.doesNotMatch(clientSource, /\.addLanguage\s*\(/)
+})
+
+test('built-in aliases switch dynamically and search by displayed alias, original and API name', () => {
+  const i18n = loadI18n()
+  const row = { kind: 'builtin', name: 'read', description: 'description' }
+  const expected = { zh: '读取文件', en: 'Read file', ru: 'Прочитать файл' }
+  for (const [locale, alias] of Object.entries(expected)) {
+    i18n.setLocaleActiveForTest(locale)
+    // Simulate the host's active -> en dictionary resolution.
+    i18n.setLocaleTForTest((key) => locale === 'ru' ? (i18n.RU_DICT[key] ?? i18n.EN_DICT[key] ?? key)
+      : locale === 'en' ? (i18n.EN_DICT[key] ?? key) : key)
+    assert.equal(i18n.toolLabel(row), alias)
+    assert.equal(i18n.toolMatchesText(row, alias.toLowerCase()), true)
+    assert.equal(i18n.toolMatchesText(row, 'read'), true)
+    assert.equal(i18n.toolMatchesText(row, '读取文件'), true)
+    assert.equal(i18n.toolMatchesText(row, 'description'), true)
+    assert.equal(row.name, 'read')
+    const calls = []
+    const rendered = i18n.toolLoadingRow(row, {}, {}, (name, policy) => calls.push([name, policy]), {
+      saving: false, inherited: 'resident', followLabel: 'Host', onToggle: (name) => calls.push(name),
+    })
+    const flatten = (node) => !node || typeof node !== 'object' ? [] : [node, ...(node.children || []).flatMap(flatten)]
+    const nodes = flatten(rendered)
+    assert.equal(nodes.find((node) => node.props.className === 'dsh-mcp-tool-alias').children[0], alias)
+    assert.ok(nodes.find((node) => node.type === 'input').props['aria-label'].includes(alias))
+    assert.ok(nodes.find((node) => node.props.role === 'group').props['aria-label'].includes(alias))
+    nodes.find((node) => node.type === 'input').props.onChange()
+    nodes.find((node) => node.type === 'button').props.onClick()
+    assert.equal(calls[0], 'read')
+    assert.equal(calls[1][0], 'read')
+    for (const key of Object.values(i18n.BUILTIN_LABELS)) {
+      assert.ok(Object.hasOwn(i18n.EN_DICT, key), key)
+      assert.ok(Object.hasOwn(i18n.RU_DICT, key), key)
+    }
+    assert.equal(i18n.toolLabel({ kind: 'mcp', name: 'read' }), 'read')
+    assert.equal(i18n.toolLabel({ kind: 'builtin', name: 'unknown_tool' }), 'unknown_tool')
+  }
+  assert.match(clientSource, /const alias = row\.kind === 'builtin'.*toolLabel\(row\)/)
+  assert.match(clientSource, /const rowMatches = \(row\) => toolMatchesText\(row, needle\)/)
+})
+
+test('market replacement instruction uses the actual installed placeholder token', async () => {
+  const { BUILTIN_MCP_SERVERS } = await import('../lib/mcp-config.js')
+  const git = BUILTIN_MCP_SERVERS.find((item) => item.id === 'git')
+  assert.ok(git)
+  assert.equal(git.args.at(-1), '<仓库路径>')
+  assert.equal(git.placeholdersEn[0], '<repository path>')
+  const i18n = loadI18n()
+  for (const locale of ['zh', 'en', 'ru']) {
+    i18n.setLocaleActiveForTest(locale)
+    const displayed = i18n.itemPlaceholders(git)
+    assert.equal(displayed[0], git.args.at(-1), locale)
+    assert.notEqual(displayed[0], git.placeholdersEn[0], locale)
+  }
+  assert.match(clientSource, /names: itemPlaceholders\(item\)\.join/)
+})
+
+test('Russian dictionary matches English keys, placeholders and Cyrillic coverage', () => {
+  const { RU_DICT, EN_DICT } = loadI18n()
+  assert.deepEqual(Object.keys(RU_DICT).sort(), Object.keys(EN_DICT).sort())
+  // Paths, punctuation and placeholder-only templates are language-neutral.
+  const neutral = new Set(['、', '：', '，', '.dsh/skills', '.agents/skills', '{source}（{value}）', '（{name}）', '{count} 个 MCP：{names}', '{name}（{count} 个 MCP）{suffix}', '：{name}', '{label}：{size} {unit}'])
+  const placeholders = (s) => [...s.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort()
+  for (const [key, value] of Object.entries(RU_DICT)) {
+    assert.equal(typeof value, 'string', key)
+    assert.ok(value.trim(), key)
+    assert.deepEqual(placeholders(value), placeholders(key), key)
+    if (!neutral.has(key)) assert.match(value, /[А-Яа-яЁё]/, key)
+  }
 })
