@@ -25,14 +25,14 @@
 推荐用 npm 安装：包里的 `^1.x` 范围让后续 `dsh plugin update` 能自动升级小版本。
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^1.16.1
+dsh plugin --profile web add dsh-toolbox-ui@^1.16.2
 ```
 
 也可以固定 GitHub release tag（适合需要锁定某个具体版本时）：
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v1.16.1
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v1.16.2
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -83,7 +83,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 安装规格 | `update` 的效果 | 怎么跨版本 |
 |---|---|---|
-| `dsh-toolbox-ui@^1.16.1`（npm，推荐） | 在 `^1.x` 内自动升到最新小版本，不会跨到 2.0.0 | 已是自动；跨大版本显式安装 `@^2` |
+| `dsh-toolbox-ui@^1.16.2`（npm，推荐） | 在 `^1.x` 内自动升到最新小版本，不会跨到 2.0.0 | 已是自动；跨大版本显式安装 `@^2` |
 | `github:...#v1.4.0`（tag） | 重新解析同一个 tag，**不会动** | 换成新 tag 重新 `add`：`... #<新 tag>` |
 | `github:...#<commit>` | 同上，固定在 commit | 用新 commit/tag 重新 `add` |
 | `github:...#main`（分支） | 拉取最新 main | 已是自动；但不推荐生产（无 release 门槛） |
@@ -120,10 +120,15 @@ npm test
 # 2) 真机过一遍（触发条件见下），**必须在打 tag 之前**
 dsh web    # 打开面板点一遍
 
-# 3) 提交并推 tag（CI 会校验 tag 与 version 一致，不一致就拒绝发布）
-git add -A && git commit -m "..."
-git push origin main
-git tag -a v1.16.1 -m "dsh-toolbox-ui 1.16.1" && git push origin v1.16.1
+# 3) 版本变更先走 PR；main 受保护，不能直接推送
+git switch -c release/vX.Y.Z
+git add -A && git commit -m "chore(release): X.Y.Z"
+git push -u origin release/vX.Y.Z
+gh pr create --base main
+
+# PR 必需检查通过并合并后，在最新 main 上打 tag（CI 会校验 tag 与 version）
+git switch main && git pull --ff-only
+git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 ```
 
 推 tag 后，发布流程先复用 CI 的生成物检查、开发基线测试和宿主兼容矩阵；任何一项失败都不会进入发布。随后校验版本，再执行 `npm publish`（trusted publishing，无需 token）与 `gh release create`。
@@ -132,7 +137,7 @@ git tag -a v1.16.1 -m "dsh-toolbox-ui 1.16.1" && git push origin v1.16.1
 
 为什么不能交给 CI：这类失败的表现是**面板白屏**，不会让任何用例变红（注册契约是好的，渲染不出来而已）。宿主改 slot 就是这种改动的典型——`0.1.6-alpha.2` 的发布说明里有「客户端 Session 会话支持多实例共存，相关 API 及 slot 有变化」，2026-09-24 推进基线到 `0.1.7-rc.1`、09-28 推进到 `0.1.7-rc.2` 时也属于这一类，所以它固定成检查单而不是靠记得。纯 Host 侧改动（`lib/index.js`、`lib/workspace-*.js` 等）可以跳过这一步。
 
-**Release notes 是必写的**，稿子放 `.github/release-notes/vX.Y.Z.md`（**不要**放 `docs/`，docs 会随包发布到 npm）；有稿子就用它，没有才退回 `--generate-notes`。为什么必写：本仓库全部直接提交到 main、没有 PR，自动生成几乎生成不出内容（v1.3.0 及之前每个 Release 页面都只有一行 compare 链接），而面板的更新提示正是把用户指到那一页。`test/package-contract.test.mjs` 会拦下「bump 了版本却没写稿」，所以在打 tag 之前本地就会红。
+**Release notes 是必写的**，稿子放 `.github/release-notes/vX.Y.Z.md`（**不要**放 `docs/`，docs 会随包发布到 npm）；有稿子就用它，没有才退回 `--generate-notes`。即使版本变更通过 PR 合入，自动生成的说明仍可能很稀疏；而面板的更新提示正是把用户指到该页。`test/package-contract.test.mjs` 会拦下「bump 了版本却没写稿」，所以在打 tag 之前本地就会红。
 
 **应用内的「更新到 vX」提示是另一件事**：它的内容真源是 `lib/whats-new.js`（随包发布，宿主的 `whatsNew` RPC 直接转发它），发布前必须给它写上当前版本那一条——`test/whats-new.test.mjs` 会拦下「bump 了版本却没写更新内容」。只写一条就够，不必和 GitHub Release notes 逐字一致。
 
@@ -142,7 +147,7 @@ git tag -a v1.16.1 -m "dsh-toolbox-ui 1.16.1" && git push origin v1.16.1
 
 ```sh
 npm publish          # 会弹 2FA 挑战；若用 bypass-2FA 的 granular token 则非交互
-gh release create v1.16.1 --title "dsh-toolbox-ui v1.16.1" --notes-file <notes>
+gh release create v1.16.2 --title "dsh-toolbox-ui v1.16.2" --notes-file <notes>
 ```
 
 `npm login` 的会话 token 只有 2 小时，超时需要重新登录；classic token 已被 npm 永久吊销，能非交互发布的只剩勾了 **Bypass 2FA** 的 granular access token——但它正在被 npm 收窄（已不能做账号/包管理类操作，且 2027-01 起将失去直接发布能力），所以长期方案是上面的 trusted publishing。

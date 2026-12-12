@@ -25,14 +25,14 @@ The development baseline tracks the latest verified RC and mirrors every peer de
 Installing via npm is recommended: the `^1.x` range in the package lets a later `dsh plugin update` upgrade minor versions automatically.
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^1.16.1
+dsh plugin --profile web add dsh-toolbox-ui@^1.16.2
 ```
 
 You can also pin a GitHub release tag (useful when you need to lock a specific version):
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v1.16.1
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v1.16.2
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -83,7 +83,7 @@ The behavior differs depending on the spec used at install time:
 
 | Install spec | Effect of `update` | How to cross versions |
 |---|---|---|
-| `dsh-toolbox-ui@^1.16.1` (npm, recommended) | Automatically upgrades to the latest minor version within `^1.x`, never crossing into 2.0.0 | Already automatic; for a major version, explicitly install `@^2` |
+| `dsh-toolbox-ui@^1.16.2` (npm, recommended) | Automatically upgrades to the latest minor version within `^1.x`, never crossing into 2.0.0 | Already automatic; for a major version, explicitly install `@^2` |
 | `github:...#v1.4.0` (tag) | Re-resolves the same tag, **does not move** | Switch to a new tag and `add` again: `... #<new tag>` |
 | `github:...#<commit>` | Same as above, pinned to the commit | `add` again with a new commit/tag |
 | `github:...#main` (branch) | Pulls the latest main | Already automatic; but not recommended for production (no release gate) |
@@ -120,10 +120,15 @@ npm test
 # 2) 真机过一遍（触发条件见下），**必须在打 tag 之前**
 dsh web    # 打开面板点一遍
 
-# 3) 提交并推 tag（CI 会校验 tag 与 version 一致，不一致就拒绝发布）
-git add -A && git commit -m "..."
-git push origin main
-git tag -a v1.16.1 -m "dsh-toolbox-ui 1.16.1" && git push origin v1.16.1
+# 3) Open a version PR; main is protected and cannot be pushed to directly
+git switch -c release/vX.Y.Z
+git add -A && git commit -m "chore(release): X.Y.Z"
+git push -u origin release/vX.Y.Z
+gh pr create --base main
+
+# After required PR checks pass and it is merged, tag the updated main (CI verifies tag/version)
+git switch main && git pull --ff-only
+git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 ```
 
 After the tag is pushed, the release workflow reuses the CI checks for generated files, the development baseline, and the supported host matrix. If any check fails, publishing does not start. Once those pass, it verifies the version and runs `npm publish` (trusted publishing, no token needed) and `gh release create`.
@@ -132,7 +137,7 @@ After the tag is pushed, the release workflow reuses the CI checks for generated
 
 Why this cannot be delegated to CI: the symptom of this class of failure is a **blank panel**, and it does not turn any test case red (the registration contract is fine; it simply fails to render). A host changing a slot is the typical change of this kind — the `0.1.6-alpha.2` release notes contain "客户端 Session 会话支持多实例共存，相关 API 及 slot 有变化", and advancing the baseline to `0.1.7-rc.1` on 2026-09-24 and to `0.1.7-rc.2` on 09-28 also falls into this class, which is why it is fixed as a checklist item rather than left to memory. Pure Host-side changes (`lib/index.js`, `lib/workspace-*.js`, etc.) can skip this step.
 
-**Release notes are mandatory**, with the draft in `.github/release-notes/vX.Y.Z.md` (do **not** put it in `docs/`, since docs are published to npm with the package); if a draft exists it is used, otherwise it falls back to `--generate-notes`. Why mandatory: this repository commits everything directly to main with no PRs, so auto-generation produces almost nothing (every Release page up to and including v1.3.0 had only a one-line compare link), and the panel's update notice is exactly what points users to that page. `test/package-contract.test.mjs` catches "version bumped but no draft written", so it turns red locally before you push the tag.
+**Release notes are mandatory**, with the draft in `.github/release-notes/vX.Y.Z.md` (do **not** put it in `docs/`, since docs are published to npm with the package); if a draft exists it is used, otherwise it falls back to `--generate-notes`. Even when a version change is merged through a PR, generated notes can still be sparse, and the panel's update notice points users to that release page. `test/package-contract.test.mjs` catches "version bumped but no draft written", so it turns red locally before you push the tag.
 
 **The in-app "Update to vX" notice is a separate matter**: its source of truth is `lib/whats-new.js` (published with the package; the host's `whatsNew` RPC forwards it directly), and before releasing you must write the entry for the current version into it — `test/whats-new.test.mjs` catches "version bumped but no update content written". One entry is enough; it need not match the GitHub Release notes word for word.
 
@@ -142,7 +147,7 @@ Why this cannot be delegated to CI: the symptom of this class of failure is a **
 
 ```sh
 npm publish          # 会弹 2FA 挑战；若用 bypass-2FA 的 granular token 则非交互
-gh release create v1.16.1 --title "dsh-toolbox-ui v1.16.1" --notes-file <notes>
+gh release create v1.16.2 --title "dsh-toolbox-ui v1.16.2" --notes-file <notes>
 ```
 
 The session token from `npm login` lasts only 2 hours; once it expires you must log in again. Classic tokens have been permanently revoked by npm, so the only remaining way to publish non-interactively is a granular access token with **Bypass 2FA** checked — but npm is narrowing that (it can no longer perform account/package management operations, and from 2027-01 it will lose the ability to publish directly), so the long-term solution is trusted publishing as described above.
