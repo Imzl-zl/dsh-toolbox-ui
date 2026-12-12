@@ -11,7 +11,7 @@ name: release
 #      GitHub Actions: organization/user = Imzl-zl, repository = dsh-toolbox-ui,
 #      workflow filename = release.yml（可另填 environment）。
 #      ⚠️ 这一项是 **GitHub 仓库名**，必须与仓库当前 slug 一致；改名后不同步改它，publish 会被拒。
-#   3. 之后每次发布只需要：改 version、提交、`git push origin main`、`git push origin vX.Y.Z`。
+#   3. 之后每次发布：在分支上改 version 并创建 PR；必需检查通过、PR 合入受保护的 main 后，再推 `vX.Y.Z` tag。
 #
 # 想先确认流水线本身健康（不改任何版本、不发布），手动跑一次：
 #   gh workflow run release.yml --ref main -f dry_run=true
