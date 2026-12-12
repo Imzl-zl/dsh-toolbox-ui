@@ -87,34 +87,33 @@ test('real file URL filesystem provider keeps configured targets and supports sk
 // 回归：根 include 的 config 带着整棵组合补丁（`patches`），每行的 `!!js` 只在自己 fiber 的
 // 作用域里成立。定位 profile patch 时若把整份 include config 求值一次，就会替别的行执行它们的
 // 表达式（真机上是 `ctx.webStartup.host`），撞上 include 未声明的注入，MCP 列表整条读不出来。
-test('locating the profile patch resolves only the include path, inside the owning row scopes', { timeout: 20_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-include-scope-'))
-  const startup = join(root, 'startup-stub.mjs')
-  const consumer = join(root, 'consumer-stub.mjs')
-  await writeFile(startup, "export const name = 'web-startup-stub'\nexport function apply(ctx) { ctx.provide('webStartup', { host: '127.0.0.1' }) }\n")
-  await writeFile(consumer, "export const name = 'web-consumer-stub'\nexport const inject = ['webStartup']\nexport function apply() {}\n")
-  const patch = [
-    '- insert:',
-    '    - id: web-startup-stub',
-    `      name: ${JSON.stringify(pathToFileURL(startup).href)}`,
-    '    - id: web-consumer-stub',
-    `      name: ${JSON.stringify(pathToFileURL(consumer).href)}`,
-    '      inject: [webStartup]',
-    '      config:',
-    '        host: !!js ctx.webStartup.host',
-    '',
-  ].join('\n')
-  let host
-  try {
-    host = await createLoaderHost(patch, { profileParent: join(import.meta.dirname, '..') })
-    const consumerEntry = await waitFor(() => host.entries().find(entry => entry.id === 'web-consumer-stub'))
-    assert.ok(consumerEntry, '消费行必须真的激活')
-    assert.equal(consumerEntry.fiber.config.host, '127.0.0.1')
-    // 这一步走 profilePatchPath → 读 profile patch；整树求值时它会抛
-    // `cannot get property "webStartup" without inject`。
-    assert.deepEqual((await host.manager.list()).servers, [])
-  } finally {
-    if (host) await host.cleanup()
-    await rm(root, { recursive: true, force: true })
+test('profilePatchPath resolves only the include path leaf, never sibling patch rows', async () => {
+  const { profilePatchPath } = await import('../lib/host-runtime.js')
+  const root = join(tmpdir(), 'dsh-include-scope')
+  const includePath = pathToFileURL(join(root, 'cordis.yml')).href
+  const entry = {
+    id: 'include',
+    options: {
+      name: 'cordis:include',
+      config: {
+        path: includePath,
+        // 这一行模拟真实 profile：表达式只在该行自己的作用域里合法。整树求值会在
+        // 这里抛「cannot get property "webStartup" without inject」。
+        patches: [{ config: { host: { __jsExpr: 'ctx.webStartup.host' } } }],
+      },
+    },
   }
+  assert.equal(profilePatchPath({ loader: { entries: () => [entry] } }), join(root, 'cordis.patch.yml'))
+})
+
+// 叶子级求值不能把「path 本身由表达式给出」这条能力弄丢（profile 模板会这么写）。
+test('profilePatchPath still evaluates the path leaf when it is an expression', async () => {
+  const { profilePatchPath } = await import('../lib/host-runtime.js')
+  const root = join(tmpdir(), 'dsh-include-expr')
+  const includePath = pathToFileURL(join(root, 'cordis.yml')).href
+  const entry = {
+    id: 'include',
+    options: { name: 'cordis:include', config: { path: { __jsExpr: 'template' }, patches: [] } },
+  }
+  assert.equal(profilePatchPath({ loader: { entries: () => [entry] }, template: includePath }), join(root, 'cordis.patch.yml'))
 })
