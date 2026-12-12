@@ -68,6 +68,98 @@ test('MCP panel still activates on a real cordis Context when skills is absent',
   }
 })
 
+test('the skills Host Remote rejects explicit projects without registry and keeps global targets', async (t) => {
+  const { Context } = await import('@deepseek-ai/cordis')
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skill-target-remote-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const cordis = new Context()
+  const remote = {
+    ctx: {
+      get: (name) => cordis.get(name),
+      loader: { entries: () => [] },
+    },
+  }
+  const skillTargets = (payload) => SkillsManagerGateway.prototype.skillTargets.call(remote, payload)
+  const importSkill = (payload) => SkillsManagerGateway.prototype.importSkill.call(remote, payload)
+  const skillHubInstall = (payload) => SkillsManagerGateway.prototype.skillHubInstall.call(remote, payload)
+
+  const { targets } = await skillTargets({ workspaces: [] })
+  assert.ok(targets.some((target) => target.source === 'user-agents'))
+  assert.equal(targets.some((target) => target.source.startsWith('project-')), false)
+
+  await assert.rejects(
+    skillTargets({ workspaces: [root] }),
+    (error) => error instanceof Error && !(error instanceof TypeError) && error.cause instanceof Error,
+  )
+  for (const mutation of [
+    () => importSkill({
+      source: 'project-agents',
+      root: join(root, '.agents', 'skills'),
+      projectPath: root,
+      type: 'directory',
+      path: root,
+    }),
+    () => skillHubInstall({
+      acknowledged: true,
+      source: 'project-agents',
+      root: join(root, '.agents', 'skills'),
+      projectPath: root,
+      slug: 'must-not-download-before-target-authorization',
+    }),
+  ]) {
+    await assert.rejects(
+      mutation(),
+      (error) => error instanceof Error && !(error instanceof TypeError) && error.cause instanceof Error,
+    )
+  }
+})
+
+test('the skills Host Remote writes only to registered canonical project targets', async (t) => {
+  const { Context } = await import('@deepseek-ai/cordis')
+  const base = await mkdtemp(join(tmpdir(), 'dsh-skill-registered-project-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const workspace = join(base, 'workspace')
+  const aliasParent = join(base, 'alias')
+  const source = join(base, 'source')
+  await mkdir(workspace)
+  await mkdir(join(workspace, '.git'))
+  await mkdir(aliasParent)
+  await mkdir(source)
+  await writeFile(join(source, 'SKILL.md'), '---\nname: registered-project-skill\ndescription: Host-listed project target\n---\n\n正文\n')
+  let records = []
+  const cordis = new Context()
+  const remote = {
+    ctx: {
+      get: (name) => name === 'workspaceRegistry' ? { list: () => records } : cordis.get(name),
+      loader: { entries: () => [] },
+    },
+  }
+  const importSkill = (payload) => SkillsManagerGateway.prototype.importSkill.call(remote, payload)
+  const skillTargets = (payload) => SkillsManagerGateway.prototype.skillTargets.call(remote, payload)
+  const alias = join(aliasParent, '..', 'workspace')
+  const request = (projectPath, root = join(projectPath, '.agents', 'skills')) => ({
+    source: 'project-agents', root, projectPath, type: 'directory', path: source,
+  })
+
+  await assert.rejects(importSkill(request(workspace)), /registered workspace/)
+
+  records = [{ path: workspace }]
+  const { targets } = await skillTargets({ workspaces: [alias] })
+  const projectTarget = targets.find((target) => target.source === 'project-agents')
+  assert.ok(projectTarget)
+  assert.equal(projectTarget.projectPath, workspace)
+  assert.equal(projectTarget.projectRoot, workspace, 'project skill roots must stay within the Host-listed project boundary')
+  assert.equal(projectTarget.root, join(workspace, '.agents', 'skills'))
+  const result = await importSkill({
+    ...request(projectTarget.projectPath, projectTarget.root),
+  })
+  assert.equal(result.name, 'registered-project-skill')
+  assert.equal(existsSync(join(projectTarget.root, 'registered-project-skill', 'SKILL.md')), true)
+
+  const unregistered = join(base, 'other-workspace')
+  await assert.rejects(importSkill(request(unregistered)), /registered workspace/)
+})
+
 /** 造一个只提供 skills 服务的宿主替身。 */
 function skillsHost(ctx = {}) {
   return { ...ctx, get: (name) => (name === 'skills' ? ctx.skills : ctx[name]) }

@@ -576,6 +576,8 @@ test('the gateway prototypes are the fourth contract face: no method falls off t
 
 test('every workspace write goes through the one registered-target gate', async () => {
   const runtime = await readFile(new URL('../lib/workspace-runtime.js', import.meta.url), 'utf8')
+  const skillRuntime = await readFile(new URL('../lib/host-runtime.js', import.meta.url), 'utf8')
+  const registry = await readFile(new URL('../lib/workspace-registry.js', import.meta.url), 'utf8')
   // 「本插件只写自己认识的工作区」这条不变量只表达一次：所有会落盘 <工作区>/.dsh/mcp.json 的
   // Remote 都从 withRegisteredWorkspaceWrite 过。少一条在功能上完全看不出来（写照样成功），
   // 所以钉成结构断言——新增写路径时它必须自己走进这道门。
@@ -584,10 +586,15 @@ test('every workspace write goes through the one registered-target gate', async 
   const writes = (hostIndex.match(/writeWorkspaceConfigFile\(/g) || []).length
   assert.ok(writes >= 7, `写盘调用点数量变了（现在 ${writes} 个），先核对这组断言`)
   assert.equal(gated, writes, '每个写盘调用点都必须经过已注册工作区校验')
-  // 注册表只在一处取用：再写一份 ctx.get('workspaceRegistry') 就等于又出现一份"哪些目录算工作区"。
-  // 注释里提到这个表达式是正常的（说明原理），所以只数非注释行。
-  const runtimeCode = runtime.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n')
-  assert.equal((runtimeCode.match(/get\(["']workspaceRegistry["']\)/g) || []).length, 1)
+  const codeOnly = (source) => source.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n')
+  const registryRead = /get\.call\(ctx, ["']workspaceRegistry["']\)/g
+  assert.equal([...codeOnly(registry).matchAll(registryRead)].length, 1, '只有低层共享模块能获取 workspaceRegistry')
+  assert.equal([...codeOnly(runtime).matchAll(registryRead)].length, 0, 'workspace-runtime 必须调用共享 registry 边界')
+  assert.equal([...codeOnly(skillRuntime).matchAll(registryRead)].length, 0, 'host-runtime 不得复制 registry 获取逻辑')
+  assert.match(runtime, /from ["']\.\/workspace-registry\.js["']/)
+  assert.match(skillRuntime, /from ["']\.\/workspace-registry\.js["']/)
+  assert.doesNotMatch(skillRuntime, /from ["']\.\/workspace-runtime\.js["']/, 'host-runtime 不得反向依赖高层 workspace-runtime')
+  assert.equal((codeOnly(registry).match(/realpathSync\(/g) || []).length, 1, 'canonical workspace path semantics have one implementation')
   // 裸写锁不再对外导出：绕过授权的那条路在模块边界上就不存在，而不只是"我们不这么写"。
   assert.doesNotMatch(runtime.slice(runtime.lastIndexOf('export {')), /withWorkspaceWrite/, '唯一的写入口是 withRegisteredWorkspaceWrite')
 })
