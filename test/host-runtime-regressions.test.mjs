@@ -83,3 +83,37 @@ test('real file URL filesystem provider keeps configured targets and supports sk
     await rm(root, { recursive: true, force: true })
   }
 })
+
+// 回归：根 include 的 config 带着整棵组合补丁（`patches`），每行的 `!!js` 只在自己 fiber 的
+// 作用域里成立。定位 profile patch 时若把整份 include config 求值一次，就会替别的行执行它们的
+// 表达式（真机上是 `ctx.webStartup.host`），撞上 include 未声明的注入，MCP 列表整条读不出来。
+test('profilePatchPath resolves only the include path leaf, never sibling patch rows', async () => {
+  const { profilePatchPath } = await import('../lib/host-runtime.js')
+  const root = join(tmpdir(), 'dsh-include-scope')
+  const includePath = pathToFileURL(join(root, 'cordis.yml')).href
+  const entry = {
+    id: 'include',
+    options: {
+      name: 'cordis:include',
+      config: {
+        path: includePath,
+        // 这一行模拟真实 profile：表达式只在该行自己的作用域里合法。整树求值会在
+        // 这里抛「cannot get property "webStartup" without inject」。
+        patches: [{ config: { host: { __jsExpr: 'ctx.webStartup.host' } } }],
+      },
+    },
+  }
+  assert.equal(profilePatchPath({ loader: { entries: () => [entry] } }), join(root, 'cordis.patch.yml'))
+})
+
+// 叶子级求值不能把「path 本身由表达式给出」这条能力弄丢（profile 模板会这么写）。
+test('profilePatchPath still evaluates the path leaf when it is an expression', async () => {
+  const { profilePatchPath } = await import('../lib/host-runtime.js')
+  const root = join(tmpdir(), 'dsh-include-expr')
+  const includePath = pathToFileURL(join(root, 'cordis.yml')).href
+  const entry = {
+    id: 'include',
+    options: { name: 'cordis:include', config: { path: { __jsExpr: 'template' }, patches: [] } },
+  }
+  assert.equal(profilePatchPath({ loader: { entries: () => [entry] }, template: includePath }), join(root, 'cordis.patch.yml'))
+})
