@@ -35,6 +35,11 @@ test('real scope identity: one installed module tree keeps same-named projects i
   try { await assertIsolatedProjects(host) } finally { await host.cleanup() }
 })
 
+test('real scope identity: native resolution follows the Host import condition, not require', { timeout: TIMEOUT }, async () => {
+  const host = await createScopeIdentityHost({ mcpConditionalExports: true })
+  try { await assertIsolatedProjects(host) } finally { await host.cleanup() }
+})
+
 test('real scope identity: a separate but internally consistent host tree works with a linked plugin', { timeout: TIMEOUT }, async () => {
   const host = await createScopeIdentityHost({ loaderScope: 'duplicate' })
   try {

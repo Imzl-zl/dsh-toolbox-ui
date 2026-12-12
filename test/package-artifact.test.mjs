@@ -129,6 +129,7 @@ test('packed artifact resolves required DSH peers from the host fallback', async
     // 与 yaml / zod 一样是插件自己声明的运行期依赖（Codex 的 config.toml 是 TOML）：
     // 打包产物必须能从 profile 的 node_modules 解析到它，否则插件加载即失败。
     await linkPackage(profileModules, 'smol-toml')
+    await linkPackage(profileModules, 'import-meta-resolve')
     for (const name of dshHostPackages) await linkPackage(hostModules, name)
     // 不在 dsh-* 命名空间（版本线不同），但同样从宿主机层解析：
     // reveal 用它把 `!!js` 配置节点求值成有效运行值。真实 DSH_HOME 的

@@ -63,7 +63,7 @@ async function copyPackage(root, name) {
 }
 
 /** 'local' is the plugin's installed package; 'duplicate' is an unchanged copy. */
-export async function createScopeIdentityHost({ loaderScope = 'local', mcpScope = loaderScope, toolsScope = loaderScope, synchronousFailure = false } = {}) {
+export async function createScopeIdentityHost({ loaderScope = 'local', mcpScope = loaderScope, toolsScope = loaderScope, synchronousFailure = false, mcpConditionalExports = false } = {}) {
   const root = await realpath(await mkdtemp(join(checkout, '.tmp-scope-identity-')))
   const agentScopes = []
   const projectScopeFibers = []
@@ -107,9 +107,17 @@ export async function createScopeIdentityHost({ loaderScope = 'local', mcpScope 
     await writeFile(join(root, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
     if (loaderScope === 'duplicate') await copyPackage(root, SCOPE)
     for (const [name, peer] of [[MCP, mcpScope], [TOOLS, toolsScope]]) {
-      if (peer === 'local') continue
+      const conditionalMcp = name === MCP && mcpConditionalExports
+      if (peer === 'local' && !conditionalMcp) continue
       const packageRoot = await copyPackage(root, name)
-      if (loaderScope !== 'duplicate') await copyPackage(packageRoot, SCOPE)
+      if (loaderScope !== 'duplicate' && peer !== 'local') await copyPackage(packageRoot, SCOPE)
+      if (conditionalMcp) {
+        const manifestPath = join(packageRoot, 'package.json')
+        const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+        manifest.exports = { '.': { import: './lib/index.js', require: './require-only.mjs', default: './lib/index.js' } }
+        await writeFile(manifestPath, JSON.stringify(manifest, null, 2))
+        await writeFile(join(packageRoot, 'require-only.mjs'), 'export const apply = () => {};\n')
+      }
     }
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     ctx = new Context()
