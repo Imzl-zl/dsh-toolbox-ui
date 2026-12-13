@@ -18,7 +18,7 @@
 
 Click the floating button or the sidebar's "Toolbox" entry: the panel floats above the session, so changing configuration or reading skills never interrupts the conversation you are in. Three ability panes live in the same panel — **MCP**, **skills** and **tools**.
 
-> The panel follows the DSH interface language: when DSH is set to English, every label, button, and status string in the panel is English too (the dictionary is `EN_DICT` in `lib/client.js`); with Chinese selected — or on a Host that ships no locale service — the original Chinese copy is shown. **The language switch lives in DSH, not in the panel**: Settings → General → Language. The panel deliberately has no switch of its own — the Host is the single source of truth for language, and two switches would inevitably disagree. Until you pick a language explicitly, the Host infers it from your **browser language** (an English browser means an English panel; pick Chinese once in Settings and the choice is remembered).
+> The panel follows DSH’s language setting (Settings → General → Language). Chinese, or a Host without a locale service, keeps the Chinese source copy. When the Host exposes Русский as a selectable locale, choosing it uses the Russian dictionary; untranslated keys fall back through the Host’s `ru → en` chain. Older Hosts without a Russian option keep their own available locale and fallback. Other non-Chinese locales currently use the English UI dictionary fallback. The MCP/skills markets and update notice have Chinese plus English/publisher-original content, so non-Chinese selections use the English/original variant. The panel has no separate language switch: DSH remains the single source of truth.
 
 ## Screenshots
 

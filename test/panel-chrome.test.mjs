@@ -41,7 +41,7 @@ const exportMarker = 'exports.inject = inject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
   `${exportMarker}
-exports.__chrome = { McpTab, McpMarketView, SkillInstallModal, Btn, ServerList, ServerDetailPane, WorkspaceExportModal, SkillsPanel, ServerDetail, SkillDetail, Notice, DropMenu, ICONS, connectionAnomalyOf, connectionDiagText, base64FromBytes, skillImportPayloadOf, importSkillFile, recentLogLines, mcpStatsText, skillStatsText, sortServers, sortSkills, skillScopeTabs, skillGroups, skillGroupKey, skillScopeOptions, skillTargetOptions, classifyHubError, catalogForScope, SORT_KEYS, deferAllState };`,
+exports.__chrome = { McpTab, McpMarketView, SkillInstallModal, Btn, ServerList, ServerDetailPane, WorkspaceExportModal, SkillsPanel, ServerDetail, SkillDetail, Notice, DropMenu, ICONS, connectionAnomalyOf, connectionDiagText, base64FromBytes, skillImportPayloadOf, importSkillFile, recentLogLines, mcpStatsText, skillStatsText, sortServers, sortSkills, skillScopeTabs, skillGroups, skillGroupKey, skillScopeOptions, skillTargetOptions, classifyHubError, catalogForScope, SORT_KEYS, deferAllState, setLocaleActiveForTest: (value) => { localeActive = value } };`,
 )
 assert.notEqual(instrumentedClient, clientSource, 'client test export marker must stay current')
 
@@ -770,6 +770,58 @@ test('市场给出明确的安装位置选择，候选来自实际工作区', ()
   assert.match(clientSource, /const scopeChoices = useMemo/, '候选由工作区列表派生')
 })
 
+test('Russian content language uses English placeholder labels in MCP market cards', async () => {
+  const internals = loadClientInternals()
+  internals.setLocaleActiveForTest('ru')
+  const fixture = {
+    id: 'fixture',
+    name: 'fixture',
+    label: '文件系统',
+    summary: 'Filesystem',
+    category: 'files',
+    categoryLabel: '文件',
+    transport: 'stdio',
+    args: ['mcp-filesystem', '<允许访问的目录>'],
+    placeholders: ['<允许访问的目录>'],
+    placeholdersEn: ['<allowed directory>'],
+    envKeys: [],
+    configKeys: [],
+    installed: false,
+  }
+  const props = {
+    call: async (method) => method === 'builtins' ? { ok: true, builtins: [fixture] } : { ok: true },
+    busy: false,
+    setBusy() {},
+    onInstalled() {},
+    scope: 'global',
+    scopeName: '全局',
+    scopeOptions: [{ key: 'global', label: '全局' }],
+    onScope() {},
+    knownNames: [],
+  }
+
+  internals.__render(internals.McpMarketView, props)
+  await internals.__settle()
+  const tree = internals.__render(internals.McpMarketView, props)
+  const note = byClass(tree, 'dsh-mcp-mcard-note').map((node) => textOf(node).join('')).join(' ')
+
+  assert.match(note, /<allowed directory>/)
+  assert.doesNotMatch(note, /<允许访问的目录>/)
+})
+
+test('Russian ToolSearch setting labels may shrink and wrap instead of clipping in narrow layouts', () => {
+  const rule = /\.dsh-mcp-tool-param-label\{([^}]*)\}/.exec(css)
+  assert.ok(rule, 'find the ToolSearch parameter label rule')
+  assert.match(rule[1], /flex:1 1 0/, 'labels must share available inline space and be allowed to shrink')
+  assert.match(rule[1], /min-width:0/, 'flex children must be allowed below min-content width')
+  assert.doesNotMatch(rule[1], /flex:none/, 'unbounded min-content labels must not force the input off-screen')
+  assert.match(
+    css,
+    /@media\s*\(max-width:760px\)\{[\s\S]*?\.dsh-mcp-tool-param\{[^}]*flex-direction:column[^}]*\}/,
+    'on phone widths each long setting label must receive a full row above its input',
+  )
+})
+
 test('项目作用域下的「已配置」只看这个项目自己，不沿用全局标记', () => {
   // 真机实测出来的：切到项目作用域后，全局装过的 Exa/Firecrawl 显示成
   // 「已写入本项目配置」+「移除」，而那个项目一条配置都没有（药丸写着 0 个 MCP）。
@@ -1131,24 +1183,24 @@ test('市场的搜索是「提交才打上游」：草稿与已提交关键字�
   // useCallback 的 memo 与 useEffect 的依赖比较（`useCallback: (cb) => cb`），
   // 所以「击键不重发」在 CI 里表达不出来。行为证据是真机 wire：修前敲 3 个字 = 3 次请求，
   // 修后敲 3 个字 = 0 次、回车 = 1 次（见提交说明）。这里的形状是那条行为在源码上的投影。
-  assert.match(clientSource, /const \[marketDraft, setMarketDraft\] = useState\(''\)/, '市场关键字要有草稿态')
-  assert.match(clientSource, /const \[hubKeyword, setHubKeyword\] = useState\(''\)/, '市场关键字要有已提交态')
-  // 正向：依赖里只准有已提交的关键字。
+  assert.match(clientSource, /const \[marketDraft, setMarketDraft\] = useState\(\'\'\)/, '市场关键字要有草稿态')
+  assert.match(clientSource, /const \[hubKeyword, setHubKeyword\] = useState\(\'\'\)/, '市场关键字要有已提交态')
   assert.match(clientSource, /\}, \[call, hubCategory, hubKeyword\]\);/, 'searchHub 必须依赖已提交的关键字')
-  // 反向（这条才是回归闸）：依赖里不得再出现草稿或管理面筛选词。
   assert.doesNotMatch(clientSource, /\}, \[call, hubCategory, (?:query|marketDraft)\]\);/,
     'searchHub 不得依赖草稿/筛选词——那会让每次击键都打一次上游')
-  // 输入框：改草稿、回车才提交；不得再直接绑 query 或直接调 searchHub。
   assert.match(clientSource, /onChange: \(event\) => setMarketDraft\(event\.target\.value\)/)
   assert.match(clientSource, /onKeyDown: \(event\) => \{ if \(event\.key === 'Enter'\) setHubKeyword\(marketDraft\); \}/)
   assert.doesNotMatch(clientSource, /value: query,\n\s+placeholder: '搜索 skillhub\.cn/,
     '市场搜索框不得再绑管理面的筛选词')
-  // 分类接口只该有一个调用点，且必须带 locale（上游分类中英两份，按语言挑）
-  // 并随语言版本重取——不传 locale 英文界面下分类行就是中文。
   assert.equal((clientSource.match(/await call\('skillHubCategories', \{ locale: contentLocale\(\) \}\)/g) ?? []).length, 1,
     '分类调用必须带 locale，且只有一个调用点')
   assert.equal((clientSource.match(/await call\('skillHubCategories'/g) ?? []).length, 1,
     '分类接口只该有一个调用点：塞进搜索的 effect 里会每搜一次多打一次分类接口')
+  // 四个 SkillHub wire 路径都必须跟随 contentLocale(): 搜索（首屏/翻页）、分类、详情。
+  assert.equal((clientSource.match(/call\('skillHubSearch', \{[^}]*locale: contentLocale\(\)/g) ?? []).length, 2,
+    '首屏和翻页搜索都必须携带内容语言')
+  assert.equal((clientSource.match(/call\('skillHubDetail', \{[^}]*locale: contentLocale\(\)/g) ?? []).length, 1,
+    '技能详情必须携带内容语言')
   assert.equal((clientSource.match(/void searchHub\(\);/g) ?? []).length, 1,
     'searchHub 的直接调用点只应有挂载/依赖变化那一处（重试按钮用 onClick 传函数）')
 })
