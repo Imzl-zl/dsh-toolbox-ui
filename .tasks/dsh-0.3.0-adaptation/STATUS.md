@@ -1,6 +1,13 @@
 # 当前准确现状与最终验收记录
 
-更新：2026-12-14 · **状态：S1–S5 全部代码修复、回归测试、本地门禁、三腿宿主矩阵与双代真机四组合验收完成；按维护者确认直接以正式版 `2.0.0` 收口；未提交、未打 tag、未推送、未发布。**
+更新：2026-12-14 · **状态：正式版 `2.0.0` 已发布并合并入 `main`——commit `4003a19`（PR #25 合并为 `73816a7`）、tag `v2.0.0`、npm `dsh-toolbox-ui@2.0.0`（`latest`）、GitHub Release `v2.0.0`；发版前 S1–S5 修复、回归、本地门禁、三腿矩阵与双代真机四组合验收全部通过。**
+
+### 发布记录（2026-12-14）
+
+- **npm**：`dsh-toolbox-ui@2.0.0` 已发布，`dist-tags.latest = 2.0.0`；tarball integrity 与本地打包一致（`sha512-rkQdk06ni8LEJVYBAeZ0sLc+1rEPmP0+RuKBgU1KYFTaqzF5A7Bzupp+jZNv74kYTv25UtZGz+L2HQc3jTdiLA==`）；由 `release.yml` trusted publishing（OIDC + provenance）发布。
+- **GitHub Release**：<https://github.com/Imzl-zl/dsh-toolbox-ui/releases/tag/v2.0.0>（非 pre-release）。
+- **分支**：`feat/dsh-0.3-adaptation` 经 PR #25（CI + 三腿矩阵全绿）合并入 `main`（`73816a7`），标签 `v2.0.0` 指向 `4003a19`；已清理已合并的本地/远端旧分支 `feature/tool-grouping`、`fix/workspace-registry-error-boundary`、`fix/esm-conditional-resolution`、`release/1.16.2`，远端仅保留 `main`；`feat/russian-localization` 仍被只读主工作树 `D:\sudy\github\dsh-toolbox-ui` 检出，未动该工作树，留待手动切换后删除。
+- **仓库保护规则**：`main` 的 ruleset 更新了过期的必过检查 `host-matrix (0.2.1-rc.5)` → 现行 `test` + `host-matrix (0.2.2-rc.4 / 0.2.2-rc.5 / 0.3.0-rc.1)`。
 
 ---
 
@@ -102,4 +109,4 @@
 3. **真机四组合使用 0.2.2-rc.5 与 0.3.0-rc.1**；`0.2.2-rc.4` 已通过三腿矩阵全量（1437 pass / 0 fail），未额外起真机 profile。
 4. **`rejectHostManaged` 的服务端错误 message 仍是中文**：经 RPC 调用层只透传 `error.message` 丢弃 `error.code`，未在本次 B5 指定范围（`host-mcp-servers.js` 原因/`index.js` 宿主管辖工具清单原因）内；正常面板对宿主管辖行隐藏写操作不会触发；如需彻底三语化需调用层透传错误 code。
 5. **真实模型验收依赖本机测试网关 `http://127.0.0.1:3425/v1`**（本轮确认在线；隔离 profile 使用环境变量 `MAGPIE_GATEWAY_KEY` 占位）；未触碰用户真实 `~/.dsh` / Desktop。
-6. **发版版本已确认：正式版 `2.0.0`**（维护者确认直接发正式版；`package.json`、whats-new、`v2.0.0.md` 与本次 `.tgz` 已一致，无需改包重打）。**未执行任何 commit/tag/push/publish**（遵守本次任务红线；工作树与制品保持可审核状态，审核后可直接按 tag `v2.0.0` 走正式发布）。
+6. **发版版本：正式版 `2.0.0` 已发布**（`package.json`、whats-new、`v2.0.0.md` 与制品一致；tag `v2.0.0` 推送触发 `release.yml`，CI + 三腿矩阵全绿后完成 npm 发布与 GitHub Release 创建）。
