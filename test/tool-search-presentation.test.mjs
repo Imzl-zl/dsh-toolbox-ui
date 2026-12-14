@@ -2,13 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { deferredOf, maskSection, presentAssembly, visibleTools } from '../lib/tool-search-presentation.js'
 
-const OPTIONS = { guidanceSection: 'tool-search:guidance', catalogSection: 'tool-search:catalog' }
+// 0.3：追加段必须带显式 order（宿主做严格 JSON 校验，undefined 会让整轮失败）。
+const OPTIONS = { guidanceSection: 'tool-search:guidance', catalogSection: 'tool-search:catalog', capabilitySection: 'tool-search:capabilities', catalogOrder: 150, capabilityOrder: 145 }
 
 function snapshot({ mode = 'native', managed = ['mcp__srv__a', 'mcp__srv__b'], discovered = [], requireDiscovery = true } = {}) {
   return {
     mode,
     config: { toolName: 'tool_search', requireDiscovery },
-    view: { managed: new Map(managed.map((name) => [name, { name }],)), catalog: new Map() },
+    view: { managed: new Map(managed.map((name) => [name, { name }])), catalog: new Map() },
     state: { discovered: new Map(discovered.map((name, index) => [name, index])) },
   }
 }
@@ -19,7 +20,6 @@ const handlers = (overrides = {}) => ({
 })
 
 const assembly = () => ({
-  tools: [{ name: 'Read' }, { name: 'mcp__srv__a' }, { name: 'mcp__srv__b' }, { name: 'tool_search' }],
   sections: [{ name: 'persona', text: 'x' }, { name: 'tool-search:guidance', text: 'deferred tools exist' }],
   contexts: [],
 })
@@ -37,42 +37,32 @@ test('deferredOf / visibleTools / maskSection：三处共用同一条集合语�
   assert.equal(masked[0], sections[0], '其余段对象保持原引用')
 })
 
-test('presentAssembly: mode=both 原样放行（两条投影都有效时不碰任何一处）', async () => {
-  const input = assembly()
-  const output = await presentAssembly(input, snapshot({ mode: 'both' }), handlers(), OPTIONS)
-  assert.equal(output, input)
-})
-
-test('presentAssembly: managed=∅ 只摘引导段与搜索入口，不追加目录', async () => {
+test('presentAssembly: managed=∅ 只清空引导段，不追加目录', async () => {
   const input = assembly()
   const output = await presentAssembly(input, snapshot({ managed: [] }), handlers(), OPTIONS)
   assert.notEqual(output, input)
-  // 一个延迟工具都没有 = 没有东西可搜：搜索入口本身也摘掉，否则模型会照着它搜一次空目录
-  // （issue #9：MCP 全部禁用依然会加载 tool_search）。
-  assert.deepEqual(output.tools.map((tool) => tool.name), input.tools.map((tool) => tool.name).filter((name) => name !== 'tool_search'))
   assert.equal(output.sections.length, 2)
   assert.equal(output.sections.find((section) => section.name === 'tool-search:guidance').text, '')
   assert.equal(output.sections.some((section) => section.name === 'tool-search:catalog'), false)
 })
 
-test('presentAssembly: D=∅（全部已发现）时目录、引导段与搜索入口一起消失', async () => {
+test('presentAssembly: D=∅（全部已发现）时目录与引导段一起消失', async () => {
   const input = assembly()
   const output = await presentAssembly(input, snapshot({ discovered: ['mcp__srv__a', 'mcp__srv__b'] }), handlers(), OPTIONS)
-  // 全被发现了：工具本身都在，但"再去搜"这件事已经没有意义——搜索入口一并摘掉。
-  assert.deepEqual(output.tools.map((tool) => tool.name), ['Read', 'mcp__srv__a', 'mcp__srv__b'])
   assert.equal(output.sections.some((section) => section.name === 'tool-search:catalog'), false)
   assert.equal(output.sections.find((section) => section.name === 'tool-search:guidance').text, '')
 })
 
-test('presentAssembly: 只摘未发现的受管工具，目录段按剩余延迟集生成且不插值', async () => {
-  const input = assembly()
+test('presentAssembly: 目录段按剩余延迟集生成且不插值；工具声明一根手指都不碰', async () => {
+  // 0.3：工具声明是 provider-owned（改这里无声无效）。所以即使入参里带了 tools，
+  // 也必须原样带出去——"改不动"要在这一层就看得见。
+  const input = { ...assembly(), tools: [{ name: 'Read' }, { name: 'mcp__srv__a' }] }
   const output = await presentAssembly(input, snapshot({ discovered: ['mcp__srv__a'] }), handlers(), OPTIONS)
-  assert.deepEqual(output.tools.map((tool) => tool.name), ['Read', 'mcp__srv__a', 'tool_search'])
+  assert.equal(output.tools, input.tools, 'tools 必须原样带出（不是复制、不是过滤）')
   const catalog = output.sections.find((section) => section.name === 'tool-search:catalog')
   assert.equal(catalog.text, 'catalog:mcp__srv__b')
   assert.equal(catalog.interpolate, false, '目录正文嵌第三方描述：不许插值')
   // 输入不被就地修改
-  assert.equal(input.tools.length, 4)
   assert.equal(input.sections.length, 2)
 })
 
@@ -97,7 +87,6 @@ test('presentAssembly: PTC 才裁 SDK；裁剪失败必须沿用原文', async (
   assert.equal(failing.sections.find((section) => section.name === 'tools:sdk').text, 'sdk-full')
 })
 
-
 test('presentAssembly: 能力线索与名字目录使用同一快照，前置展示且不激活', async () => {
   const input = assembly()
   const snap = snapshot({ discovered: ['mcp__srv__a'] })
@@ -121,10 +110,11 @@ test('presentAssembly: 能力线索与名字目录使用同一快照，前置展
   assert.deepEqual([...snap.state.discovered], before, '能力说明不是发现工具')
 })
 
-test('presentAssembly: assembly 没有 tools 时原样放行并报诊断（不许把它当成空集覆盖）', async () => {
-  const input = { sections: [{ name: 'persona', text: 'x' }] }
+test('presentAssembly: assembly 没有 sections 时原样放行并报诊断', async () => {
+  const input = { contexts: [] }
   const diagnostics = []
   const output = await presentAssembly(input, snapshot(), handlers(), { ...OPTIONS, onDiagnostic: (event) => diagnostics.push(event) })
   assert.equal(output, input)
-  assert.deepEqual(diagnostics.map((event) => event.code), ['ASSEMBLY_WITHOUT_TOOLS'])
+  assert.deepEqual(diagnostics.map((event) => event.code), ['ASSEMBLY_WITHOUT_SECTIONS'])
 })
+

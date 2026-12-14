@@ -27,7 +27,8 @@ const dshHostPackages = [
 ]
 // 与 package-contract 的兼容窗口一致：只支持 0.2.x（ToolSearch 依赖 per-agent 呈现模式、
 // `tools:sdk` 手册段与会话投影三样 0.2 才有的接口）。
-const COMPAT_WINDOW = '>=0.2.1-rc.5 <0.3.0'
+// 一个包覆盖 0.2.2-rc.4 到 0.3.0-rc.1（上限挡 0.4）：与 package-contract 的窗口常量同义。
+const COMPAT_WINDOW = '>=0.2.2-rc.4 <0.4.0'
 
 function tarString(buffer, offset, length) {
   const end = buffer.indexOf(0, offset)

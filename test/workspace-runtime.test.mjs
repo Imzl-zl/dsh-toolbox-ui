@@ -1,4 +1,4 @@
-import { createScope as realCreateScope, scopeOf } from '@deepseek-ai/dsh-scope'
+import { createScope as realCreateScope, scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
@@ -18,6 +18,78 @@ const hostModuleNames = new Map(['@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-mcp
 const hostModuleName = name => hostModuleNames.get(name) ?? name
 // 把一份 session 展开成真实 setup 契约的两个参数：setup(agentCtx, agent)。
 const spawn = (s) => [s, s.sessionAgent]
+
+// 官方 `McpClientHost` 的替身：协议与真宿主一致（`validate` / `mount` → `ready` 解析出状态句柄），
+// 内部仍走夹具自己的 scope `plugin()`，所以 mounts / fiberErrors / pendingFiber 的时序语义不变。
+// 迁移到 Host 后"连接态"的真相源是句柄的 `current()`，不再是猜 fiber 状态——替身必须照做，
+// 否则"状态从哪来"这件事在测试里不可见。两个夹具共用它，避免各写一份。
+const statusHandleOf = (fiber) => {
+  // P5 的夹具：激活结束（fiber ACTIVE）之后，业务连接还可能要等一会儿才 connected。
+  // 真实宿主就是这样——`entry.ready` 只表示挂载流程走完，连接态另有其事。
+  const startedAt = Date.now()
+  const listeners = new Set()
+  let offCalls = 0
+  let notifyTimer
+  const stateNow = () => {
+    if (terminalFailed) return 'failed'
+    if (fiber.state === 3) return 'failed'
+    if (fiber.state !== 2) return 'connecting'
+    return Date.now() - startedAt < connectDelayMs ? 'connecting' : 'connected'
+  }
+  const armNotify = () => {
+    if (connectDelayMs <= 0 || notifyTimer !== undefined) return
+    notifyTimer = setTimeout(() => {
+      notifyTimer = undefined
+      for (const listener of [...listeners]) listener()
+    }, connectDelayMs)
+    notifyTimer.unref?.()
+  }
+  return {
+    current() {
+      const state = stateNow()
+      armNotify()
+      return state === 'connected' ? { state, toolCount: 0, connectedAt: Date.now() }
+        : state === 'failed' ? { state, reason: 'reconnect-disabled' }
+          : { state, attempt: 0 }
+    },
+    closure: () => ({ closeConfirmed: true }),
+    onChange(cb) {
+      listeners.add(cb)
+      armNotify()
+      return () => {
+        offCalls += 1
+        listeners.delete(cb)
+        if (listeners.size === 0 && notifyTimer !== undefined) { clearTimeout(notifyTimer); notifyTimer = undefined }
+      }
+    },
+    registers: () => false,
+    // 监听器泄漏观测面（B1）：真实状态句柄的 off() 就是把回调从订阅集合移除，这里如实计数。
+    activeListeners: () => listeners.size,
+    offCalls: () => offCalls,
+  }
+};
+class FakeMcpClientHost {
+  constructor(owner) { this.owner = owner }
+  validate(config) { return config }
+  mount(config) {
+    const fiber = this.owner.plugin({ apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }, config);
+    return { ready: Promise.resolve(fiber).then(() => statusHandleOf(fiber)), dispose: async () => closeOutcomeNext() };
+  }
+}
+// 关闭结果可注入：P3 的回归要造出真实宿主可能的两种坏结局（关闭未确认 / 释放抛错）。
+// 默认仍是"确认关闭"，其余用例不受影响。
+let closeOutcome = { closeConfirmed: true }
+const setCloseOutcome = (value) => { closeOutcome = value }
+const closeOutcomeNext = () => {
+  if (closeOutcome instanceof Error) throw closeOutcome
+  return closeOutcome
+}
+// 连接态可延迟：P5 要能造出"激活已结束、业务还没连上"的真实中间态。
+let connectDelayMs = 0
+const setConnectDelay = (ms) => { connectDelayMs = ms }
+// 终态失败可注入：P4 要能造出"宿主已经给出 failed 终态"的连接（重连耗尽 / 清理失败那一类）。
+let terminalFailed = false
+const setTerminalFailed = (value) => { terminalFailed = value }
 
 test('project MCP defer flag reaches the ToolSearch config bridge', async () => {
   // 项目级共享连接是 `connectionCtx.plugin(...)` 建出来的，**不进 loader 树**，所以
@@ -112,6 +184,8 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
   const mounts = []
   const effects = []
   const handlers = {}
+  // 事件 -> 监听器集合（0.3 起同一事件允许运行时装一个、工具目录也装一个）。
+  const handlerLists = {}
   const warns = []
   const errors = []
   // 模拟宿主 ToolRuntime 的“按作用域”工具表：scopeKey -> [{name, ...}]。
@@ -169,6 +243,8 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
     if (!table) { table = new Map(); scopedTools.set(scopeKey, table) }
     const mkDef = (raw) => ({
       name: `mcp__${srv}__${raw}`,
+      description: `${srv}.${raw}`,
+      parameters: {},
       output: { schema: {}, render: () => [] },
       // 代理执行 = 转发到这条共享连接；按 JSON-RPC 语义各调用独立异步返回。
       execute: async (args) => {
@@ -183,8 +259,10 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
   }
   const scopeModule = {
     scopeOf,
-    createScope(_ctx, scopeKey) {
-      scopedTools.set(scopeKey, new Map())
+    // 真实宿主 dsh-scope 都导出 scopeParentOf：catalog.own() 在 loader 存在时依赖它判归属；
+    // 替身缺这个导出会让所有项目连接投射被判定为 UNSUPPORTED（假红）。
+    scopeParentOf,
+    createScope(_ctx, scopeKey) {      scopedTools.set(scopeKey, new Map())
       // fiber 的形状与 cordis `ctx.plugin()` 的返回值对齐：thenable（await 它等到启动结束）
       // 且带一个状态代号（0=waiting 未激活、2=ACTIVE、3=failed），面板的行状态直接读它。
       const scopedCtx = {
@@ -214,6 +292,10 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
         // 与 cordis 的 Context.extend 一致：子 ctx 原型继承父 ctx，meta 作为自有属性遮蔽继承值。
         // 插件给连接 ctx 挂一个独有 root 就是走这里（见 createSharedConnection 的判重键说明）。
         extend(meta = {}) { return Object.assign(Object.create(this), meta) },
+        // 0.3：官方 Host 的服务名固定为 `mcpClientHost`，生产里必须 `ctx.isolate()` 才不撞。
+        // 替身世界已经按 scopeKey 一 scope 一连接，所以隔离是恒等映射——但这条**必须存在**，
+        // 否则"忘了隔离"这个真实事故在测试里永远不出现（W0 E3 就踩过）。
+        isolate() { return this },
       }
       const tagged = realCreateScope({ plugin: () => ({ ctx: scopedCtx, dispose() {} }) }, scopeKey)
       const scope = {
@@ -240,10 +322,19 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
   const globalDefs = new Map()
   const globalDefOf = (schema) => {
     let definition = globalDefs.get(schema.name)
-    if (!definition) { definition = { name: schema.name }; globalDefs.set(schema.name, definition) }
+    // 0.3：目录读的是**定义**（含 parameters/description），schema 由宿主 projectToolSchema 派生。
+    if (!definition) { definition = { name: schema.name, description: '', parameters: {} }; globalDefs.set(schema.name, definition) }
     return definition
   }
-  const mcpModule = { apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }
+  // 记录每个共享连接拿到的状态句柄：B1 要断言等待超时/取消后订阅确实被 off 掉。
+  const statusHandles = []
+  class RecordingMcpClientHost extends FakeMcpClientHost {
+    mount(config) {
+      const mounted = super.mount(config)
+      return { ...mounted, ready: mounted.ready.then((handle) => { statusHandles.push(handle); return handle }) }
+    }
+  }
+  const mcpModule = { McpClientHost: RecordingMcpClientHost }
   const ctx = {
     baseUrl: import.meta.url,
     loader: {
@@ -279,6 +370,13 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
         if (failToolReads) throw new Error('host tool view unavailable')
         return [...this.view(scope).visible.values()].map((definition) => this.schemaOf(definition, true))
       },
+      // 0.3 的唯一公开读面：按 viewer 作用域返回**定义**（同一对象身份）。
+      getAll(scope) {
+        toolReads.schemas += 1
+        if (scope === undefined) toolReads.globalSchemas += 1
+        if (failToolReads) throw new Error('host tool view unavailable')
+        return [...this.view(scope).visible.values()]
+      },
       schemaOf(definition, detachParameters) {
         // detach=true 在宿主里是深拷贝（snapshotJsonValue）；替身照做，免得投影形状与宿主分岔。
         const parameters = detachParameters ? structuredClone(definition.parameters) : definition.parameters
@@ -298,7 +396,17 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
       return undefined;
     },
     // 与 cordis 一致：注销时监听器真的从表里消失（否则「卸载后不该再收到事件」这类断言是假的）。
-    on(event, handler) { handlers[event] = handler; return () => { if (handlers[event] === handler) delete handlers[event] } },
+    // 0.3 起同一事件可以有多个监听者（运行时装一个、工具目录也装一个），所以按事件维护集合，
+    // 替身若只留最后一个 handler，会让其中一个订阅方静默收不到事件。
+    on(event, handler) {
+      const list = handlerLists[event] ??= new Set()
+      list.add(handler)
+      handlers[event] ??= (...args) => Promise.all([...list].map((fn) => fn(...args)))
+      return () => {
+        list.delete(handler)
+        if (list.size === 0) { delete handlerLists[event]; delete handlers[event] }
+      }
+    },
     effect: makeEffect([effects]),
     logger: {
       warn: (message) => warns.push(message), error: (message) => errors.push(message), info: () => {},
@@ -310,6 +418,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
   const sessionDisposers = []
   const fixture = {
     wsRoot, agentCtx, agentsService, ctx, restrictCalls, mounts, effects, handlers, warns, errors, scopedTools, agentOwnTools, createdScopes,
+    statusHandles,
     globalSchemas,
     toolReads,
     registerCalls,
@@ -584,7 +693,9 @@ test('workspace MCPs resolve through the host loader rather than the plugin own 
       scopeOf,
       createScope(_ctx, scopeKey) {
         const scopedCtx = {
-          plugin: (plugin, config) => { fixture.mounts.push([plugin, config]); const f = Promise.resolve(); f.catch = () => f; return f },
+          plugin: (plugin, config) => { fixture.mounts.push([plugin, config]); const f = Promise.resolve(); f.catch = () => f; f.state = 2; return f },
+          // 官方 Host 的固定服务名要隔离；替身世界里隔离是恒等映射（见 createRuntimeFixture 的说明）。
+          isolate() { return this },
           // ctx.extend 是 cordis context 契约的一部分（插件给连接 ctx 挂独有 root 就走它），
           // 替身少了它会让"挂载真的发生"这条断言假失败——那是替身失真，不是插件的问题。
           extend(meta = {}) { return Object.assign(Object.create(this), meta) },
@@ -596,6 +707,8 @@ test('workspace MCPs resolve through the host loader rather than the plugin own 
     fixture.ctx.loader.import = async (name) => {
       resolved.push(name)
       if (hostModuleName(name) === '@deepseek-ai/dsh-scope') return scopeMod
+      // 0.3 的工具目录也从宿主解析 NativeToolRegistry（scope key 与注册集合必须同源）。
+      if (hostModuleName(name) === '@deepseek-ai/dsh-tools/pipeline') return { NativeToolRegistry: class {} }
       return importHost(name)
     }
     install(fixture.ctx)
@@ -603,7 +716,9 @@ test('workspace MCPs resolve through the host loader rather than the plugin own 
     await created.setup(fixture.agentCtx, fixture.agentCtx.sessionAgent)
 
     // Creation and actual registrar identity all go through the Host loader.
-    assert.deepEqual([...new Set(resolved.map(hostModuleName))].sort(), ['@deepseek-ai/dsh-mcp-client', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-tools'])
+    assert.deepEqual([...new Set(resolved.map(hostModuleName))].sort(),
+      ['@deepseek-ai/dsh-mcp-client', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-tools/pipeline'])
+    if (process.env.DSH_DEBUG_RT) console.error('[dbg] mounts', fixture.mounts.length, 'errors', JSON.stringify(workspaceMountErrorsView(fixture.wsRoot)))
     assert.equal(fixture.mounts.length, 1, '项目 MCP 应通过宿主解析的模块真正挂载')
     assert.equal(workspaceMountErrorsView(fixture.wsRoot).length, 0)
   } finally {
@@ -652,7 +767,7 @@ test('mismatched dsh-scope is rejected and disposed without replacing the applic
     }
     fixture.ctx.loader.import = async (name) => {
       if (name === '@deepseek-ai/dsh-scope') return scopeMod
-      return { apply: () => {}, inject: [], name: 'mcp-client', Config: undefined }
+      return { McpClientHost: FakeMcpClientHost }
     }
     install(fixture.ctx)
     const createdA = await fixture.agentsService.create({ setup: undefined })
@@ -1270,6 +1385,279 @@ test('shared project connection: releasing the last session keeps the connection
 //    （最后一个会话结束 = 连接留着待用），而它不是「有存活会话」的场景：reconcile 只遍历
 //    agentWorkspaceStates，没人挂着的时候它拆完旧连接就没有任何人再建新的 —— 面板会显示
 //    「已重连」而连接其实没了，正好把「下次直接用」这条承诺打掉。 ──
+// ── P3：退休必须**消费**关闭结果。旧实现 `.catch(onError).finally(delete)` 会在关闭失败/未确认时
+//    照样删池，于是下一次建连立刻对着一个可能还没归还的 serverName 再挂一条（撞名或僵尸工具）。
+//    正确行为：保留记录、明确报错、阻止替换；手动重连是唯一解除入口。 ──
+test('P3：释放未确认时保留记录并阻止替换，手动重连才解除', async () => {
+  const { installAgentRuntime: install, reconnectWorkspaceServer } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ idleTimeoutMs: 0 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    await fixture.connectAll()
+    assert.equal(fixture.createdScopes.length, 1)
+
+    // 关闭返回"未确认 + 清理错误"——真实宿主在工具清理失败时就是这种结果。
+    setCloseOutcome({ closeConfirmed: false, cleanupError: 'tool cleanup failed' })
+    await A.dispose()
+
+    // 退休走完：关闭未确认 → 记录 blocked → 同一次重连里尝试重建必须被拒绝。
+    await assert.rejects(
+      () => reconnectWorkspaceServer(fixture.ctx, fixture.wsRoot, 'db'),
+      /未确认关闭/,
+    )
+    assert.equal(fixture.createdScopes.length, 1, '未确认关闭时不得新建第二条连接')
+    assert.equal(fixture.mounts.length, 1, '不得再挂一份 host 实例')
+
+    // 手动重连的解除语义：先撤掉占位，再按当前配置重建。
+    setCloseOutcome({ closeConfirmed: true })
+    await reconnectWorkspaceServer(fixture.ctx, fixture.wsRoot, 'db')
+    assert.equal(fixture.createdScopes.length, 2, '解除占位后必须真的重建连接')
+  } finally {
+    setCloseOutcome({ closeConfirmed: true })
+    await fixture.cleanup()
+  }
+})
+
+// 释放抛错（不是返回未确认，而是 reject）同样必须保留记录、阻止替换——两条坏路径的区别只在
+// 证据里，不在后果上。
+test('P3：释放抛错时同样保留记录并阻止替换', async () => {
+  const { installAgentRuntime: install, reconnectWorkspaceServer } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ idleTimeoutMs: 0 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    await fixture.connectAll()
+
+    setCloseOutcome(new Error('teardown exploded'))
+    await A.dispose()
+    await assert.rejects(
+      () => reconnectWorkspaceServer(fixture.ctx, fixture.wsRoot, 'db'),
+      /未确认关闭/,
+    )
+    assert.equal(fixture.createdScopes.length, 1, '释放抛错后也不得替换')
+  } finally {
+    setCloseOutcome({ closeConfirmed: true })
+    await fixture.cleanup()
+  }
+})
+
+// ── B6：0.2.2 的官方状态句柄 `closure()` 在正常释放后一定给出 `{ closeConfirmed: true }`
+//    （或带 cleanupError 的未确认结果），从来没有 'unknown' 这种事实。关闭确认只认
+//    `closeConfirmed === true && cleanupError === undefined`；拿不到确认就阻断替换。 ──
+test('B6：关闭结果缺少有效 closeConfirmed:true 时阻断替换，不再有 unknown 放行分支', async () => {
+  const { installAgentRuntime: install, reconnectWorkspaceServer, projectConnectionsView } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ idleTimeoutMs: 0 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    await fixture.connectAll()
+
+    setCloseOutcome({ closeConfirmed: 'unknown', source: 'host-status' })
+    await A.dispose()
+    await assert.rejects(
+      () => reconnectWorkspaceServer(fixture.ctx, fixture.wsRoot, 'db'),
+      /未确认关闭/,
+    )
+    assert.equal(fixture.createdScopes.length, 1, '没有确认关闭时不得新建第二条连接')
+    assert.equal(fixture.mounts.length, 1, '不得再挂一份 host 实例')
+    const rows = await projectConnectionsView(fixture.ctx)
+    assert.equal(rows[0]?.state, 'blocked', `未确认关闭的连接必须如实显示 blocked：${JSON.stringify(rows)}`)
+    assert.match(rows[0]?.blockReason ?? '', /关闭未确认（closeConfirmed=unknown）/)
+  } finally {
+    setCloseOutcome({ closeConfirmed: true })
+    await fixture.cleanup()
+  }
+})
+
+// B6 的另一半：`undefined` 只按公开契约解释为"从未注册过连接"（0.3 `dispose()` 的文档语义）→
+// 视同已关，不能被收紧后的确认逻辑误伤而永久阻塞替换。
+test('B6：dispose 返回 undefined（从未注册过连接）视同已关，不阻断替换', async () => {
+  const { installAgentRuntime: install, reconnectWorkspaceServer, projectConnectionsView } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ idleTimeoutMs: 0 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    await fixture.connectAll()
+
+    setCloseOutcome(undefined)
+    await A.dispose()
+    await reconnectWorkspaceServer(fixture.ctx, fixture.wsRoot, 'db')
+    assert.equal(fixture.createdScopes.length, 2, '从未注册过连接的关闭结果不得阻断下一次重建')
+    const rows = await projectConnectionsView(fixture.ctx)
+    assert.notEqual(rows[0]?.state, 'blocked', '视同已关的连接不得留下 blocked 占位')
+  } finally {
+    setCloseOutcome({ closeConfirmed: true })
+    await fixture.cleanup()
+  }
+})
+
+// ── B2：`cell.blocked` 置位后必须清空 `cell.disposing`，否则诊断视图永远把阻塞连接显示成
+//    "disposing"，用户看不到真正的原因；`hosted.dispose()` 抛错时 `scoped.dispose()` 也必须
+//    在 finally 里执行，不能泄漏作用域。 ──
+test('B2：释放未确认后不再停留在 disposing，诊断如实给出 blocked 与 blockReason', async () => {
+  const { installAgentRuntime: install, reconnectWorkspaceServer, projectConnectionsView } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ idleTimeoutMs: 0 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    await fixture.connectAll()
+    assert.equal(fixture.createdScopes.length, 1)
+
+    // closeConfirmed=true 但带 cleanupError：真实宿主在传输已关、本地清理失败/超时时就是这种结果，
+    // 同样属于"未确认关闭"，不能因为 closeConfirmed 是 true 就放行。
+    setCloseOutcome({ closeConfirmed: true, cleanupError: 'tool cleanup failed' })
+    await A.dispose()
+    await assert.rejects(
+      () => reconnectWorkspaceServer(fixture.ctx, fixture.wsRoot, 'db'),
+      /未确认关闭/,
+    )
+    const rows = await projectConnectionsView(fixture.ctx)
+    assert.equal(rows[0]?.state, 'blocked', `blocked 后不得再显示 disposing：${JSON.stringify(rows[0])}`)
+    assert.equal(rows[0]?.blockReason, 'tool cleanup failed', 'blockReason 必须如实带出宿主清理错误')
+    assert.equal(fixture.createdScopes[0].disposed, true, 'hosted.dispose 返回结果时 scoped.dispose 必须已执行')
+    assert.ok(await waitFor(() => fixture.connectionCount === 0), '作用域释放后连接计数必须归零')
+
+    // 手动重连是唯一解除入口：解除占位后必须真的重建，且不再停在 blocked/disposing。
+    setCloseOutcome({ closeConfirmed: true })
+    await reconnectWorkspaceServer(fixture.ctx, fixture.wsRoot, 'db')
+    assert.equal(fixture.createdScopes.length, 2, '解除占位后必须真的重建连接')
+    const after = await projectConnectionsView(fixture.ctx)
+    assert.equal(after[0]?.state, 'ready', `重建后的连接不得残留 blocked/disposing：${JSON.stringify(after[0])}`)
+    assert.ok(!after[0]?.blockReason, `解除后不得再带 blockReason：${JSON.stringify(after[0])}`)
+  } finally {
+    setCloseOutcome({ closeConfirmed: true })
+    await fixture.cleanup()
+  }
+})
+
+test('B2：hosted.dispose() 抛错时仍释放 scoped 作用域，且诊断给出 blocked 原因', async () => {
+  const { installAgentRuntime: install, reconnectWorkspaceServer, projectConnectionsView } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ idleTimeoutMs: 0 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    await fixture.connectAll()
+    assert.equal(fixture.createdScopes.length, 1)
+
+    setCloseOutcome(new Error('teardown exploded'))
+    await A.dispose()
+    await assert.rejects(
+      () => reconnectWorkspaceServer(fixture.ctx, fixture.wsRoot, 'db'),
+      /未确认关闭/,
+    )
+    assert.equal(fixture.createdScopes.length, 1, '释放抛错后不得替换')
+    assert.equal(fixture.createdScopes[0].disposed, true, 'hosted.dispose() 抛错不得跳过 scoped.dispose()')
+    assert.ok(await waitFor(() => fixture.connectionCount === 0), '作用域必须真正释放，不得泄漏')
+    const rows = await projectConnectionsView(fixture.ctx)
+    assert.equal(rows[0]?.state, 'blocked', `释放抛错后诊断必须如实显示 blocked：${JSON.stringify(rows[0])}`)
+    assert.match(rows[0]?.blockReason ?? '', /teardown exploded/)
+  } finally {
+    setCloseOutcome({ closeConfirmed: true })
+    await fixture.cleanup()
+  }
+})
+
+// ── B1：等待预算用尽或 signal.abort 赢得 Promise.race 后，必须释放挂在 handle 上的 onChange
+//    订阅；否则每次等待超时都会在状态句柄上永久留下一个回调，迟到的状态推送还会重入等待逻辑。 ──
+test('B1：waitForConnectionReady 超时后释放 onChange 监听，迟到状态变化不再回调', async () => {
+  const { installAgentRuntime: install } = await import('../lib/workspace-runtime.js')
+  setConnectDelay(150)
+  const fixture = await createRuntimeFixture({ readyTimeoutMs: 60, idleTimeoutMs: 0 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    const started = Date.now()
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    const elapsed = Date.now() - started
+    assert.ok(elapsed >= 40, `必须真的等过超时预算（实测 ${elapsed}ms）`)
+    assert.equal(fixture.statusHandles.length, 1, '前置：共享连接必须已挂载并取得状态句柄')
+    const handle = fixture.statusHandles[0]
+    assert.equal(handle.activeListeners(), 0, '超时赢得等待后 onChange 监听器必须释放')
+    assert.ok(handle.offCalls() >= 1, 'off 必须在 finally 中被调用')
+    const releasedCalls = handle.offCalls()
+    // 等到连接真正 connected（超过 connectDelay）：监听器已释放，迟到推送不得再触发回调。
+    assert.ok(await waitFor(() => handle.current().state === 'connected', 2000), '连接最终应变为 connected')
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.equal(handle.activeListeners(), 0, '释放后监听器不得被重新挂上')
+    assert.equal(handle.offCalls(), releasedCalls, '迟到的状态变化不得再进入等待回调')
+  } finally {
+    setConnectDelay(0)
+    await fixture.cleanup()
+  }
+})
+
+test('B1：waitForConnectionReady 被 signal.abort 取消后释放 onChange 监听', async () => {
+  const { installAgentRuntime: install } = await import('../lib/workspace-runtime.js')
+  setConnectDelay(5000)
+  const fixture = await createRuntimeFixture({ readyTimeoutMs: 5000, idleTimeoutMs: 0 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    const controller = new AbortController()
+    const mounting = fixture.handlers['agent/created']({ agent: A.sessionAgent, signal: controller.signal })
+    assert.ok(await waitFor(() => fixture.statusHandles[0]?.activeListeners() === 1, 1500), '前置：等待期间必须已订阅状态句柄的 onChange')
+    const handle = fixture.statusHandles[0]
+    const started = Date.now()
+    controller.abort()
+    await mounting
+    assert.ok(Date.now() - started < 1500, 'abort 后等待必须立刻结束')
+    assert.equal(handle.activeListeners(), 0, 'abort 取消后 onChange 监听器必须释放')
+    assert.ok(handle.offCalls() >= 1, 'off 必须在 finally 中被调用')
+  } finally {
+    setConnectDelay(0)
+    await fixture.cleanup()
+  }
+})
+
+// ── P5：`readyTimeoutMs` 的等待必须是**业务连接态**，不是"挂载流程走完"。真实宿主在激活结束
+//    之后还会经历 connecting / waiting-*；只等 entry.ready 会让会话带着"还没连上"的工具集开跑。 ──
+test('P5：挂载期的就绪等待等的是业务连接态，不是“激活结束”', async () => {
+  const { installAgentRuntime: install, projectConnectionsView } = await import('../lib/workspace-runtime.js')
+  setConnectDelay(350)
+  const fixture = await createRuntimeFixture({ readyTimeoutMs: 3000 })
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    const started = Date.now()
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    const elapsed = Date.now() - started
+    const rows = await projectConnectionsView(fixture.ctx)
+    assert.equal(rows[0]?.connectionState, 'connected', `setup 返回时连接应已 connected：${JSON.stringify(rows[0])}`)
+    assert.ok(elapsed >= 300, `必须真的等过业务连接态（elapsed=${elapsed}ms）`)
+  } finally {
+    setConnectDelay(0)
+    await fixture.cleanup()
+  }
+})
+
+// ── P4：宿主给出 `failed` 终态时按终态重建。旧实现要求"曾经有工具 + 现在为 0"，于是
+//    "一次都没连上就失败"的连接永远不会被重建（用户只能重启宿主）。 ──
+test('P4：宿主给出 failed 终态时按终态重建，不再靠“工具空集”猜', async () => {
+  const { installAgentRuntime: install } = await import('../lib/workspace-runtime.js')
+  setTerminalFailed(true)
+  const fixture = await createRuntimeFixture()
+  try {
+    install(fixture.ctx)
+    const A = makeSession(fixture, 'A')
+    await (await fixture.agentsService.create({ setup: undefined })).setup(A, A.sessionAgent)
+    assert.equal(fixture.createdScopes.length, 1, '第一个会话先建立一条（已处于终态失败）连接')
+    // 新会话挂载时的 recoverDead 必须以终态为准替换它，而不是"已经有一条就算了"。
+    const B = makeSession(fixture, 'B')
+    await (await fixture.agentsService.create({ setup: undefined })).setup(B, B.sessionAgent)
+    assert.equal(fixture.createdScopes.length, 2, '终态失败的连接必须被重建')
+  } finally {
+    setTerminalFailed(false)
+    await fixture.cleanup()
+  }
+})
+
 test('shared project connection: reconnecting an idle-retained connection rebuilds it instead of leaving nothing', async () => {
   const { installAgentRuntime: install, projectConnectionsView, reconnectWorkspaceServer } = await import('../lib/workspace-runtime.js')
   const fixture = await createRuntimeFixture()
@@ -1867,8 +2255,9 @@ test('shared project connection: the read-only diagnostics view reports refs and
       idleTimeoutMs: 300000,
       idle: false,
       toolCount: 2,
-      // fiber 的状态代号原样带出（2 = ACTIVE），面板/排障可以直接喂给 deriveMcpPhase。
+      // 连接态由官方状态句柄换算：代号（2 = connected，喂 deriveMcpPhase）+ 原始状态名。
       fiberState: 2,
+      connectionState: 'connected',
       configStale: false,
       configError: '',
       scopeError: '',
@@ -2140,9 +2529,13 @@ test('R4: 同一代次内工具清单只枚举一次，tools/change 之后必须
     await fixture.handlers['tools/change']()
     fixture.resetToolReads()
     const cold = await list()
+    const enumerations = fixture.toolReads.globalSchemas
     await list()
-    assert.equal(fixture.toolReads.globalSchemas, 1, '同一代次里连续两次 list 只该枚举一次全局清单')
-    assert.equal(fixture.toolReads.schemas, 1, '这条路径上不该有别的 schemas 读')
+    // 不变式是「同一代次只枚举一次全局清单」，不是「必须由这一次 list 触发」：
+    // tools/change 的处理本身就可能先读一次（然后两个 list 共用同一份快照）。
+    assert.ok(enumerations <= 1, `同一代次里最多枚举一次全局清单，实际 ${enumerations}`)
+    assert.equal(fixture.toolReads.globalSchemas, enumerations, '同一代次里的第二次 list 不得再枚举')
+    assert.ok(fixture.toolReads.schemas <= 1, `这条路径上最多一次 schema 读，实际 ${fixture.toolReads.schemas}`)
     assert.equal(cold.servers.find((server) => server.serverName === 'github').toolCount, 1, '必须是新数据')
     assert.equal(cold.servers.find((server) => server.serverName === 'exa').toolCount, 0, '旧条目必须归零')
 
@@ -2345,3 +2738,7 @@ test('synchronous MCP startup failure releases the newly created scope', async (
     assert.match(workspaceMountErrorsView(fixture.wsRoot)[0].error, /synchronous start failure/)
   } finally { await fixture.cleanup() }
 })
+
+
+
+

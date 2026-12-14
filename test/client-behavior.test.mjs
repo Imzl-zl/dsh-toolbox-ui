@@ -4,7 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
-const exportMarker = 'exports.inject = inject;'
+const exportMarker = 'exports.inject = pluginInject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
   `${exportMarker}\nexports.__test = { MCP_CSS, MCP_PRESETS, ToolRow, WorkspaceCopyModal, clearRevealState, consumeRevision, copyText, copyPlanText, copyPlanKey, copyPlanReady, copyTargets, exportFileName, buildNotices, firstFailureReason, selectedSkillRow, skillIdentity, startVisibilityAwarePolling, wsSub };`,

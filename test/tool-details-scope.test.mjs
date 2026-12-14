@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import * as scope from '@deepseek-ai/dsh-scope'
 import { McpManagerGateway } from '../lib/index.js'
 import { projectToolSchema } from '../lib/mcp-registry.js'
-import { canonicalWorkspacePath, entryIsActive, workspaceToolSchemas } from '../lib/workspace-runtime.js'
+import { canonicalWorkspacePath, loaderEntryActive as entryIsActive, workspaceToolSchemas } from '../lib/workspace-runtime.js'
+import { toolList } from '../test-support/tool-read.mjs'
 import { createLoaderHost, FIXTURE_SERVER, MCP_NAME, TEST_TIMEOUT_MS, waitFor } from '../test-support/loader-host.mjs'
 
 const SERVER_NAME = 'same'
@@ -33,7 +34,7 @@ async function createScopeFixture(t, globalTools) {
   '前置：全局 MCP 必须真的完成握手与 tools/list，并进入 ACTIVE')
   assert.equal(host.entries().filter(entry => entry.options.config?.serverName === SERVER_NAME).length, 1,
     '前置：全局同名条目必须存在，不能把无全局条目当作全局空工具集')
-  const global = host.tools.schemas().filter(tool => tool.name.startsWith(toolPrefix)).map(projectToolSchema)
+  const global = toolList(host.tools).filter(tool => tool.name.startsWith(toolPrefix)).map(projectToolSchema)
   assert.equal(global.length, globalTools ? 1 : 0, '前置：全局工具数来自真实运行视图')
 
   const workspaces = []

@@ -2,6 +2,11 @@ name: release
 
 # 一次发布 = 推一个 tag。复用同提交的完整 CI（含宿主矩阵），通过后才准发 npm / 建 GitHub Release。
 #
+# **发布渠道由 tag 版本号决定，判定只写一处**：带 `-` 的是预发布（`2.0.0-rc.1`）→ npm `next`
+# + GitHub pre-release；不带的是正式版（`2.0.0`）→ npm `latest` + 正式 Release。原因见下面
+# 「Decide the npm dist-tag and Release channel」一步的注释——npm 的 `latest` 必须留在 1.16.4，
+# 那是仍停在 0.2.1 及更早宿主上的用户的升级入口。
+#
 # npm 侧用 **trusted publishing（OIDC）**：不需要任何长期 token，
 # 由 npm 用短时签名凭据认证（见 docs/installation.md 的发布流程）。
 #
@@ -72,6 +77,27 @@ jobs:
       - name: Use a trusted-publishing capable npm
         run: npm install -g npm@^11
 
+      # 版本号里带 `-`（如 `2.0.0-rc.1`）就是预发布，不带的是正式版——这个判定**只有这一处**。
+      # 一次 `case` 产出两个输出：npm 的 dist-tag 与 Release 的渠道标志；下面 Publish 与
+      # Create GitHub Release 两步只**消费**它们，不各自再写一遍同样的条件。抄成两份的代价很具体：
+      # 改了一处忘了另一处，要么把一个 RC 推上 npm 的 `latest`（1.x 稳定用户被自动升级到 RC），
+      # 要么把正式版标成 pre-release（`releases/latest` 不指向它）。
+      #
+      # 为什么 RC 必须显式 `--tag next`：npm 对预发布版本同样默认写 `latest`，而 `latest` 要留给
+      # 仍停在 0.2.1 及更早宿主上的 1.16.4 用户——他们按 `^1` 安装、靠 `latest` 拿 1.x 的修订版。
+      # 本版起支持窗口收窄到 `>=0.2.2-rc.4 <0.4.0`，0.2.1 及更早不再支持，那批人留在 1.16.4。
+      - name: Decide the npm dist-tag and Release channel
+        id: channel
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          case "$version" in
+            *-*) dist_tag=next;   release_flags=--prerelease ;;
+            *)   dist_tag=latest; release_flags= ;;
+          esac
+          echo "version ${version}: npm dist-tag ${dist_tag}${release_flags:+, GitHub Release ${release_flags}}"
+          echo "dist_tag=${dist_tag}" >> "$GITHUB_OUTPUT"
+          echo "release_flags=${release_flags}" >> "$GITHUB_OUTPUT"
+
       # ⚠️ 已经发过的版本要**跳过**，而不是报错：
       # 一个新包名的**首个版本**必须先由维护者本地交互式发布（npm 要求包先存在，才能配置
       # trusted publisher —— 见 docs/installation.md 的一次性准备），之后为同一版本推 tag
@@ -79,13 +105,16 @@ jobs:
       # 所以先问一句 npm，已经在上面就跳过并打印一行（谁都能从日志里看出发生了什么）。
       - name: Publish to npm
         if: ${{ !inputs.dry_run }}
+        env:
+          # 渠道来自上面那一步（唯一判定处）：预发布 = next，正式版 = latest。
+          DIST_TAG: ${{ steps.channel.outputs.dist_tag }}
         run: |
           name="$(node -p "require('./package.json').name")"
           version="$(node -p "require('./package.json').version")"
           if npm view "${name}@${version}" version >/dev/null 2>&1; then
             echo "${name}@${version} 已经在 npm 上（首个版本由维护者本地发布）——跳过 publish，继续建 Release"
           else
-            npm publish
+            npm publish --tag "${DIST_TAG}"
           fi
 
       # Release notes：有手写稿就用它，否则用提交生成。手写稿放在 .github/release-notes/，
@@ -95,19 +124,12 @@ jobs:
       # （旧包 dsh-mcp-manager-ui 已冻结在 1.5.5，现在是 dsh-toolbox-ui），写死会让其中一条
       # 的 Release 标题挂上另一条的包名（v1.6.0 的稿子当初就是这么错的）。
       #
-      # 为什么**不再带** `--prerelease`（v1.8.2 起）：两条线共用一个 `releases/latest`，而老线面板
-      # 的「升级」按钮读的就是它、下发的却是旧包名的新版本——所以 1.6.0–1.8.1 一律标 pre-release，
-      # 让 latest 停在旧线的 v1.5.5 上（那是旧线唯一的升级/迁移入口）。
-      #
-      # 现在翻过来的依据（2026-10-20 复核）：
-      #   - 旧线对我们已经是硬不兼容：DSH `0.2.1-rc.1/rc.2`（10-17 发布）要求 peer 落在
-      #     `>=0.2.0-rc.1 <0.3.0`，而老包钉的是 `>=0.1.5-rc.1 <0.2.0`。用户升级宿主后旧包直接
-      #     加载不了，只能按 CLI 迁移——latest 留给他们已经没有下文。
-      #   - 老包的 npm 下载已回落成发版尾流：10-12..10-18 合计 108 次，其中 62 次在 1.5.5 发版
-      #     次日，其余几天 0–19；同期本包 958 次。
-      #   - 残留风险只剩一条：仍停在 DSH 0.1.x、且旧包 <1.5.5 的用户点「升级」会看到 pnpm 的
-      #     `ERR_PNPM_NO_MATCHING_VERSION`（不会卸载任何东西）。补偿是两处常驻说明——1.5.5 的
-      #     迁移横幅不依赖更新查询，v1.5.5 的 Release 里也写着两条 CLI 迁移命令。
+      # 为什么预发布要带 `--prerelease`、正式版不带（2026-12 起，取代 v1.8.2 的旧规则）：
+      # 旧的「一律正式 Release」是为了让 `releases/latest` 回到本线（旧包 dsh-mcp-manager-ui 已
+      # 冻结在 1.5.5，见 v1.8.2 的稿子），那条理由只对 1.x 成立。2.x 的 RC 不是稳定线：
+      # 标成 pre-release 才能让 `releases/latest` 继续指向 1.16.4——仍在 0.2.1 及更早宿主上的用户
+      # 从面板「升级」拿到的必须是他们装得上的那一版，而不是一个 peer 窗口已经把它挡掉的 RC。
+      # `--tag next` 与这里的 `--prerelease` 是**同一个判定**（`channel` 步骤的输出）。
       #
       # 本线自己的更新提示**必须**问自己包在 npm 上的 latest（lib/index.js 的 updateLatestUrl），
       # 不读这个 feed：它曾经读 feed，被 pre-release 规则永远挡在旧线版本上——提示恒为「已是最新」，
@@ -116,6 +138,9 @@ jobs:
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
+          # 上面那一步的唯一判定：预发布 `--prerelease`，正式版为空（gh 默认把它设为 latest）。
+          # 故意不加引号——空值必须展开成「没有这个参数」，而不是一个空参数。
+          RELEASE_FLAGS: ${{ steps.channel.outputs.release_flags }}
         run: |
           name="$(node -p "require('./package.json').name")"
           notes=".github/release-notes/${GITHUB_REF_NAME}.md"
@@ -128,7 +153,7 @@ jobs:
             body=(--generate-notes)
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "${name} ${GITHUB_REF_NAME}" "${body[@]}"
+            gh release edit "$GITHUB_REF_NAME" --title "${name} ${GITHUB_REF_NAME}" "${body[@]}" ${RELEASE_FLAGS}
           else
-            gh release create "$GITHUB_REF_NAME" --title "${name} ${GITHUB_REF_NAME}" "${body[@]}" --verify-tag
+            gh release create "$GITHUB_REF_NAME" --title "${name} ${GITHUB_REF_NAME}" "${body[@]}" --verify-tag ${RELEASE_FLAGS}
           fi

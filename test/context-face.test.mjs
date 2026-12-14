@@ -16,7 +16,7 @@ import vm from 'node:vm'
 import { createHookRenderer } from '../test-support/hook-renderer.mjs'
 
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
-const exportMarker = 'exports.inject = inject;'
+const exportMarker = 'exports.inject = pluginInject;'
 const instrumented = clientSource.replace(
   exportMarker,
   `${exportMarker}\nexports.__context = { ContextFace, layoutColumns, buildGridCells, formatTokens, formatPercent, contextItemLabel, contextItemSub, CONTEXT_KIND_ORDER, CONTEXT_FILTERS, EN_DICT, setLocaleActive: (value) => { localeActive = value } };`,

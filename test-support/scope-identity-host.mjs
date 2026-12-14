@@ -136,6 +136,14 @@ export async function createScopeIdentityHost({ loaderScope = 'local', mcpScope 
     const mcpScopeModule = await import(pathToFileURL(createRequire(mcpEntry).resolve(SCOPE)).href)
     ctx.provide('systemPrompt', { tools() {}, section() {}, getSectionOrder() { return 0 } })
     await ctx.plugin(toolsModule.default)
+    // 0.3 的真实组合里一定有工具注册根；缺了它 tools.getAll() 会抛 TOOL_REGISTRY_UNAVAILABLE。
+    // 0.2 腿没有这个包（那一代由 tool-executor-native 提供注册根），只在包存在时挂。
+    try {
+      const NativeRoot = await import('@deepseek-ai/dsh-tool-registry-native')
+      await ctx.plugin(NativeRoot)
+    } catch (error) {
+      if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error
+    }
     const tools = ctx.get('tools')
     assert.ok(tools, 'real ToolRuntime must activate')
     ctx.on('internal/plugin', fiber => {

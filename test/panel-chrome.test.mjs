@@ -37,11 +37,11 @@ import { createHookRenderer } from '../test-support/hook-renderer.mjs'
 
 // Source-shape contracts compare canonical newlines on Windows and Unix.
 const clientSource = (await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
-const exportMarker = 'exports.inject = inject;'
+const exportMarker = 'exports.inject = pluginInject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
   `${exportMarker}
-exports.__chrome = { McpTab, McpMarketView, SkillInstallModal, Btn, ServerList, ServerDetailPane, WorkspaceExportModal, SkillsPanel, ServerDetail, SkillDetail, Notice, DropMenu, ICONS, connectionAnomalyOf, connectionDiagText, base64FromBytes, skillImportPayloadOf, importSkillFile, recentLogLines, mcpStatsText, skillStatsText, sortServers, sortSkills, skillScopeTabs, skillGroups, skillGroupKey, skillScopeOptions, skillTargetOptions, classifyHubError, catalogForScope, SORT_KEYS, deferAllState };`,
+exports.__chrome = { McpTab, McpMarketView, SkillInstallModal, Btn, ServerList, ServerDetailPane, WorkspaceExportModal, SkillsPanel, ServerDetail, SkillDetail, Notice, DropMenu, ICONS, connectionAnomalyOf, connectionDiagText, base64FromBytes, skillImportPayloadOf, importSkillFile, recentLogLines, mcpStatsText, skillStatsText, sortServers, sortSkills, skillScopeTabs, skillGroups, skillGroupKey, skillScopeOptions, skillTargetOptions, classifyHubError, catalogForScope, SORT_KEYS, deferAllState, setLocaleActiveForTest: (value) => { localeActive = value } };`,
 )
 assert.notEqual(instrumentedClient, clientSource, 'client test export marker must stay current')
 
@@ -365,6 +365,43 @@ test('技能服务不可用时给出降级通知，且 MCP 面照常渲染', asy
   assert.equal(byClass(tree, 'dsh-mcp-body').length, 1, 'MCP 面的主体必须照常渲染')
   assert.equal(ofType(tree, internals.ServerList).length, 1, 'MCP 面的列表要挂上')
   assert.equal(ofType(tree, internals.ServerDetailPane).length, 1, 'MCP 面的详情要挂上')
+})
+
+test('宿主侧摘要 host 经 list/getWorkspaceView 响应的状态接到列表诊断条', async () => {
+  const internals = loadClientInternals()
+  const hostSummary = { available: false, absent: false, error: { code: 'HOST_MCP_LIST_FAILED', detail: 'manager exploded' } }
+  const hostRow = {
+    serverName: 'hostone', origin: 'host', readOnly: true, managed: false, enabled: true,
+    transport: '?', phase: 'failed', status: 'failed', toolCount: 0, configured: true,
+    hostShadowed: false, scope: 'global', lastErrorCode: 'HOST_CLEANUP_FAILED', lastError: null,
+  }
+  const callMcp = async (method) => {
+    if (method === 'list') return { ok: true, servers: [hostRow], revealRevision: '', host: hostSummary }
+    if (method === 'listWorkspaces') return { ok: true, workspaces: [{ path: '/tmp/ws-a', name: 'ws-a', serverCount: 0 }] }
+    if (method === 'getWorkspaceView') return { ok: true, servers: [], global: [], exclude: [], revision: 'r1', host: hostSummary }
+    return { ok: true, tools: [] }
+  }
+  const props = { call: callMcp, callSkills: async () => ({ ok: true, skills: [] }), timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
+  internals.__render(internals.McpTab, props)
+  await internals.__settle()
+  const tree = internals.__render(internals.McpTab, props)
+  const list = ofType(tree, internals.ServerList)[0]
+  assert.ok(list, '列表必须挂上')
+  assert.equal(list.props.host?.error?.code, 'HOST_MCP_LIST_FAILED', 'list 响应的 host 摘要必须传进列表')
+  const rendered = internals.ServerList(list.props)
+  const text = textOf(rendered).join(' | ')
+  assert.match(text, /读取宿主管辖的 MCP 清单失败/, 'host.error.code 必须经词典渲染')
+  assert.match(text, /manager exploded/, '原始 detail 必须展示')
+  // 切到项目作用域：getWorkspaceView 响应里的 host 同样要接入诊断条。
+  const tabs = collectAll(tree, (node) => Array.isArray(node?.props?.tabs) && node.props.tabs.some((tab) => tab.key === '/tmp/ws-a'))[0]
+  assert.ok(tabs, '找不到作用域药丸')
+  tabs.props.onSelect('/tmp/ws-a')
+  internals.__render(internals.McpTab, props)
+  await internals.__settle()
+  const projectTree = internals.__render(internals.McpTab, props)
+  const projectList = ofType(projectTree, internals.ServerList)[0]
+  assert.ok(projectList, '项目作用域的列表必须挂上')
+  assert.equal(projectList.props.host?.error?.code, 'HOST_MCP_LIST_FAILED', 'getWorkspaceView 响应的 host 摘要同样必须接入')
 })
 
 // 与 client-behavior 那条同名用例的分工：那条钉 `firstFailureReason` 这个纯函数本身，这条钉**接线**
@@ -770,6 +807,58 @@ test('市场给出明确的安装位置选择，候选来自实际工作区', ()
   assert.match(clientSource, /const scopeChoices = useMemo/, '候选由工作区列表派生')
 })
 
+test('Russian content language uses English placeholder labels in MCP market cards', async () => {
+  const internals = loadClientInternals()
+  internals.setLocaleActiveForTest('ru')
+  const fixture = {
+    id: 'fixture',
+    name: 'fixture',
+    label: '文件系统',
+    summary: 'Filesystem',
+    category: 'files',
+    categoryLabel: '文件',
+    transport: 'stdio',
+    args: ['mcp-filesystem', '<允许访问的目录>'],
+    placeholders: ['<允许访问的目录>'],
+    placeholdersEn: ['<allowed directory>'],
+    envKeys: [],
+    configKeys: [],
+    installed: false,
+  }
+  const props = {
+    call: async (method) => method === 'builtins' ? { ok: true, builtins: [fixture] } : { ok: true },
+    busy: false,
+    setBusy() {},
+    onInstalled() {},
+    scope: 'global',
+    scopeName: '全局',
+    scopeOptions: [{ key: 'global', label: '全局' }],
+    onScope() {},
+    knownNames: [],
+  }
+
+  internals.__render(internals.McpMarketView, props)
+  await internals.__settle()
+  const tree = internals.__render(internals.McpMarketView, props)
+  const note = byClass(tree, 'dsh-mcp-mcard-note').map((node) => textOf(node).join('')).join(' ')
+
+  assert.match(note, /<allowed directory>/)
+  assert.doesNotMatch(note, /<允许访问的目录>/)
+})
+
+test('Russian ToolSearch setting labels may shrink and wrap instead of clipping in narrow layouts', () => {
+  const rule = /\.dsh-mcp-tool-param-label\{([^}]*)\}/.exec(css)
+  assert.ok(rule, 'find the ToolSearch parameter label rule')
+  assert.match(rule[1], /flex:1 1 0/, 'labels must share available inline space and be allowed to shrink')
+  assert.match(rule[1], /min-width:0/, 'flex children must be allowed below min-content width')
+  assert.doesNotMatch(rule[1], /flex:none/, 'unbounded min-content labels must not force the input off-screen')
+  assert.match(
+    css,
+    /@media\s*\(max-width:760px\)\{[\s\S]*?\.dsh-mcp-tool-param\{[^}]*flex-direction:column[^}]*\}/,
+    'on phone widths each long setting label must receive a full row above its input',
+  )
+})
+
 test('项目作用域下的「已配置」只看这个项目自己，不沿用全局标记', () => {
   // 真机实测出来的：切到项目作用域后，全局装过的 Exa/Firecrawl 显示成
   // 「已写入本项目配置」+「移除」，而那个项目一条配置都没有（药丸写着 0 个 MCP）。
@@ -1131,24 +1220,24 @@ test('市场的搜索是「提交才打上游」：草稿与已提交关键字�
   // useCallback 的 memo 与 useEffect 的依赖比较（`useCallback: (cb) => cb`），
   // 所以「击键不重发」在 CI 里表达不出来。行为证据是真机 wire：修前敲 3 个字 = 3 次请求，
   // 修后敲 3 个字 = 0 次、回车 = 1 次（见提交说明）。这里的形状是那条行为在源码上的投影。
-  assert.match(clientSource, /const \[marketDraft, setMarketDraft\] = useState\(''\)/, '市场关键字要有草稿态')
-  assert.match(clientSource, /const \[hubKeyword, setHubKeyword\] = useState\(''\)/, '市场关键字要有已提交态')
-  // 正向：依赖里只准有已提交的关键字。
+  assert.match(clientSource, /const \[marketDraft, setMarketDraft\] = useState\(\'\'\)/, '市场关键字要有草稿态')
+  assert.match(clientSource, /const \[hubKeyword, setHubKeyword\] = useState\(\'\'\)/, '市场关键字要有已提交态')
   assert.match(clientSource, /\}, \[call, hubCategory, hubKeyword\]\);/, 'searchHub 必须依赖已提交的关键字')
-  // 反向（这条才是回归闸）：依赖里不得再出现草稿或管理面筛选词。
   assert.doesNotMatch(clientSource, /\}, \[call, hubCategory, (?:query|marketDraft)\]\);/,
     'searchHub 不得依赖草稿/筛选词——那会让每次击键都打一次上游')
-  // 输入框：改草稿、回车才提交；不得再直接绑 query 或直接调 searchHub。
   assert.match(clientSource, /onChange: \(event\) => setMarketDraft\(event\.target\.value\)/)
   assert.match(clientSource, /onKeyDown: \(event\) => \{ if \(event\.key === 'Enter'\) setHubKeyword\(marketDraft\); \}/)
   assert.doesNotMatch(clientSource, /value: query,\n\s+placeholder: '搜索 skillhub\.cn/,
     '市场搜索框不得再绑管理面的筛选词')
-  // 分类接口只该有一个调用点，且必须带 locale（上游分类中英两份，按语言挑）
-  // 并随语言版本重取——不传 locale 英文界面下分类行就是中文。
   assert.equal((clientSource.match(/await call\('skillHubCategories', \{ locale: contentLocale\(\) \}\)/g) ?? []).length, 1,
     '分类调用必须带 locale，且只有一个调用点')
   assert.equal((clientSource.match(/await call\('skillHubCategories'/g) ?? []).length, 1,
     '分类接口只该有一个调用点：塞进搜索的 effect 里会每搜一次多打一次分类接口')
+  // 四个 SkillHub wire 路径都必须跟随 contentLocale(): 搜索（首屏/翻页）、分类、详情。
+  assert.equal((clientSource.match(/call\('skillHubSearch', \{[^}]*locale: contentLocale\(\)/g) ?? []).length, 2,
+    '首屏和翻页搜索都必须携带内容语言')
+  assert.equal((clientSource.match(/call\('skillHubDetail', \{[^}]*locale: contentLocale\(\)/g) ?? []).length, 1,
+    '技能详情必须携带内容语言')
   assert.equal((clientSource.match(/void searchHub\(\);/g) ?? []).length, 1,
     'searchHub 的直接调用点只应有挂载/依赖变化那一处（重试按钮用 onClick 传函数）')
 })

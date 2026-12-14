@@ -297,23 +297,104 @@ test('真实形状：user/message 不带 turn，按其后那条 assistant 的 tu
   assert.equal(turn15.count, 2, '第 15 轮含用户消息 + assistant 消息')
 })
 
-test('真实形状：system/message 多次改写取最后一条；developer/message 要累加', () => {
-  // 真机：5 条 system/message（提示词被改写多次）+ 4 条 developer/message。
-  // 前者只有最后一条生效；后者条数不定、要累加。混用一个累加器会让后者覆盖前者。
-  const events = [
-    { type: 'system/message', seq: 1, time: 1, data: { message: { role: 'system', content: [{ type: 'text', text: 'OLD PROMPT' }] } } },
-    { type: 'system/message', seq: 2, time: 2, data: { message: { role: 'system', content: [{ type: 'text', text: 'NEW PROMPT' }] } } },
+test('真实形状：system/message 的改写按 surfaceOp 取代，存活节点才计入合计', () => {
+  // 真机：system/message 先 append 一个头，之后每次改写都用 replace 覆盖它（宿主 `systemUpdates`），
+  // developer/message 条数不定、要累加。混用一个累加器会让后者覆盖前者。
+  const rewritten = [
+    { type: 'system/message', seq: 1, time: 1, surfaceOp: 'append', data: { message: { role: 'system', content: [{ type: 'text', text: 'OLD PROMPT' }] } } },
+    { type: 'system/message', seq: 2, time: 2, surfaceOp: { op: 'replace', startSeq: 1, endSeq: 1 }, data: { message: { role: 'system', content: [{ type: 'text', text: 'NEW PROMPT' }] } } },
     { type: 'developer/message', seq: 3, time: 3, data: { message: { role: 'developer', content: [{ type: 'text', text: 'rule one' }] } } },
     { type: 'developer/message', seq: 4, time: 4, data: { message: { role: 'developer', content: [{ type: 'text', text: 'rule two' }] } } },
   ]
-  const report = buildContextReport({ session: { id: 's' }, events, measurement: null })
+  const report = buildContextReport({ session: { id: 's' }, events: rewritten, measurement: null })
   const system = report.items.find((item) => item.id === 'system')
   assert.ok(system, '系统提示词必须在')
-  assert.equal(system.preview, 'NEW PROMPT', '只有最后一条 system/message 生效（preview 是它的首行）')
-  assert.equal(system.chars, 'NEW PROMPT'.length, '不得把旧提示词也算进去')
-  // 分类合计也必须只算最后一条：真机上图例曾是 120K、明细 24.7K，两个数自相矛盾。
+  assert.equal(system.preview, 'NEW PROMPT', '被 replace 掉的旧提示词不再是存活节点')
+  assert.equal(system.chars, 'NEW PROMPT'.length, '存活集合只算被覆盖后的那条')
+  assert.equal(system.count, 1, '改写后只有一个存活节点')
+  // 分类合计与明细必须同源：真机上图例曾是 120K、明细 24.7K，两个数自相矛盾。
   const systemKind = report.kinds.find((entry) => entry.kind === 'system')
-  assert.equal(systemKind.chars, 'NEW PROMPT'.length, '图例的系统提示词合计也必须只算生效的那条')
+  assert.equal(systemKind.chars, 'NEW PROMPT'.length, '图例的系统提示词合计必须与明细同一个数')
+})
+
+test('0.3 压缩/重建：content: [] 的 system/message 替换墓碑不虚增存活数与合计', () => {
+  // 0.3 压缩/重建会先写一条 surfaceOp replace、content: [] 的 system/message 墓碑覆盖旧提示词，
+  // 再写入新的提示词节点。墓碑覆盖旧节点是结构事实，但它自己不是存活内容节点。
+  const events = [
+    { type: 'turn/start', seq: 1, time: 1, data: { turn: 1 } },
+    { type: 'system/message', seq: 2, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'system', content: [{ type: 'text', text: 'OLD PROMPT' }] } } },
+    { type: 'user/message', seq: 3, time: 3, data: { message: { role: 'user', content: [{ type: 'text', text: 'hi' }] } } },
+    {
+      type: 'system/message', seq: 4, time: 4,
+      surfaceOp: { op: 'replace', startSeq: 2, endSeq: 2 },
+      data: { turn: 2, step: 1, message: { role: 'system', content: [], source: { kind: 'system-prompt' } } },
+    },
+    { type: 'system/message', seq: 5, time: 5, surfaceOp: 'append', data: { turn: 2, step: 1, message: { role: 'system', content: [{ type: 'text', text: 'NEW PROMPT' }] } } },
+  ]
+  const folded = buildContextReport({ session: { id: 's' }, events, measurement: null })
+  const system = folded.items.find((item) => item.id === 'system')
+  assert.ok(system, '重建后的系统提示词仍要出现')
+  assert.equal(system.count, 1, '空替换墓碑不能算成一个存活内容节点')
+  assert.equal(system.preview, 'NEW PROMPT', '摘要取存活的内容节点')
+  assert.equal(system.chars, 'NEW PROMPT'.length, '字符账只算存活内容节点')
+  const systemKind = folded.kinds.find((entry) => entry.kind === 'system')
+  assert.equal(systemKind.chars, 'NEW PROMPT'.length, '图例与明细同源')
+
+  // 有 measurement 的路径里宿主也会把墓碑节点留在 surface 上（价格 0）；同样不能虚增 count。
+  const priced = buildContextReport({
+    session: { id: 's' },
+    events,
+    measurement: { surfaceTokens: 25, nodes: [{ seq: 4, tokens: 0 }, { seq: 5, tokens: 25 }] },
+  })
+  const pricedSystem = priced.items.find((item) => item.id === 'system')
+  assert.equal(pricedSystem.count, 1, '带价格路径同样不得把墓碑算成存活节点')
+  assert.equal(pricedSystem.tokens, 25, '墓碑价格为 0：合计仍只来自真实内容节点')
+
+  // 旧提示词被墓碑清空且没有新提示词：存活集合为空，数量保持 0（而不是 1）。
+  const cleared = buildContextReport({
+    session: { id: 's' },
+    events: events.filter((event) => event.seq <= 4),
+    measurement: null,
+  })
+  assert.equal(cleared.items.find((item) => item.id === 'system')?.count ?? 0, 0, '全空墓碑覆盖后数量应为 0')
+  assert.equal(cleared.kinds.find((entry) => entry.kind === 'system')?.chars ?? 0, 0, '全空时图例字符为 0')
+})
+
+test('回归：多个存活系统节点要累计，不能只报最后一条', () => {
+  // 真机反例：两个存活节点 100 + 200 tokens 被报告成 200；86 字符被报告成末条的 49。
+  const events = [
+    { type: 'system/message', seq: 1, time: 1, surfaceOp: 'append', data: { message: { role: 'system', content: [{ type: 'text', text: 'x'.repeat(49) }] } } },
+    { type: 'system/message', seq: 2, time: 2, surfaceOp: 'append', data: { message: { role: 'system', content: [{ type: 'text', text: 'y'.repeat(37) }] } } },
+  ]
+  const measurement = { surfaceTokens: 300, nodes: [{ seq: 1, tokens: 100 }, { seq: 2, tokens: 200 }] }
+  const priced = buildContextReport({ session: { id: 's' }, events, measurement })
+  const pricedSystem = priced.items.find((item) => item.id === 'system')
+  assert.equal(pricedSystem.tokens, 300, '两个存活节点 100 + 200 必须报 300')
+  assert.equal(pricedSystem.count, 2, '存活节点数是 2')
+  assert.equal(priced.items.filter((item) => item.kind === 'system').length, 1, '明细只占一行')
+  assert.equal(priced.kinds.find((entry) => entry.kind === 'system').tokens, 300, '图例与明细同一个数')
+
+  // 没有 measurement 时按 surfaceOp 得到同样的存活集合；token 未知就留 null。
+  const folded = buildContextReport({ session: { id: 's' }, events, measurement: null })
+  const foldedSystem = folded.items.find((item) => item.id === 'system')
+  assert.equal(foldedSystem.chars, 86, '两个存活节点的字符要累计（49 + 37）')
+  assert.equal(foldedSystem.tokens, null, '没有宿主价格时 token 仍是未知，不把字符估算冒充成 token')
+})
+
+test('回归：提示词规模含三个输入桶（input + cacheRead + cacheWrite）', () => {
+  // 真机反例：input=100、cacheRead=100、cacheWrite=800 被报告成 200；正确规模 1000。
+  const events = [
+    { type: 'assistant/message', time: 1, data: { turn: 1, usage: { inputTokens: 100, cacheReadTokens: 100, cacheWriteTokens: 800, outputTokens: 20, totalTokens: 1020 } } },
+  ]
+  const report = buildContextReport({ session: { id: 's' }, events, measurement: null })
+  assert.equal(report.cache.prompt, 1000, '提示词规模 = 100 + 100 + 800')
+  assert.equal(report.cache.cacheWrite, 800, '缓存写入桶单独可见')
+  assert.equal(report.cache.hitRate, 100 / 1000, '命中率分母用同一个提示词规模')
+  assert.equal(report.cache.fresh, 900, '新增 = 未命中缓存的输入（含缓存写入）')
+  assert.equal(report.cache.sessionHitRate, 100 / 1000, '会话合计读同一个公式')
+  assert.equal(report.turns[0].prompt, 1000, '逐轮同一口径')
+  assert.equal(report.billed.cacheWrite, 800)
+  assert.equal(report.billed.prompt, 1000)
 })
 
 test('真实形状：developer/message 并入「工具定义」，不单列成用户看不懂的一条', () => {

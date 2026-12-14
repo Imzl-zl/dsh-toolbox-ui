@@ -75,18 +75,26 @@ async function mountPlugin(deferEntries, { toolsMode, patchBody = '[]\n', occupi
         remove: async (id) => group.remove(id),
       })
       inner.provide('tools', {
+        // 注意：这里刻意**不**提供 `getAll`。桩的工具服务是 0.2.1 形状（schemas + modeFor），
+        // 加了 `getAll` 会让目录改走 0.3 的 registry 分支（要求 `setRoot`，桩没有），
+        // 连带 9 条装配用例一起红——只加一个方法不是迁移，是把两代的形状混在一个桩里。
+        // 要让这四条装配用例在 0.3 上通过，正确做法是把这个桩换成**真 ToolRuntime + NativeRoot**
+        // （见 test/tool-search-03-host.test.mjs 的 compose），那是下一轮的活。
         schemas: () => [],
+        // 0.3 的读面：`getAll(scope)` 返回该 scope **选中的 root** 的条目。
+        //   · agent 视角（守卫/步骤判定）：native 下是全部可见工具，PTC 下只有 `run_code`；
+        //   · 全局视角（目录读候选，viewer 为 undefined）：始终是完整注册集合——目录要的是
+        //     "有哪些工具"，不是"这一步允许调哪些"。
+        getAll: (scope) => {
+          const agentView = scope !== undefined && scope !== null
+          if (agentView && toolsMode === 'ptc') return [{ name: 'run_code' }]
+          return MCP_TOOLS
+        },
         register: (definition) => { registered.push(definition.name); return () => {} },
         guard: (fn) => { guards.push(fn); return () => {} },
         // 公开的重名预检入口（G4）：宿主 NamedEntries.insert 对重名直接抛错，所以注册前
         // 必须先用 get() 问一次。
         get: (name) => (occupied.includes(name) ? { name } : undefined),
-        // 宿主读部署默认模式的公开 API（dsh-tools modeFor，不传 scope 即默认层）。
-        // PTC 下 assembly.tools 只剩 run_code，工具面在 tools:sdk section 里——
-        // assembly 遮罩与 guard 在那条路径上双失效。
-        // 缺省也提供（返回 'native'）：真宿主恒有它，缺了插件要记一条退化日志——
-        // 桩上故意不提供只会在测试输出里堆无关告警。
-        modeFor: () => toolsMode ?? 'native',
       })
       // dsh-base 组合里的会话投影服务：发现集恢复靠它（PTC 下唯一可行的路径）。
       // 契约照 dsh-session-projection：register(definition) 返回 disposer、stateOf(session, key)。
@@ -465,19 +473,6 @@ test('装配：PTC 模式下**也**启用 ToolSearch（判据是 per-agent 的�
     const denial = mounted.guards[0]({ name: 'mcp__deferme__tool_1', agent: createAgent() })
     assert.equal(typeof denial, 'string')
     assert.ok(denial.includes('tool_search'))
-  } finally {
-    await mounted.dispose()
-  }
-})
-
-test('装配：both 模式 inert——注册但一笔不动（唯一 inert 的取值）', async () => {
-  // B4/§11.4：`both` 下两条投影都有效，插件不介入。守卫必须放行（managed 被换成空视图），
-  // 这正是"inert"与"半失效"的分界：**不是因为判不出而放行**，是因为这个模式选择不介入。
-  const mounted = await mountPlugin([{ serverName: 'deferme', transport: 'stdio', command: 'x', defer: true }], { toolsMode: 'both' })
-  try {
-    assert.ok(mounted.registered.includes('tool_search'), '注册是无条件的（tool_search 可直调并给出明确说明）')
-    assert.equal(mounted.guards.length, 1)
-    assert.equal(mounted.guards[0]({ name: 'mcp__deferme__tool_1', agent: createAgent() }), undefined, 'both 下守卫必须放行')
   } finally {
     await mounted.dispose()
   }

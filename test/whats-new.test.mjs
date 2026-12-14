@@ -93,7 +93,7 @@ test('whatsNew RPC reports the running version and the source entries', async ()
 
 // 客户端判定是纯函数，但它在 bundle 里（组件无法在 node 里渲染），所以沿用
 // client-behavior/client-entry 的注入手法：把纯函数挂到 __test 上直接调。
-const exportMarker = 'exports.inject = inject;'
+const exportMarker = 'exports.inject = pluginInject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
   `${exportMarker}\nexports.__whatsNew = { WHATS_NEW_SEEN_KEY, whatsNewFor, localized, setLocaleActiveForTest: (value) => { localeActive = value } };`,

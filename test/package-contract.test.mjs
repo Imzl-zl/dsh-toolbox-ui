@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { parse } from 'yaml'
-import { HOSTS } from '../scripts/host-presets.mjs'
+import { EXECUTOR_PACKAGES, DSH_PACKAGE_PREFIX, HOSTS, matrixDependencyViolations, matrixDevDependencies } from '../scripts/host-presets.mjs'
 
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
@@ -14,6 +14,7 @@ const readmeEn = await readFile(new URL('../README.en.md', import.meta.url), 'ut
 // README 只留使用路径；下面这些断言跟着内容走，就近检查。
 const designDoc = await readFile(new URL('../docs/design.md', import.meta.url), 'utf8')
 const installationGuide = await readFile(new URL('../docs/installation.md', import.meta.url), 'utf8')
+const installationGuideEn = await readFile(new URL('../docs/installation.en.md', import.meta.url), 'utf8')
 const lockfile = parse(await readFile(new URL('../pnpm-lock.yaml', import.meta.url), 'utf8'))
 const dshHostPackages = [
   '@deepseek-ai/dsh-agent',
@@ -26,11 +27,12 @@ const dshHostPackages = [
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-typert-protocol',
 ]
-// 当前支持从已验证的 0.2.1-rc.5 开始：新版 ToolSearch 公开 step toolSet 与独立
-// executor 是 0.2.2 的新路径；0.2.1 继续走兼容适配。更早 0.2.0 只保留在历史
-// loader 回归夹具中，不再作为发布准入范围。
-const COMPAT_WINDOW = '>=0.2.1-rc.5 <0.3.0'
-const DSH_ENGINE_WINDOW = '>=0.2.1-rc.5 <0.3.0'
+// 支持窗口是**最近三个宿主版本**：0.2.2 的两个 RC 与 0.3 的第一个 RC。
+// 0.2.1-rc.5 及更早不再支持——那一代的呈现面（presentAs/modeFor/sdkSchemas）在 0.2.2 已被
+// 删除，为一个已出窗口的代次保留整套适配只会让一个包里背三代互斥代码；停在 0.2.1 的用户
+// 继续用 npm 上的 1.16.4。
+const COMPAT_WINDOW = '>=0.2.2-rc.4 <0.4.0'
+const DSH_ENGINE_WINDOW = '>=0.2.2-rc.4 <0.4.0'
 // 开发基线跟随已验证的最新 RC；发布边界由 peer 窗口表达。
 // 精确钉（不带 ^）：pin 的语义就是"这一个版本"。`^0.2.1-rc.5` 会接受同 tuple 的后续
 // 预发布（实测 `^0.2.1-rc.5` 匹配 `0.2.1-rc.6`），只有 lockfile 兜着，重生成 lock 就会漂。
@@ -39,21 +41,19 @@ const DSH_ENGINE_WINDOW = '>=0.2.1-rc.5 <0.3.0'
 // 并用 DSH_HOST_MATRIX_* 告诉这里"这一腿的目标是什么"。断言方向不变——仍然是"必须等于
 // 本腿的目标版本"，只是目标来自环境而不是写死：否则别的代的腿只能靠跳过它变绿。
 const MATRIX_BASELINE = process.env.DSH_HOST_MATRIX_BASELINE
-const DEV_BASELINE = MATRIX_BASELINE || '0.2.2-rc.5'
+const DEV_BASELINE = MATRIX_BASELINE || '0.3.0-rc.1'
 // 锁文件里解析出的具体版本。**从 DEV_BASELINE 推导**，不要另写一处：这里原本硬编码
 // /^0\.1\.5-rc\.2/，于是 bump 基线时就有了第二个真源。
 const DEV_BASELINE_VERSION = DEV_BASELINE.replace(/^[^0-9]*/, '')
-// Cordis 的已验窗口覆盖 0.2.1-rc.5 的 4.0.5 与 0.2.2 基线（rc.5）的 4.1.0；上界
-// 明确挡住下一代未验证的 4.2。
-const CORDIS_PEER = '>=4.0.5 <4.2.0'
-// dev 基线跟随已验证宿主（0.2.2-rc.5）自带的那一代（~4.1.0）：peer 窗口说的是"能装哪些"，
+// Cordis 的已验窗口覆盖 0.2.2 的 4.1.0 与 0.3.0-rc.1 的 4.2.0；上界明确挡住下一代未验证的 4.3。
+const CORDIS_PEER = '>=4.1.0 <4.3.0'
+// dev 基线跟随已验证宿主（0.3.0-rc.1）自带的那一代（4.2.0）：peer 窗口说的是"能装哪些"，
 // devDependencies 说的是"本地这套用例跑在哪个真实组合上"。两者不是一回事。
-const CORDIS_DEV_BASELINE = process.env.DSH_HOST_MATRIX_CORDIS || '~4.1.0'
+const CORDIS_DEV_BASELINE = process.env.DSH_HOST_MATRIX_CORDIS || '4.2.0'
 // reveal 用 loader 的 interpolate 求值 `!!js` 节点；范围跟随 dsh 自身对它的要求。
-const CORDIS_LOADER_PEER = '>=1.0.6 <1.2.0'
-// 1.0.6 与 1.1.0 都在当前支持窗口内；更早 loader 只在历史
-// loader-compat 回归夹具中保留，不是当前发布准入。
-const CORDIS_LOADER_DEV_BASELINE = process.env.DSH_HOST_MATRIX_LOADER || '~1.1.0'
+const CORDIS_LOADER_PEER = '>=1.1.0 <1.3.0'
+// 1.1.0（0.2.2 线）与 1.2.0（0.3 线）都在当前支持窗口内；更早 loader 已不在承诺里。
+const CORDIS_LOADER_DEV_BASELINE = process.env.DSH_HOST_MATRIX_LOADER || '1.2.0'
 
 test('package exposes one Web bundle entry', () => {
   assert.equal(packageJson.dsh?.bundle?.patch, './cordis.patch.yml')
@@ -87,16 +87,24 @@ test('package declares the DSH compatibility window and pins development to a ve
     assert.equal(packageJson.peerDependencies?.[name], COMPAT_WINDOW)
     assert.equal(packageJson.devDependencies?.[name], DEV_BASELINE)
   }
-  // 窗口两端各自钉一次：下限是"0.2 的第一个 RC"，上限是"0.3 之前"。
+  // 窗口两端各自钉一次：下限是"0.2.2 的第一个 RC"，上限是"0.4 之前"（覆盖 0.3）。
   // 这么写是因为**宿主真正的判定函数**（`evaluatePluginCompatibility`，带 includePrerelease）
   // 不随本包发布，仓里也没有它——模拟 semver 只会得到相反结论（见 docs/design.md §版本范围）。
   // 所以这里只钉结构：换了元组就红，至于某个具体版本能不能装，由宿主那道闸门回答。
   const [lower, upper] = COMPAT_WINDOW.split(' ')
-  assert.equal(lower, '>=0.2.1-rc.5', '下限必须是当前已验证开发基线')
-  assert.equal(upper, '<0.3.0', '上限必须挡住 0.3（粗上限：只回答"这个大版本没验证过"）')
+  assert.equal(lower, '>=0.2.2-rc.4', '下限必须是当前支持窗口的第一个 RC')
+  assert.equal(upper, '<0.4.0', '上限必须挡住 0.4（粗上限：只回答"这个大版本没验证过"）')
   assert.equal(packageJson.engines?.dsh, DSH_ENGINE_WINDOW, 'engines.dsh 必须与 peer 支持窗口一致')
   // devDependencies 必须落在 peer 窗口内：否则开发/测试跑的是一个用户装不上的版本组合。
-  assert.equal(DEV_BASELINE_VERSION.startsWith('0.2.'), true, `开发基线 ${DEV_BASELINE_VERSION} 必须在 0.2.x`)
+  // 主验证目标是 0.3.0-rc.1；0.2.2 腿在隔离安装树里用矩阵环境变量覆盖——断言方向不变，
+  // 仍然要求"等于本腿的目标版本"，只是目标来自环境，而不是硬编成 0.3 才叫绿。
+  if (MATRIX_BASELINE === undefined) {
+    assert.equal(DEV_BASELINE_VERSION.startsWith('0.3.'), true, `开发基线 ${DEV_BASELINE_VERSION} 必须在 0.3.x`)
+  } else {
+    assert.ok(Object.hasOwn(HOSTS, MATRIX_BASELINE),
+      `矩阵腿 ${MATRIX_BASELINE} 必须是 scripts/host-presets.mjs 里声明过的一条腿`)
+    assert.equal(DEV_BASELINE_VERSION, MATRIX_BASELINE, '这一腿的宿主包必须解析到它自己的目标版本')
+  }
 })
 
 test('every host contract this plugin actually depends on is declared as a peer', () => {
@@ -168,6 +176,72 @@ test('the CI host matrix lists exactly the legs in scripts/host-presets.mjs', as
   }
 })
 
+test('every host leg pins its whole dsh-* surface to its own version and drops what that generation never published', () => {
+  // 两条真红灯都出自"依赖面只重钉一部分包"：
+  //   · 0.3 腿早先按 `stepToolset === '1'` 推导执行器，把 0.2.2 的 `dsh-tool-executor-*` 装进
+  //     0.3 的树 → `ERR_PNPM_NO_MATCHING_VERSION`（这一代没发布过它们）；
+  //   · 反过来，0.2.2 腿只重钉了 12 个宿主包，剩下 19 个 `0.3.0-rc.1` 的包原样留在树里
+  //     ——那棵树既不是 0.2.2 也不是 0.3，测出来的绿不代表任何一代。
+  // 所以规则只写一条，并且**对所有 `@deepseek-ai/dsh-*` 生效**：等于本腿 host，或按代次删除。
+  for (const [host, preset] of Object.entries(HOSTS)) {
+    const leg = matrixDevDependencies(packageJson.devDependencies, host)
+    assert.deepEqual(matrixDependencyViolations(leg, host), [], `${host} 腿的依赖面不合规`)
+    // 反向：基线里存在的 dsh-* 必须**逐个**被判过（既没被静默改名，也没被整片删掉）。
+    // 条数下限取 25 而不是开发基线的 31：矩阵腿的正常形态是 31 − 该代没发布的 4 个 + 该代专有的 2 个执行器 = 29。
+    const dshNames = Object.keys(packageJson.devDependencies).filter((name) => name.startsWith(DSH_PACKAGE_PREFIX))
+    assert.ok(dshNames.length >= 25, `开发基线的 dsh-* 包数量异常（${dshNames.length}）`)
+    for (const name of dshNames) {
+      assert.equal(leg[name] === host || leg[name] === undefined, true,
+        `${host} 腿必须把 ${name} 钉到本腿版本或按代次删掉，实际 ${leg[name]}`)
+    }
+    assert.ok(preset.generation, `${host} 腿必须声明它属于哪一代包面`)
+  }
+  // rc.4 与 rc.5 是**同一代**：同一套 cordis/loader、同一套包面，共用一份 0.2.2 适配实现。
+  // （已用真实安装树核实：四个关键包的 `lib/` 141 个文件逐字节相同。）
+  assert.equal(HOSTS['0.2.2-rc.4'].generation, HOSTS['0.2.2-rc.5'].generation)
+  const leg4 = matrixDevDependencies(packageJson.devDependencies, '0.2.2-rc.4')
+  const leg5 = matrixDevDependencies(packageJson.devDependencies, '0.2.2-rc.5')
+  assert.deepEqual(Object.keys(leg4), Object.keys(leg5), 'rc.4 与 rc.5 必须装同一组包')
+  for (const [name, version] of Object.entries(leg5)) {
+    const expected = version === '0.2.2-rc.5' ? '0.2.2-rc.4' : version
+    assert.equal(leg4[name], expected, `rc.4 与 rc.5 的 ${name} 只应差版本号：差出别的就说明不是同一代`)
+  }
+  // 0.2.2 的两个执行器是 awareness / capability-cues 夹具的外部边界，这一代必须装；
+  // 0.3 用 `dsh-tool-registry-*`，装了就是上面那条 install 红灯。
+  const on022 = matrixDevDependencies(packageJson.devDependencies, '0.2.2-rc.4')
+  for (const name of EXECUTOR_PACKAGES) assert.equal(on022[name], '0.2.2-rc.4')
+  const on03 = matrixDevDependencies(packageJson.devDependencies, '0.3.0-rc.1')
+  for (const name of EXECUTOR_PACKAGES) assert.equal(on03[name], undefined, '0.3 腿必须把执行器从依赖面里删掉')
+  assert.equal(on03['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.1')
+  assert.equal(on022['@deepseek-ai/dsh-tool-registry-native'], undefined, '0.2.2 线上没有这个包')
+  // 幂等 + 可逆：矩阵腿会用**已经收敛过的** package.json 再算一次（host-matrix 在同一棵树上
+  // 迭代时会这样），以及在 0.2.2 的基线上算 0.3 腿（矩阵树里两个合约用例互相参照时）。
+  // 不幂等或不可逆，结果就取决于"上一次算的是哪条腿"——那种绿灯不能信。
+  for (const host of Object.keys(HOSTS)) {
+    const once = matrixDevDependencies(packageJson.devDependencies, host)
+    assert.deepEqual(matrixDevDependencies(once, host), once, `${host} 腿的依赖面必须幂等`)
+  }
+  assert.equal(matrixDevDependencies(on022, '0.3.0-rc.1')['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.1',
+    '从 0.2.2 腿的基线算 0.3 腿时，0.3 专有的包必须被补回来（不能只靠开发基线里有它们）')
+  assert.equal(matrixDevDependencies(on03, '0.2.2-rc.5')['@deepseek-ai/dsh-tool-executor-native'], '0.2.2-rc.5',
+    '反过来也要能把 0.2.2 的执行器补回来')
+  assert.deepEqual(Object.keys(on022), [...Object.keys(on022)].sort(), '依赖面按字母序写回，diff 才稳定')
+})
+
+test('upstream drift probes each host package for the target version instead of inheriting 0.3-only devDependencies', async () => {
+  // 漂移通道要拿未来版本跑全量，但"哪些包在这一代存在"只有 npm 知道：`dsh-session-store` /
+  // `dsh-session-data-persisted` 只有 0.3 线发布，`dsh-tool-executor-*` 只有 0.2 线发布。
+  // 整片继承开发基线的 devDependencies 会把 0.3-only 的包带进 0.2.x 通道，`pnpm add` 当场
+  // ERR_PNPM_NO_MATCHING_VERSION——整条通道变红，而代码其实没问题。
+  const drift = await readFile(new URL('../.github/workflows/upstream-drift.yml', import.meta.url), 'utf8')
+  assert.match(drift, /if \(await metadata\(name, true\)\) names\.add\(name\)/,
+    '包集必须按目标版本逐个探活得出，不能从 devDependencies 整片继承')
+  assert.match(drift, /const absentDeclared = /,
+    '探活失败的包必须从一次性检出里删掉，否则 pnpm 会照着开发基线的版本去装')
+  assert.doesNotMatch(drift, /Object\.keys\(manifest\.devDependencies\)\.filter\(name => name\.startsWith\('@deepseek-ai\/dsh-'\)/,
+    '旧写法（整片继承 devDependencies）不能回来')
+})
+
 test('tag publishing waits for the same CI host matrix on the tag commit', async () => {
   const ci = parse(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'))
   const release = parse(await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
@@ -233,8 +307,9 @@ test('the current release has a hand-written GitHub Release note', async () => {
 })
 
 test('documentation targets the verified DSH and plugin releases', () => {
-  // README.en.md 同样随包发布，一并纳入：它原来不在清单里，所以英文版可以悄悄停在旧版本上。
-  for (const document of [readme, readmeEn, installationGuide]) {
+  // README.en.md / docs/installation.en.md 同样随包发布，一并纳入：它们原来不在清单里，
+  // 所以英文版可以悄悄停在旧版本上（这次支持窗口收窄就差点漏掉一份）。
+  for (const document of [readme, readmeEn, installationGuide, installationGuideEn]) {
     // 从 DEV_BASELINE 推导，别硬编码：这里原本写死 /0\.1\.7-rc\.1/，于是 bump 基线时
     // 又多了第三个真源（前两个是 DEV_BASELINE 与锁文件版本）。
     assert.match(document, new RegExp(DEV_BASELINE_VERSION.replace(/\./g, '\\.')))

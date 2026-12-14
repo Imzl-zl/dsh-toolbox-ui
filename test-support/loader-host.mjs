@@ -131,6 +131,16 @@ export async function createLoaderHost(patchBody, { profileParent = tmpdir() } =
   await ctx.plugin(Loader)
   ctx.provide('systemPrompt', { tools: () => {}, section: () => {}, getSectionOrder: () => 0 })
   await ctx.plugin(ToolRuntime)
+  // 0.3 的真实组合里一定有工具注册根（dsh-base 挂 native registry）；本夹具少了它，
+  // `tools.getAll()` 就会抛 TOOL_REGISTRY_UNAVAILABLE——那是夹具缺件，不是产品行为。
+  // 0.2 腿没有这个包（那一代由 tool-executor-native 提供注册根），所以只在包存在时挂：
+  // 只有"模块不存在"才跳过，其它加载错误必须原样抛出（不拿宽 catch 造绿）。
+  try {
+    const NativeRoot = await import('@deepseek-ai/dsh-tool-registry-native')
+    await ctx.plugin(NativeRoot)
+  } catch (error) {
+    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error
+  }
   const tools = ctx.get('tools')
   if (!tools) throw new Error('ToolRuntime 未激活')
   ctx.provide('profileContext', profileContext)
@@ -146,7 +156,12 @@ export async function createLoaderHost(patchBody, { profileParent = tmpdir() } =
     root,
     profileContext,
     entries: () => [...ctx.loader.entries()],
-    toolNames: () => tools.schemas().map((schema) => schema.name),
+    // 按**宿主真实读面**取工具名：0.3 是 `getAll(scope)`，0.2 是 `schemas(scope)`。
+    // 夹具住在真宿主里，所以它必须跟真宿主走——矩阵换腿时同一份夹具两代都能用，
+    // 而不是把某一代的 API 当成"唯一正确写法"。
+    toolNames: () => (typeof tools.getAll === 'function'
+      ? tools.getAll().map((definition) => definition.name)
+      : tools.schemas().map((schema) => schema.name)),
     readPatch: () => readFile(patch, 'utf8'),
     async cleanup() {
       await ctx.fiber.dispose()

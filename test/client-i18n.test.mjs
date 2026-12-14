@@ -19,7 +19,7 @@ import vm from 'node:vm'
 // 所以这里两条腿走路：能跑的跑真行为，跑不了的钉源码形状。
 
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
-const exportMarker = 'exports.inject = inject;'
+const exportMarker = 'exports.inject = pluginInject;'
 // 注意：这里**不能**把表名直接摊进对象字面量——要经由 apply 之外的作用域闭包拿。
 // 这些常量都在模块作用域，而 localeActive/localeT 是模块级的 let，所以注入
 // 「读表 + 改语言」的函数即可（写成箭头函数，求值发生在调用时而非加载时）。
@@ -42,7 +42,12 @@ const testSurface = [
   'CONTEXT_SHORT_LABELS',
   'CONTEXT_FILTERS',
   'BUILTIN_CATEGORY_LABELS',
+  // 宿主侧结构化 code → 词典中文源文的表（t(HOST_MCP_CODE_LABELS[code])）：同样是表驱动调用点，
+  // 源码扫描只认 t('字面量')，必须显式登记进可达集，否则新增 code 词条会被当成死词条、或被漏翻。
+  'HOST_MCP_CODE_LABELS',
   'EN_DICT',
+  'pickCatalogText',
+  'localized',
   't',
   'preservedView',
   'PRESERVED_VALUE_LABEL',
@@ -56,7 +61,7 @@ const instrumented = clientSource.replace(
   setLocaleActiveForTest: (value) => { localeActive = value },
   setLocaleTForTest: (value) => { localeT = value },
   getLocaleActiveForTest: () => localeActive,
-  ensureLocaleWired: () => ensureLocaleWired(),
+  wireLocaleWhenAvailable: (ctx) => wireLocaleWhenAvailable(ctx),
 };`,
 )
 
@@ -229,6 +234,8 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     ...(i18n.CONTEXT_FILTERS ?? []).map((kind) => kind.label),
     // 块图列内的短名表（窄列放得下两个字）——同样是 `t(表[kind])`。
     ...Object.values(i18n.CONTEXT_SHORT_LABELS ?? {}),
+    // 宿主管辖 MCP 的结构化 code → 中文源文（host.error / lastErrorCode / toolListReasonCode）。
+    ...Object.values(i18n.HOST_MCP_CODE_LABELS ?? {}),
   ]
   const reachable = new Set([
     ...calledTranslationKeys(),
@@ -437,10 +444,10 @@ test('every slot registration passes its label as a thunk', () => {
  * 全绿通过。链不模拟，就等于没测宿主真正的解析行为。
  */
 function createFakeLocale(initialActive = 'zh') {
-  const catalog = new Map([['zh', { id: 'zh', fallback: 'en' }], ['en', { id: 'en' }]])
+  const catalog = new Map([['zh', { id: 'zh', fallback: 'en' }], ['en', { id: 'en' }], ['ru', { id: 'ru', fallback: 'en' }]])
   const dicts = new Map() // ns → Map(locale → dict)
   const state = { active: initialActive }
-  const calls = { register: [], bind: [], getLocale: 0, subscribe: [] }
+  const calls = { register: [], bind: [], getLocale: 0, subscribe: [], addLanguage: 0 }
   const chainOf = (start) => {
     const chain = []
     const seen = new Set()
@@ -460,6 +467,11 @@ function createFakeLocale(initialActive = 'zh') {
       for (const fn of [...calls.subscribe]) fn()
     },
     service: {
+      addLanguage({ id, label, fallback }) {
+        calls.addLanguage += 1
+        if (catalog.has(id)) throw new Error(`locale "${id}" is already registered`)
+        catalog.set(id, { id, label, fallback })
+      },
       register(ns, localeOrDicts, dict) {
         const pairs = typeof localeOrDicts === 'string'
           ? [[localeOrDicts, dict]]
@@ -475,7 +487,11 @@ function createFakeLocale(initialActive = 'zh') {
           typeof localeOrDicts === 'string' ? [localeOrDicts] : Object.keys(localeOrDicts),
           typeof localeOrDicts === 'string' ? dict : localeOrDicts,
         ])
-        return () => {} // 源码契约：register 返回 idempotent disposer
+        return () => { // 源码契约：register 返回 idempotent disposer
+          for (const [locale, entries] of pairs) {
+            if (perNs.get(locale) === entries) perNs.delete(locale)
+          }
+        }
       },
       bind(ns) {
         calls.bind.push(ns)
@@ -493,7 +509,10 @@ function createFakeLocale(initialActive = 'zh') {
       },
       subscribe(fn) {
         calls.subscribe.push(fn)
-        return () => {}
+        return () => {
+          const index = calls.subscribe.indexOf(fn)
+          if (index >= 0) calls.subscribe.splice(index, 1)
+        }
       },
     },
   }
@@ -502,7 +521,7 @@ function createFakeLocale(initialActive = 'zh') {
 test('apply() wires the locale service once, and Chinese stays Chinese', async () => {
   // 接线路径的覆盖 + **中文模式回归闸门**。按宿主 LocaleRuntime 源码契约造假
   // （见 createFakeLocale 的回落链），钉住六件事：
-  //   ① register 收到**中英两份**词典——只注册 en 时，中文模式下宿主按 ['zh','en']
+  //   ① register 收到**中、英、俄三份**词典——只注册 en 时，中文模式下宿主按 ['zh','en']
   //      链落到英文词典，整片面板变英文（真机事故：DSH 设中文，面板除了走数据的
   //      分类标签全是英文）。平台的 register 契约也要求双语平衡。
   //   ② 中文模式下 t() 返回中文原文（恒等命中，不落到英文）；
@@ -529,11 +548,37 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
   const client = loadInstrumented()
   const dispose = await client.apply(makeCtx(locale.service))
   try {
-    // ① 中英两份，各只注册一次
+    // ① 中英俄三份，各只注册一次；ru 由 Host 已登记的语言 id 提供。
     assert.equal(locale.calls.register.length, 1, '词典必须只注册一次（重复注册会被宿主拒绝）')
-    assert.deepEqual(locale.calls.register[0].slice(0, 2), ['dsh-toolbox-ui', ['zh', 'en']])
-    assert.equal(locale.calls.register[0][2].en, client.__i18n.EN_DICT, '英文必须是自带词典对象本身')
-    assert.equal(locale.calls.register[0][2].zh['技能'], '技能', '中文那份是恒等词典（键即原文）')
+    assert.deepEqual(locale.calls.register[0].slice(0, 2), ['dsh-toolbox-ui', ['zh', 'en', 'ru']])
+    assert.equal(locale.calls.addLanguage, 0, '语言定义属于 Host；插件不得重复 addLanguage(ru)')
+    const dictionaries = locale.calls.register[0][2]
+    assert.equal(dictionaries.en, client.__i18n.EN_DICT, '英文必须是自带词典对象本身')
+    assert.equal(dictionaries.zh['技能'], '技能', '中文那份是恒等词典（键即原文）')
+    assert.equal(dictionaries.ru['保存'], 'Сохранить', 'Russian baseline copy must be localized, not a copied English gloss')
+    assert.equal(dictionaries.ru['关闭'], 'Закрыть')
+    assert.equal(dictionaries.ru['技能'], 'Навыки')
+
+    const englishKeys = Object.keys(dictionaries.en).sort()
+    const russianKeys = Object.keys(dictionaries.ru).sort()
+    assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
+    assert.equal(englishKeys.length, 801, '俄语分母跟着当前源码（本轮新增 13 条宿主管辖/原因码文案），不要沿用旧版本的固定数')
+    const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
+    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 170, '当前 main 有 170 个带占位符词条')
+    let cyrillicCount = 0
+    for (const key of englishKeys) {
+      const translation = dictionaries.ru[key]
+      assert.equal(typeof translation, 'string', `${key}: Russian value must be a string`)
+      assert.notEqual(translation.trim(), '', `${key}: Russian value must not be empty`)
+      assert.deepEqual(placeholdersOf(translation), placeholdersOf(key), `${key}: placeholders must be preserved exactly`)
+      assert.doesNotMatch(translation, /\{\w+\s*,\s*plural\s*,/i, `${key}: ICU plural syntax is unsupported by Host translate()`)
+      if (/[А-Яа-яЁё]/.test(translation)) cyrillicCount += 1
+    }
+    const nonCyrillicKeys = englishKeys.filter((key) => !/[А-Яа-яЁё]/.test(dictionaries.ru[key])).sort()
+    const allowedNonCyrillicKeys = ['.agents/skills', '.dsh/skills', '、', '：', '，'].sort()
+    assert.equal(nonCyrillicKeys.join('\u0000'), allowedNonCyrillicKeys.join('\u0000'), 'only literal paths and punctuation-only labels may omit Cyrillic')
+    assert.equal(cyrillicCount, englishKeys.length - allowedNonCyrillicKeys.length)
+
     // ② 中文模式：恒等命中 → 中文（**只注册 en 的旧代码会在这里返回英文**）
     assert.equal(client.__i18n.getLocaleActiveForTest(), 'zh')
     assert.equal(client.__i18n.t('技能'), '技能', 'DSH 是中文时面板必须是中文——宿主的回落链会落到已注册的英文词典')
@@ -543,6 +588,13 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     assert.equal(client.__i18n.t('技能'), 'Skills')
     locale.switchTo('zh')
     assert.equal(client.__i18n.t('技能'), '技能')
+    locale.switchTo('ru')
+    assert.equal(client.__i18n.t('技能'), dictionaries.ru['技能'])
+    const russianSkill = dictionaries.ru['技能']
+    delete dictionaries.ru['技能']
+    assert.equal(client.__i18n.t('技能'), dictionaries.en['技能'], 'an untranslated Russian key must fall back to English')
+    dictionaries.ru['技能'] = russianSkill
+    locale.switchTo('zh')
     // ④ effect 工厂返回值必须是函数
     assert.ok(
       effectReturns.length >= 2 && effectReturns.every((value) => typeof value === 'function'),
@@ -562,23 +614,27 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
   }
 })
 
-test('a locale service that appears after apply() is picked up when the panel mounts', async () => {
+test('a locale service that appears after apply() is picked up through ctx.inject, never from a component mount', async () => {
   // 桌面壳的真机形态：locale 插件的 apply 要等原生桥（`__DSH_LOCALE__.read()` 是
-  // 异步的），provide 晚于我们的 apply——ctx.get('locale') 当场是 null。真机表现：
-  // 桌面版面板恒中文、在设置里切语言也不跟随（web 没有这座桥、同步 provide，
-  // 所以 web 一直是好的）。不能改用 inject 声明依赖：宿主没有 locale 插件时
-  // inject 会让 fiber 保持 inactive，整个面板直接不出现。所以 apply 探一次、
-  // 面板挂载时重探。
+  // 异步的），provide 晚于我们的 apply——ctx.get('locale') 当场是 null。
+  // 补接**只能**走 cordis 生命周期：组件挂载发生在 React 提交阶段，在那里 register 词典会
+  // publish 一次语言快照 → 宿主 ShortcutRegistry 刷新标签 → 每个 outlet 的
+  // useLocaleRevision 订阅者 forceStoreRerender，等于往 React 的嵌套更新计数器上记账。
+  // 2026-12-14 在真实 0.3 profile 上抓到的 `[client-store] subscriber failed: React #185`
+  // 就落在这类提交阶段写入的下游，我们不给它添弹药。
   const late = createFakeLocale('zh')
   let available = null // 先没有，晚点到
-  const effectReturns = []
+  const waiters = []
   const ctx = {
     remote: { async $mount() { return async () => {} } },
     slots: { inject() {} },
     get(name) { return name === 'locale' ? available : undefined },
+    inject(deps, callback) {
+      waiters.push({ deps, callback })
+      return () => {}
+    },
     effect(factory) {
-      const produced = factory()
-      effectReturns.push(produced)
+      factory()
       return () => {}
     },
   }
@@ -586,28 +642,92 @@ test('a locale service that appears after apply() is picked up when the panel mo
   const client = loadInstrumented()
   const dispose = await client.apply(ctx)
   try {
-    // apply 时探不到：没接线、恒等中文
+    // apply 探不到：不注册、恒等中文，但挂上了一次生命周期等待（不是留给组件重探）
     assert.equal(late.calls.register.length, 0, '探不到服务时不得注册')
+    assert.equal(waiters.length, 1, 'apply 探不到 locale 时必须挂一次 ctx.inject 等待')
+    assert.equal(waiters[0].deps.join(','), 'locale', '等待的依赖只有 locale（跨 realm，按值比）')
     assert.equal(client.__i18n.getLocaleActiveForTest(), null)
     assert.equal(client.__i18n.t('技能'), '技能')
 
-    // 桌面壳的异步 provide 在面板挂载前完成
+    // 桌面壳的异步 provide 完成：cordis 用注入作用域回调我们（此时没有任何组件挂载）
     available = late.service
-    client.__i18n.ensureLocaleWired()
+    const scope = {
+      get(name) { return name === 'locale' ? available : undefined },
+      effect(factory) {
+        factory()
+        return () => {}
+      },
+    }
+    waiters[0].callback(scope)
 
-    assert.equal(late.calls.register.length, 1, '重探必须补上词典注册')
-    assert.deepEqual(late.calls.bind, ['dsh-toolbox-ui'], '重探必须重新 bind')
+    assert.equal(late.calls.register.length, 1, '迟到 provide 必须补上词典注册')
+    assert.deepEqual(late.calls.bind, ['dsh-toolbox-ui'], '补接必须重新 bind')
     assert.equal(client.__i18n.getLocaleActiveForTest(), 'zh')
     assert.equal(client.__i18n.t('技能'), '技能')
     // 补接之后切语言也跟上了
     late.switchTo('en')
     assert.equal(client.__i18n.t('技能'), 'Skills')
 
-    // 幂等：再次调用不会重复注册（宿主对重复 (ns, locale) 直接抛）
-    client.__i18n.ensureLocaleWired()
+    // 幂等：迟到回调再来一次不会重复注册（宿主对重复 (ns, locale) 直接抛）
+    waiters[0].callback(scope)
     assert.equal(late.calls.register.length, 1, '补接必须幂等')
+
+    // 回归闸：挂载期补接入口必须彻底不存在（提交阶段禁止 register 词典）
+    assert.doesNotMatch(clientSource, /ensureLocaleWired/, 'locale 接线不得再有任何组件挂载期入口')
   } finally {
     await dispose()
+  }
+})
+
+test('wireLocale effect cleanup resets localeWired/localeT/localeActive so a reload can rewire', async () => {
+  // B8 回归：模块级接线状态在 HMR 卸载后必须复位。否则同页重载时 `wireLocaleWhenAvailable`
+  // 会因残留的 localeWired=true 拒绝重新挂等待；残留的 localeT/localeActive 会让旧词典绑定
+  // 与旧语言快照继续生效。
+  const locale = createFakeLocale('en')
+  const disposers = []
+  const makeCtx = (localeService) => ({
+    remote: { async $mount() { return async () => {} } },
+    slots: { inject() {} },
+    get(name) { return name === 'locale' ? localeService : undefined },
+    effect(factory) {
+      const produced = factory()
+      assert.equal(typeof produced, 'function', 'locale 接线的 ctx.effect 工厂必须返回 disposer 函数')
+      disposers.push(produced)
+      return () => {}
+    },
+  })
+
+  const client = loadInstrumented()
+  await client.apply(makeCtx(locale.service))
+  try {
+    assert.equal(client.__i18n.getLocaleActiveForTest(), 'en')
+    assert.equal(client.__i18n.t('技能'), 'Skills')
+
+    // 模拟 cordis 卸载插件：执行每个 ctx.effect 工厂返回的清理回调。
+    assert.ok(disposers.length >= 2, '词典注册与语言订阅都应挂到 ctx.effect 上')
+    for (const disposeEffect of disposers.splice(0).reverse()) disposeEffect()
+    assert.equal(client.__i18n.getLocaleActiveForTest(), null, '清理回调必须复位 localeActive')
+    assert.equal(client.__i18n.t('技能'), '技能', '清理回调必须复位 localeT，旧绑定不得继续生效')
+
+    // 重载后 locale 服务再次迟到：localeWired 已复位，必须能重新挂上等待。
+    const waiters = []
+    const reloadCtx = {
+      get() { return undefined },
+      inject(deps, callback) { waiters.push({ deps, callback }); return () => {} },
+      effect(factory) { factory(); return () => {} },
+    }
+    assert.equal(client.__i18n.wireLocaleWhenAvailable(reloadCtx), true, '清理后必须允许重新接线')
+    assert.equal(waiters.length, 1)
+
+    // 重载后 locale 已同步可用：能重新注册与绑定（旧词典已随 effect 清理注销，不撞重复注册）。
+    await client.apply(makeCtx(locale.service))
+    assert.equal(locale.calls.register.length, 2, '重载必须能重新注册词典')
+    assert.equal(locale.calls.bind.length, 2, '重载必须重新 bind')
+    assert.equal(client.__i18n.getLocaleActiveForTest(), 'en')
+    assert.equal(client.__i18n.t('技能'), 'Skills')
+    for (const disposeEffect of disposers.splice(0).reverse()) disposeEffect()
+  } finally {
+    for (const disposeEffect of disposers.splice(0).reverse()) disposeEffect()
   }
 })
 
@@ -662,8 +782,31 @@ test('market copy stays Chinese by default and only follows an explicit "en"', a
   assert.equal((await hubSkillDetail('s', { fetch: fakeFetch, locale: 'en' })).summary, 'English summary')
 })
 
-test('the client only sends a locale when it is English', () => {
-  // 送给宿主的字段必须**只在英文时才出现**：缺省即中文优先，所以中文路径连字段都不带，
+test('market and release content use the English original for every selected non-Chinese locale', () => {
+  const i18n = loadI18n()
+  const catalog = { label: '原始名称', labelEn: 'English source name' }
+  const copy = { zh: '中文内容', en: 'English source content' }
+
+  for (const active of ['ru', 'ja', 'es', 'fr', 'de', 'pt']) {
+    i18n.setLocaleActiveForTest(active)
+    assert.equal(i18n.contentLocale(), 'en', `${active} must request the source-language content`)
+    assert.equal(i18n.pickCatalogText(catalog, 'label'), 'English source name', `${active} must use the English/original catalog field`)
+    assert.equal(i18n.localized(copy), 'English source content', `${active} must use the English/original release copy`)
+  }
+
+  i18n.setLocaleActiveForTest('zh-CN')
+  assert.equal(i18n.contentLocale(), undefined, 'Chinese variants keep the existing default wire value')
+  assert.equal(i18n.pickCatalogText(catalog, 'label'), '原始名称')
+  assert.equal(i18n.localized(copy), '中文内容')
+
+  i18n.setLocaleActiveForTest(null)
+  assert.equal(i18n.contentLocale(), undefined, 'a missing locale service is not a non-Chinese locale')
+  assert.equal(i18n.pickCatalogText(catalog, 'label'), '原始名称')
+  assert.equal(i18n.localized(copy), '中文内容')
+})
+
+test('content locale preserves Chinese defaults and selects English for non-Chinese locales', () => {
+  // 中文或语言服务缺席时不带字段以保留旧语义；已选择的非中文语言请求 en 原文，
   // 这样「中文默认不变」在 wire 上就是显然的，而不是靠宿主那边的默认值兜。
   const i18n = loadI18n()
   assert.equal(typeof i18n.contentLocale, 'function', 'client 需要暴露 contentLocale()')
@@ -676,4 +819,11 @@ test('the client only sends a locale when it is English', () => {
   assert.equal(i18n.contentLocale(), 'en')
   i18n.setLocaleActiveForTest('en-GB')
   assert.equal(i18n.contentLocale(), 'en')
+  for (const active of ['ru', 'ja', 'es', 'fr', 'de', 'pt']) {
+    i18n.setLocaleActiveForTest(active)
+    assert.equal(i18n.contentLocale(), 'en', `${active} content must use the source language`)
+  }
+  i18n.setLocaleActiveForTest('zh-CN')
+  assert.equal(i18n.contentLocale(), undefined, 'Chinese language variants stay on the default wire value')
 })
+

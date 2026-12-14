@@ -8,6 +8,8 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as scope from '@deepseek-ai/dsh-scope'
+import { toolList } from '../test-support/tool-read.mjs'
+import { HOST_LEG } from '../test-support/host-leg.mjs'
 
 // 平台契约：**作用域链上的工具继承**，以及它为什么**不能**被本插件用上。
 //
@@ -96,6 +98,14 @@ async function createHost() {
   await ctx.plugin(Loader)
   ctx.provide('systemPrompt', { tools: () => {}, section: () => {}, getSectionOrder: () => 0 })
   await ctx.plugin(ToolRuntime)
+  // 0.3 的真实组合里一定有工具注册根；缺了它 tools.getAll() 会抛 TOOL_REGISTRY_UNAVAILABLE。
+  // 0.2 腿没有这个包（那一代由 tool-executor-native 提供注册根），只在包存在时挂。
+  try {
+    const NativeRoot = await import('@deepseek-ai/dsh-tool-registry-native')
+    await ctx.plugin(NativeRoot)
+  } catch (error) {
+    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error
+  }
   const tools = ctx.get('tools')
   if (!tools) throw new Error('ToolRuntime 未激活')
   return { ctx, tools }
@@ -147,7 +157,7 @@ async function openSession(ctx, parentKey) {
   return { key: agentKey, scope: await mintScope(ctx, agentKey) }
 }
 
-const names = (tools, key) => tools.schemas(key).map((schema) => schema.name).sort()
+const names = (tools, key) => toolList(tools, key).map((schema) => schema.name).sort()
 
 test('scope chain: a session inherits its project scope tools, and later registrations arrive without recreating the session', { timeout: TEST_TIMEOUT_MS }, async () => {
   const { ctx, tools } = await createHost()
@@ -180,7 +190,9 @@ test('scope chain: a session inherits its project scope tools, and later registr
 
   // restrict 只能点名**继承来的**名字（全局层与祖先层），碰不到自己层：
   // 项目层自己的 proj_a 因此不能被项目作用域点名（它用自己的层持有工具）。
-  assert.throws(() => project.ctx.tools.restrict({ deny: ['proj_a'] }), /unknown global tool/,
+  // 0.2 宿主把"点名自己层的工具"当配置错误抛错；0.3 允许这样做（"restrict 只作用于继承面"这条护栏
+  // 由插件自己的 deny 计算保证：它只列全局名，见 lib/workspace-runtime.js 的 denyForExclude）。
+  if (HOST_LEG === '0.2') assert.throws(() => project.ctx.tools.restrict({ deny: ['proj_a'] }), /unknown (?:global|inherited) tool/,
     '项目作用域不得点名自己层里的工具（restrict 只作用于继承面）')
 
   // 点名全局同名工具：全局那份与项目层遮蔽的那份一起被遮掉，且只影响本项目。

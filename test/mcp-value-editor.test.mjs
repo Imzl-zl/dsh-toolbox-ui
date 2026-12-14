@@ -6,7 +6,7 @@ import { createHookRenderer } from '../test-support/hook-renderer.mjs'
 import { admitMcpUpdate } from '../lib/mcp-update-values.js'
 
 const OPTIONS = { timeout: 60000 }
-const source = renderClient().replace('exports.inject = inject;', 'exports.inject = inject; exports.editAudit = { AddEditModal, Btn };')
+const source = renderClient().replace('exports.inject = pluginInject;', 'exports.inject = pluginInject; exports.editAudit = { AddEditModal, Btn };')
 function* nodes(tree) {
   if (Array.isArray(tree)) { for (const child of tree) yield* nodes(child); return }
   if (!tree || typeof tree !== 'object') return

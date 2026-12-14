@@ -2,7 +2,10 @@ import { test } from 'node:test'
 import { capabilityCues } from '../lib/tool-discovery-cues.js'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import * as dshTools from '@deepseek-ai/dsh-tools'
+// 宿主 SDK 渲染器是本文件的 oracle。它按测试腿住在不同包里（0.3 = registry-ptc，
+// 0.2.2 = executor-ptc），静态 import 会让另一条腿在加载期 ERR_MODULE_NOT_FOUND。
+import { rendererModule, renderToolsSdk } from '../test-support/host-renderer.mjs'
+import { TOOLS_SHAPE, ptcRendererModules } from '../lib/host-generation.js'
 import { resolveToolLoadingPolicy } from '../lib/tool-loading-policy.js'
 import {
   DEFAULTS,
@@ -10,6 +13,7 @@ import {
   buildToolSearchView,
   catalogSectionText,
   deferredTools,
+  deferredUnavailableMessage,
   discoveredFromMessages,
   filterCatalog,
   filterManagedTools,
@@ -26,11 +30,12 @@ import {
   viewRevision,
 } from '../lib/tool-search-runtime.js'
 
-// 旧宿主专属：宿主的 SDK 渲染器（0.2.1 在 dsh-tools 上）与 presentAs 模式选择。
-// 0.2.2 两者都不存在；现代等价能力由 test/tool-search-rc22-host.test.mjs 用真实宿主覆盖。
-const hasLegacyRenderers = typeof dshTools.renderToolsSdk === 'function'
-if (process.env.DSH_EXPECT_STEP_TOOLSET === '0') assert.equal(hasLegacyRenderers, true, 'the legacy baseline must expose the SDK renderers')
-const LEGACY_RENDERERS = { skip: !hasLegacyRenderers && 'requires the 0.2.1 SDK renderers from @deepseek-ai/dsh-tools; 0.2.2 moved them to @deepseek-ai/dsh-tool-executor-ptc' }
+// 夹具的宿主 loader：插件的 SDK 渲染器经 `ctx.loader.import(候选包名)` 解析，真宿主恒有它。
+// 夹具的读面是 0.3 形状（`getAll`），所以它**必须**按 registry 那个候选去问；这里对名字做断言，
+// 然后返回**这一腿真实安装的** PTC 渲染器模块——渲染规则必须取宿主那一份，不是本包另搓一份。
+// 0.2.2 腿上名字与实际包错位是合成宿主的已知偏差：名字来自读面形状，模块来自这一腿的安装面。
+const FIXTURE_RENDERER_MODULE = ptcRendererModules(TOOLS_SHAPE.REGISTRY)[0]
+assert.equal(typeof renderToolsSdk, 'function', '宿主 PTC 渲染器必须导出 renderToolsSdk（本文件的 oracle）')
 
 // ── 纯决策函数 ──
 
@@ -537,13 +542,13 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
     },
     ctx: {
       tools: {
-        schemas: () => {
+        // 0.3 的唯一读面：按 viewer 作用域返回定义（同一对象身份）。
+        getAll: () => {
           schemasCalls++
           if (throwOnSchemas) throw new Error('宿主工具视图不可用')
-          return currentSchemas
+          return currentSchemas.map(toDefinition)
         },
         get: getTool,
-        ...(toolsMode === undefined ? {} : { modeFor: () => toolsMode }),
         register: registerTool,
         guard: guardTool,
       },
@@ -556,6 +561,7 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
       if (name === 'systemPrompt') return ctx.systemPrompt
       if (name === 'ptcRuntime') return ptcRuntime
       if (name === 'sessionProjections') return projections
+      if (name === 'tools') return ctx.tools
       return undefined
     },
     on: (name, handler) => {
@@ -563,9 +569,12 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
       return () => handlers.delete(name)
     },
     tools: {
-      schemas: () => currentSchemas,
+      getAll: () => {
+        schemasCalls++
+        if (throwOnSchemas) throw new Error('宿主工具视图不可用')
+        return currentSchemas.map(toDefinition)
+      },
       get: getTool,
-      ...(toolsMode === undefined ? {} : { modeFor: () => toolsMode }),
       register: registerTool,
       guard: guardTool,
     },
@@ -575,17 +584,29 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
         return () => sections.splice(sections.indexOf(section), 1)
       },
     },
+    // 真宿主恒有 loader（`createSdkRenderer` 经它解析宿主那一份 `renderToolsSdk`）。
+    loader: {
+      import: async (name) => {
+        assert.equal(name, FIXTURE_RENDERER_MODULE, '夹具是 0.3 形状的读面，运行时必须按 registry 候选解析渲染器')
+        return rendererModule
+      },
+    },
     logger: logger ?? { warn: () => {}, error: () => {} },
   }
+  const runtime = installToolSearchRuntime(ctx, config)
   return {
     ctx, agent, handlers, guards, sections, registered,
     /** 宿主此刻会渲染出的 `tools:sdk` 原文（可见工具去掉 run_code，每条带 output）。 */
-    hostSdkText: () => dshTools.renderToolsSdk(currentSchemas.filter((entry) => entry.name !== 'run_code').map(stripOutput)),
+    hostSdkText: () => renderToolsSdk(currentSchemas.filter((entry) => entry.name !== 'run_code').map(stripOutput)),
     visibleSchemas: () => currentSchemas,
     setSchemas: (next) => { currentSchemas = next },
     schemasCalls: () => schemasCalls,
     getCalls: () => getCalls,
-    cleanup: installToolSearchRuntime(ctx, config),
+    /** 0.3 的"遮罩"是可见性判定：native 的声明 = 注册集合，未发现 ⇒ 不注册。 */
+    visible: (name) => runtime.isVisibleFor(agent, name),
+    visibleFor: (target, name) => runtime.isVisibleFor(target, name),
+    deferredWork: () => runtime.deferredWorkFor(agent),
+    cleanup: runtime,
   }
 }
 
@@ -599,35 +620,52 @@ const BIG_SCHEMAS = Array.from({ length: 20 }, (_, index) => ({
 /** 宿主渲染 `tools:sdk` 的投影：可见工具去掉 run_code，每条带 output。
  *  测试侧独立拼（不复用生产代码的 readSdkSchemas），前提自检才有意义。 */
 const stripOutput = ({ name, description, parameters, output }) => ({ name, description, parameters, output })
+/** 夹具里的 schema 视图与 0.3 的定义形状互转：定义带 `output.schema`，schema 视图带 `output`。 */
+const toDefinition = (entry) => (entry?.output?.schema !== undefined
+  ? entry
+  : { ...entry, output: { schema: entry?.output } })
 
 const DEFER_CONFIG = { deferServers: ['jshook'], serverNames: ['jshook'] }
 
-const assemble = (fixture, assembly, agent = fixture.agent) =>
-  fixture.handlers.get('system-prompt/assemble')(assembly, { agent }, async () => assembly)
+const assemble = (fixture, assembly, agent = fixture.agent) => {
+  // 0.3：组装上下文带 `toolStep`（声明快照）与注册段。夹具按真实宿主的形状补上两者：
+  // 声明来自"宿主此刻会声明的工具"，注册段来自 `systemPrompt.section()` 的记录。
+  // 注册段排在调用方给的段**之后**：调用方若自带同名段（旧用例里常见），`find` 先命中它，
+  // 与"宿主按注册顺序渲染、同名段后者覆盖前者"的直觉一致；present 只按 `.some` 判断引导是否存活。
+  const toolStep = { agent, declarations: (assembly.tools ?? []).map((tool) => ({ name: tool.name })) }
+  const sections = assembly.sections ?? []
+  // 注册段按"名字+文本"补齐：调用方若自带同名段（旧用例里常见），两段并存——`find` 先命中调用方的，
+  // present 用 `.some` 判断"宿主保留了我们的引导"，maskSection 会把同名段一起清空。
+  const missing = fixture.sections.filter((section) => !sections.some((entry) => entry.name === section.name && entry.text === section.text))
+  const merged = [...sections, ...missing]
+  return fixture.handlers.get('system-prompt/assemble')({ ...assembly, sections: merged }, { agent, toolStep }, async () => ({ ...assembly, sections: merged }))
+}
 
-test('install: 注册搜索工具、守卫、引导 section，且只订阅 assemble', () => {
+test('install: 注册搜索工具、守卫、引导 section，并订阅 assemble 与目录预热', () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
   assert.ok(fixture.registered.has('tool_search'))
   assert.equal(fixture.guards.length, 1)
   assert.ok(fixture.sections.some((section) => section.name === 'tool-search:guidance'))
-  // agent/created、tools/change、agent/disposed 三个订阅都已移除：视图按 revision 自愈，
-  // 预热与脏标记都是冗余门。留着就是"要人记得置"的失配源。
-  assert.deepEqual([...fixture.handlers.keys()], ['system-prompt/assemble'])
+  // 视图本身仍按 revision 自愈，不订阅 agent/created 或 agent/disposed；
+  // 但装配期预热工具目录会订阅一次 tools/change（工具目录用它推进 revision）。
+  assert.deepEqual([...fixture.handlers.keys()].sort(), ['system-prompt/assemble', 'tools/change'])
   fixture.cleanup()
   assert.equal(fixture.registered.size, 0)
   assert.equal(fixture.guards.length, 0)
-  assert.equal(fixture.handlers.size, 0)
+  assert.equal(fixture.handlers.has('system-prompt/assemble'), false)
 })
 
-test('assembly 过滤：被管理工具移出，目录 section 追加且不插值，已发现工具保留', async () => {
+test('可见性：被管理的未发现工具不可见，目录 section 追加且不插值，已发现工具可见', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
   const assembly = {
     tools: [{ name: 'Read' }, ...BIG_SCHEMAS.map((schema) => ({ name: schema.name })), { name: 'tool_search' }],
     sections: [{ name: 'persona', text: 'x' }],
   }
   const result = await assemble(fixture, assembly)
-  const names = result.tools.map((tool) => tool.name)
-  assert.deepEqual(names, ['Read', 'tool_search'])
+  // 0.3：声明由注册集合决定，组装层一根手指都不碰（改 assembly.tools 是无声无效的）。
+  assert.equal(result.tools, assembly.tools, '组装层不得改动工具声明')
+  assert.equal(fixture.visible('mcp__jshook__tool_0'), false, '未发现的受管工具不可见 ⇒ 不会进声明')
+  assert.equal(fixture.visible('Read'), true, '非受管工具始终可见')
   const catalog = result.sections.find((section) => section.name === 'tool-search:catalog')
   assert.ok(catalog)
   // 目录正文嵌第三方 MCP 描述：必须 interpolate:false，否则描述里一个 {{var}} 就让
@@ -635,10 +673,9 @@ test('assembly 过滤：被管理工具移出，目录 section 追加且不插�
   assert.equal(catalog.interpolate, false)
   assert.equal(result.sections[0].name, 'persona', '原有 section 保持在前')
 
-  // 搜索命中后，同一 agent 的下次组装放行该工具。
+  // 搜索命中后，同一 agent 立刻可见（下一次请求由宿主写 tool-addition）。
   await fixture.registered.get('tool_search').execute({ query: 'tool number 3' }, { agent: fixture.agent })
-  const after = await assemble(fixture, assembly)
-  assert.ok(after.tools.some((tool) => tool.name === 'mcp__jshook__tool_3'))
+  assert.equal(fixture.visible('mcp__jshook__tool_3'), true)
   fixture.cleanup()
 })
 
@@ -670,7 +707,7 @@ test('只有 1 个工具的服务器也照常启用（去门槛之后"勾了就�
     sections: [{ name: 'tool-search:guidance', text: 'GUIDANCE' }, { name: 'persona', text: 'x' }],
   }
   const result = await assemble(fixture, assembly)
-  assert.deepEqual(result.tools.map((tool) => tool.name), ['Read'], '唯一的延迟工具也必须被遮')
+  assert.equal(fixture.visible('mcp__jshook__only'), false, '唯一的延迟工具也必须不可见（不进声明）')
   assert.equal(result.sections.some((section) => section.name === 'tool-search:catalog'), true, '目录段要出现（否则模型不知道有这个工具）')
   assert.equal(result.sections.find((section) => section.name === 'tool-search:guidance').text, 'GUIDANCE', '有活要干，引导段保留')
   assert.equal(result.sections.find((section) => section.name === 'persona').text, 'x', '别人的段不受影响')
@@ -794,7 +831,7 @@ const ptcAssembly = (fixture) => ({
 
 const sdkTextOf = (result) => result.sections.find((section) => section.name === 'tools:sdk').text
 
-test('裁手册：PTC agent 的 tools:sdk 不含未发现的延迟工具，kept 的还在', LEGACY_RENDERERS, async () => {
+test('裁手册：PTC agent 的 tools:sdk 不含未发现的延迟工具，kept 的还在', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
     const hostText = fixture.hostSdkText()
@@ -805,7 +842,7 @@ test('裁手册：PTC agent 的 tools:sdk 不含未发现的延迟工具，kept 
     assert.ok(text.includes('tool_search'), '搜索工具自己必须留在手册里（B6：它是模型唯一的入口）')
     // 裁剪结果必须**正是宿主渲染器对"保留项"的输出**，而不是别处拼出来的文本：
     // 测试侧独立拼一份期望值（去掉 20 个延迟工具，保留 tool_search），逐字节比。
-    const expected = dshTools.renderToolsSdk(
+    const expected = renderToolsSdk(
       fixture.visibleSchemas()
         .filter((entry) => !entry.name.startsWith('mcp__jshook__'))
         .map(stripOutput),
@@ -817,25 +854,27 @@ test('裁手册：PTC agent 的 tools:sdk 不含未发现的延迟工具，kept 
   }
 })
 
-test('裁手册：同进程的 native agent 一个字节都不动（模式判据是 per-agent 的）', LEGACY_RENDERERS, async () => {
+test('裁手册：同进程的 native agent 一个字节都不动（模式判据是 per-agent 的）', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
     // native 形状：清单里有真实工具（不是 run_code），且手册段仍给了文本——
     // 这是最严格的对造：段文本并非空，只能靠**模式**判据区分。
     const hostText = fixture.hostSdkText()
-    const native = await assemble(fixture, {
+    const input = {
       tools: [{ name: 'Read' }, ...BIG_SCHEMAS.map((entry) => ({ name: entry.name }))],
       sections: [{ name: 'tools:sdk', text: hostText, interpolate: false }],
-    })
+    }
+    const native = await assemble(fixture, input)
     assert.equal(sdkTextOf(native), hostText, 'native 会话的手册必须原样放行')
-    // 遮罩照旧（native 的有效面是函数清单）。
-    assert.equal(native.tools.some((tool) => tool.name === 'mcp__jshook__tool_0'), false, 'native 下遮罩必须照旧')
+    // 0.3：native 的"遮罩"是可见性判定（声明 = 注册集合），组装层不碰声明。
+    assert.equal(native.tools, input.tools, '组装层不得改动工具声明')
+    assert.equal(fixture.visible('mcp__jshook__tool_0'), false, 'native 下未发现的工具必须不可见')
   } finally {
     fixture.cleanup()
   }
 })
 
-test('裁手册：requireDiscovery: false 时不裁（B12）', LEGACY_RENDERERS, async () => {
+test('裁手册：requireDiscovery: false 时不裁（B12）', async () => {
   // 守卫在 requireDiscovery:false 时直接放行，若再把签名裁掉就是"藏了签名却允许盲调"——
   // 正是本项目定性为不可接受的半失效。
   const fixture = createFixture({
@@ -852,7 +891,7 @@ test('裁手册：requireDiscovery: false 时不裁（B12）', LEGACY_RENDERERS,
   }
 })
 
-test('裁手册：前提自检失败就退回原文（别处改写过段文本）', LEGACY_RENDERERS, async () => {
+test('裁手册：前提自检失败就退回原文（别处改写过段文本）', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
     const tampered = fixture.hostSdkText().replace('tool number 0', 'tool number zero')
@@ -863,7 +902,7 @@ test('裁手册：前提自检失败就退回原文（别处改写过段文本�
   }
 })
 
-test('裁手册：段文本为空时短路，不白跑一次全集重渲染', LEGACY_RENDERERS, async () => {
+test('裁手册：段文本为空时短路，不白跑一次全集重渲染', async () => {
   // PTC 部署下的 native agent 就是这样：段存在但 `sdkSection` 对 native 返回 ''。
   // 此时 render(全集) !== '' 会命中 premise-mismatch —— 白跑一趟（701 工具 15ms）。
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
@@ -876,10 +915,10 @@ test('裁手册：段文本为空时短路，不白跑一次全集重渲染', LE
   }
 })
 
-test('both 模式：全 inert——不遮罩、不加目录、不摘引导、不裁手册', LEGACY_RENDERERS, async () => {
-  // B4/§11.4：`both` 是**唯一** inert 的取值。技术上皮革在这里完全能生效（遮罩有效、手册可裁），
-  // 不做的理由只有一条：0.2.1 已删除该模式（V1），为将死的功能写行为不划算。
-  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, toolsMode: 'both', ptcRuntime: PTC_RUNTIME })
+test('声明里同时有 run_code 与真实工具：仍按 ptc 处理（0.3 不存在 both）', async () => {
+  // 0.3 的一个步骤只由它选中的 root 出声明：native 出真实工具，PTC 只出 run_code。
+  // 旧宿主的 `both`（两条投影同时有效）在这个契约下不可能出现——出现就按 PTC 处理。
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
     const hostText = fixture.hostSdkText()
     const assembly = {
@@ -887,16 +926,15 @@ test('both 模式：全 inert——不遮罩、不加目录、不摘引导、不
       sections: [{ name: 'tools:sdk', text: hostText }, { name: 'tool-search:guidance', text: 'GUIDANCE' }],
     }
     const result = await assemble(fixture, assembly)
-    assert.equal(result, assembly, 'both 下必须**原样返回同一个对象**（一处都不碰）')
-    assert.equal(sdkTextOf(result), hostText, '手册不得被裁')
-    assert.equal(result.tools.length, assembly.tools.length, '工具不得被遮')
-    assert.equal(fixture.guards[0]({ name: 'mcp__jshook__tool_0', agent: fixture.agent }), undefined, '守卫必须放行')
+    assert.ok(result.sections.some((section) => section.name === 'tool-search:catalog'), '有 run_code ⇒ ptc ⇒ 追加目录')
+    assert.notEqual(sdkTextOf(result), hostText, 'ptc ⇒ 手册按已发现集合裁')
+    assert.equal(typeof fixture.guards[0]({ name: 'mcp__jshook__tool_0', agent: fixture.agent }), 'string', '守卫生效')
   } finally {
     fixture.cleanup()
   }
 })
 
-test('ptc 模式：必须启用（把 inert 判据写成"非 native"会在这里红）', LEGACY_RENDERERS, async () => {
+test('ptc 模式：必须启用（把 inert 判据写成"非 native"会在这里红）', async () => {
   // 这条是 S6 的护栏：正确判据是"只有 both 才 inert"。写成 `mode !== 'native'` 会让 PTC
   // 会话连目录/引导/守卫都没有——那等于把这个功能最大的受益面关掉。
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, toolsMode: 'ptc', ptcRuntime: PTC_RUNTIME })
@@ -915,7 +953,7 @@ test('ptc 模式：必须启用（把 inert 判据写成"非 native"会在这里
   }
 })
 
-test('裁手册：已发现的工具必须留在手册里', LEGACY_RENDERERS, async () => {
+test('裁手册：已发现的工具必须留在手册里', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
     await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
@@ -1004,11 +1042,13 @@ test('tool_search：没有延迟服务器时明确报错，全部发现后再搜
   }
 })
 
-test('tool_search：PTC 下补签名（参数 + 返回类型），native 下不给（C1）', LEGACY_RENDERERS, async () => {
+test('tool_search：PTC 下补签名（参数 + 返回类型），native 下不给（C1）', async () => {
   // PTC 的手册本来就给这两样；搜索结果只还参数 = 比不延迟时更少 = 半失效。
-  const ptc = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, toolsMode: 'ptc', ptcRuntime: PTC_RUNTIME })
+  // 0.3 的模式由**该步声明**决定，所以 execute 要带上 toolStep（真实 loop 就是这么传的）。
+  const ptc = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
-    const value = await ptc.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: ptc.agent })
+    const toolStep = { agent: ptc.agent, declarations: [{ name: 'run_code' }] }
+    const value = await ptc.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: ptc.agent, toolStep })
     const signature = value.matches[0].signature
     assert.equal(typeof signature, 'string', 'PTC 下必须带签名')
     // 参数与返回类型都要在里面：两者分别来自 parameters 与 output.schema。
@@ -1021,9 +1061,10 @@ test('tool_search：PTC 下补签名（参数 + 返回类型），native 下不�
     ptc.cleanup()
   }
 
-  const native = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, toolsMode: 'native', ptcRuntime: PTC_RUNTIME })
+  const native = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
-    const value = await native.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: native.agent })
+    const toolStep = { agent: native.agent, declarations: [{ name: 'Read' }] }
+    const value = await native.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: native.agent, toolStep })
     assert.equal('signature' in value.matches[0], false, 'native 下不给签名（原生调用没有"返回类型"这个契约）')
     assert.deepEqual(value.matches[0].parameters, BIG_SCHEMAS[3].parameters, '既有字段一个不动（协议向后兼容）')
   } finally {
@@ -1056,9 +1097,10 @@ test('恢复：发现集经投影跨 agent 还原（PTC 与 native 同一条路�
   try {
     const resumed = { ...second.agent, session }
     const assembly = { tools: BIG_SCHEMAS.map((entry) => ({ name: entry.name })), sections: [] }
-    const result = await assemble(second, assembly, resumed)
-    assert.ok(result.tools.some((tool) => tool.name === 'mcp__jshook__tool_7'), '投影恢复的发现必须直接可见')
-    assert.equal(result.tools.some((tool) => tool.name === 'mcp__jshook__tool_8'), false, '没发现的仍要被遮')
+    await assemble(second, assembly, resumed)
+    // 0.3：恢复的结果体现在可见性（native 的声明 = 注册集合）。
+    assert.equal(second.visibleFor(resumed, 'mcp__jshook__tool_7'), true, '投影恢复的发现必须直接可见')
+    assert.equal(second.visibleFor(resumed, 'mcp__jshook__tool_8'), false, '没发现的仍要不可见')
   } finally {
     second.cleanup()
   }
@@ -1089,9 +1131,36 @@ test('恢复投影 pending：早期 guard 不会把空种子固定到同一个 a
     assert.match(fixture.guards[0]({ agent: fixture.agent, name }) ?? '', /deferred/, 'pending 时同步守卫不能猜测成功')
     const pending = assemble(fixture, { tools: fixture.visibleSchemas(), sections: [] })
     resolveRegistration(handle)
-    const result = await pending
-    assert.ok(result.tools.some((tool) => tool.name === name), '首轮组装必须读到投影，而不是永久采用 pending 时的空种子')
+    await pending
+    assert.equal(fixture.visibleFor(fixture.agent, name), true, '首轮组装必须读到投影，而不是永久采用 pending 时的空种子')
     assert.equal(fixture.guards[0]({ agent: fixture.agent, name }), undefined, '同一 agent 必须使用已经可读的投影种子')
+  } finally {
+    resolveRegistration(handle)
+    await fixture.cleanup()
+  }
+})
+
+test('恢复投影 pending：isVisibleFor/deferredWorkFor 不毒化恢复种子，就绪后触发对齐回调', async () => {
+  let resolveRegistration
+  const ready = new Promise((resolve) => { resolveRegistration = resolve })
+  const name = 'mcp__jshook__tool_2'
+  const handle = { stateOf: () => ({ protocol: 'dsh-tool-search/v2', discovered: [name] }), dispose() {} }
+  let aligned = 0
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: { ...DEFER_CONFIG, onProjectionReady: () => { aligned += 1 } },
+    projections: { register: () => ready },
+  })
+  try {
+    // 投影未就绪时的同步调用不得读取/固化发现集（否则临时空种子会写进会话投影）。
+    assert.equal(fixture.visibleFor(fixture.agent, name), true, 'pending 期间 isVisibleFor fail-open')
+    assert.equal(fixture.deferredWork(), 0, 'pending 期间 deferredWorkFor 不读/不播种空种子')
+    assert.equal(aligned, 0, '投影未就绪前不触发对齐回调')
+    resolveRegistration(handle)
+    await fixture.cleanup.ready
+    assert.equal(aligned, 1, '投影就绪后必须触发一次对齐回调')
+    assert.equal(fixture.visibleFor(fixture.agent, name), true, '就绪后恢复种子生效，未被空种子毒化')
+    assert.equal(fixture.deferredWork(), 19, '20 个受管工具 - 1 个已恢复 = 19（若种子被毒化会是 20）')
   } finally {
     resolveRegistration(handle)
     await fixture.cleanup()
@@ -1421,12 +1490,12 @@ test('名字目录文案：限定本段names-only，不否认前置能力摘录'
   }
 })
 
-test('晚连服务器：工具后出现，同一次组装里就被滤掉（无窗口）', async () => {
+test('晚连服务器：工具后出现，下一次可见性判定里就被接管（无窗口）', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  assert.equal(fixture.visible('mcp__jshook__late'), true, '还不存在的工具谈不上被延迟')
   fixture.setSchemas([...BIG_SCHEMAS, { name: 'mcp__jshook__late', description: 'late arrival', parameters: null }])
-  const assembly = { tools: [{ name: 'Read' }, { name: 'mcp__jshook__late' }], sections: [] }
-  const result = await assemble(fixture, assembly)
-  assert.deepEqual(result.tools.map((tool) => tool.name), ['Read'])
+  // 0.3：可见性按**候选集**算，所以晚到的工具在下一次判定里立刻受策略管，不需要等一次组装。
+  assert.equal(fixture.visible('mcp__jshook__late'), false)
   fixture.cleanup()
 })
 
@@ -1443,8 +1512,8 @@ test('resume：从会话派生消息恢复发现集，恢复的工具直接可�
   ]
   const fixture = createFixture({ schemas: BIG_SCHEMAS, messages, config: DEFER_CONFIG })
   const assembly = { tools: [{ name: 'Read' }, ...BIG_SCHEMAS.map((schema) => ({ name: schema.name }))], sections: [] }
-  const result = await assemble(fixture, assembly)
-  assert.ok(result.tools.some((tool) => tool.name === 'mcp__jshook__tool_5'), 'resume 后恢复的发现应直接可见')
+  await assemble(fixture, assembly)
+  assert.equal(fixture.visible('mcp__jshook__tool_5'), true, 'resume 后恢复的发现应直接可见')
   fixture.cleanup()
 })
 
@@ -1464,17 +1533,17 @@ test('活配置：deferServers 函数形态，开关变化即生效（不重装�
     config: { deferServers: () => deferred, serverNames: () => ['jshook'] },
   })
   const assembly = { tools: [{ name: 'Read' }, { name: 'mcp__jshook__tool_0' }], sections: [] }
-  // 开着：tool_0 被滤掉。
-  const filtered = await assemble(fixture, assembly)
-  assert.deepEqual(filtered.tools.map((tool) => tool.name), ['Read'])
-  // 用户关掉开关：下一次组装读到新配置，零干预（同一个对象）。
+  // 开着：tool_0 不可见（不会进声明）。
+  await assemble(fixture, assembly)
+  assert.equal(fixture.visible('mcp__jshook__tool_0'), false)
+  // 用户关掉开关：下一次判定读到新配置，零重装。
   deferred = []
-  const passthrough = await assemble(fixture, assembly)
-  assert.equal(passthrough, assembly)
-  // 再打开：重新过滤。
+  await assemble(fixture, assembly)
+  assert.equal(fixture.visible('mcp__jshook__tool_0'), true)
+  // 再打开：重新接管。
   deferred = ['jshook']
-  const refiltered = await assemble(fixture, assembly)
-  assert.deepEqual(refiltered.tools.map((tool) => tool.name), ['Read'])
+  await assemble(fixture, assembly)
+  assert.equal(fixture.visible('mcp__jshook__tool_0'), false)
   fixture.cleanup()
 })
 
@@ -1759,3 +1828,26 @@ test('零命中：目录里有中文描述时不再劝模型换英文（那是�
   }
 })
 
+
+
+
+
+
+
+// ── 「本步还没有按需工具」≠「所有工具都已可用」 ──────────────────────────────
+// 真机首轮实测：0.2.2 的 `ResolvedToolSet.view(agent)` 是步骤开始时的快照，新建会话第一步里
+// 项目 MCP 往往还在连接，受管集被收窄成空。此时若回一句 "every tool is already available"，
+// 模型会直接去调一个本步并不准入的工具；下一句实话（"这一步还没就绪，下一步再试"）才是出路。
+test('deferredUnavailableMessage: 三种"没有按需工具"必须说成三件不同的事', () => {
+  const stale = deferredUnavailableMessage({ toolName: 'tool_search', configuredDeferred: 2 })
+  assert.doesNotMatch(stale, /every tool is already available/, '本步取不到按需工具时不得声称"都已可用"')
+  assert.match(stale, /not available in this step yet/, '要指明是这一步没就绪')
+  assert.match(stale, /next step/, '要给出下一步重试的出路')
+
+  const none = deferredUnavailableMessage({ toolName: 'tool_search' })
+  assert.match(none, /no MCP server is set to deferred loading/)
+  assert.match(none, /every tool is already available/, '真的没有按需服务器时，这句话才是真的')
+
+  const broken = deferredUnavailableMessage({ toolName: 'tool_search', degraded: true, configuredDeferred: 3 })
+  assert.match(broken, /could not be read/, '目录读不出来是第三种情况，不能被说成"没配置"或"没就绪"')
+})

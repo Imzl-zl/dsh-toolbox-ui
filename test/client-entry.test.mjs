@@ -9,7 +9,7 @@ import vm from 'node:vm'
 // 偏好表、读写与通知、以及 overlay 的渲染决策。组件的接线（谁读表、谁渲染什么）在文件末尾
 // 单独钉源码，避免「测试测的函数已经不是组件真正用的那个」。
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
-const exportMarker = 'exports.inject = inject;'
+const exportMarker = 'exports.inject = pluginInject;'
 const testSurface = [
   'ENTRY_KEY',
   'ENTRY_VISIBILITY',

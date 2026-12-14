@@ -19,6 +19,7 @@ import {
   workspaceScopeErrorsView,
   workspaceToolSchemas,
 } from '../lib/workspace-runtime.js'
+import { toolList, toolNames, toolNamed } from '../test-support/tool-read.mjs'
 
 // 这一组用例打的是**真实官方包**（真 cordis / dsh-tools / dsh-scope / dsh-mcp-client + 真 stdio
 // MCP 子进程），而不是替身：其余测试文件验证的是本插件内部自洽，只有这里能证明「共享作用域 +
@@ -195,6 +196,14 @@ async function createRealHost(wsRoot, { scopeModuleUrl, globalServers = [] } = {
   // ToolRuntime 声明 static inject = ['systemPrompt']；这里只顶替它，让 fiber 能激活（mode 默认 native）。
   ctx.provide('systemPrompt', { tools: () => {}, section: () => {}, getSectionOrder: () => 0 })
   await ctx.plugin(ToolRuntime)
+  // 0.3 的真实组合里一定有工具注册根；缺了它 tools.getAll() 会抛 TOOL_REGISTRY_UNAVAILABLE。
+  // 0.2 腿没有这个包（那一代由 tool-executor-native 提供注册根），只在包存在时挂。
+  try {
+    const NativeRoot = await import('@deepseek-ai/dsh-tool-registry-native')
+    await ctx.plugin(NativeRoot)
+  } catch (error) {
+    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error
+  }
   const tools = ctx.get('tools')
   if (!tools) throw new Error('ToolRuntime 未激活')
 
@@ -274,7 +283,7 @@ test('real host: duplicated scope modules are rejected before tools can leak glo
   try {
     await host.createAgent()
 
-    assert.equal(host.tools.schemas().some(row => row.name === 'mcp__fixture__echo'), false)
+    assert.equal(toolList(host.tools).some(row => row.name === 'mcp__fixture__echo'), false)
     assert.match(workspaceMountErrorsView(wsRoot)[0].error, /module identity mismatch/)
     assert.deepEqual(await projectConnectionsView(host.ctx), [])
   } finally {
@@ -307,17 +316,17 @@ test('real host: one shared mcp-client per project, tools projected into each se
     // 这是宿主自己的契约（mcp-client README: "The server's tools appear before the harness starts
     // its first turn"），也是「用的时候必须已经连上」这条要求的最小可验证形式。
     assert.ok(
-      host.tools.schemas(first.key).some((schema) => schema.name === 'mcp__fixture__echo'),
+      toolList(host.tools, first.key).some((schema) => schema.name === 'mcp__fixture__echo'),
       '共享连接必须在会话创建事务内就绪：工具不得晚于首轮',
     )
 
     // 第二个会话看到同一份工具集（共享连接的投射是幂等的、按会话各一份）
-    assert.ok(host.tools.schemas(second.key).some((schema) => schema.name === 'mcp__fixture__echo'),
+    assert.ok(toolList(host.tools, second.key).some((schema) => schema.name === 'mcp__fixture__echo'),
       '同一项目的第二个会话也必须拿到工具')
 
     // 隔离：全局视图看不到项目工具（泄漏到全局层正是作用域身份失效的症状）
     assert.deepEqual(
-      host.tools.schemas().filter((schema) => schema.name.startsWith('mcp__fixture__')) .map((schema) => schema.name),
+      toolList(host.tools).filter((schema) => schema.name.startsWith('mcp__fixture__')) .map((schema) => schema.name),
       [],
       '项目工具不得出现在全局视图里',
     )
@@ -403,7 +412,7 @@ test('real host: two workspaces mounting the same server names at once stay isol
     // 同一 app 里两个工作区同时开会话：这正是「同时开两个项目」。
     const agentA = await host.createAgent(wsA)
     const agentB = await host.createAgent(wsB)
-    const namesFor = (agent) => host.tools.schemas(agent.key).map((schema) => schema.name)
+    const namesFor = (agent) => toolList(host.tools, agent.key).map((schema) => schema.name)
 
     // 1. 一条都不许挂载失败 —— 跨项目的同名条目在 0.1.5 起的宿主上互不冲突。
     assert.deepEqual(workspaceMountErrorsView(wsA), [], `ws-a 不应有挂载失败：${JSON.stringify(workspaceMountErrorsView(wsA))}`)
@@ -466,11 +475,11 @@ test('real host: project tool ownership does not re-admit an excluded global ser
     host = await createRealHost(project, {
       globalServers: [{ transport: 'stdio', serverName: globalName, command: process.execPath, args: [globalScript, join(root, 'global-exit')] }],
     })
-    const global = host.tools.schemas().find(({ name }) => name === `mcp__${globalName}__globalOnly`)
+    const global = toolList(host.tools).find(({ name }) => name === `mcp__${globalName}__globalOnly`)
     assert.ok(global, '前置：真实全局 stdio 工具已挂载')
     const unpaired = await host.createAgent(control)
     const paired = await host.createAgent(project)
-    const visible = (agent) => host.tools.schemas(agent.key).map(({ name }) => name)
+    const visible = (agent) => toolList(host.tools, agent.key).map(({ name }) => name)
     const ownName = `mcp__${projectName}__projectOnly`
     assert.ok(await waitFor(() => visible(paired).includes(ownName)), '前置：项目自有工具已实际投射')
     assert.ok(!visible(unpaired).includes(global.name), '对照：没有交叉前缀的项目按 exclude 正常屏蔽')
@@ -511,7 +520,7 @@ test('real host: two projects with the same server names mount with shared scope
   try {
     const agentA = await host.createAgent(wsA)
     const agentB = await host.createAgent(wsB)
-    const namesFor = (agent) => host.tools.schemas(agent.key).map((schema) => schema.name)
+    const namesFor = (agent) => toolList(host.tools, agent.key).map((schema) => schema.name)
 
     // 1. 两边都不许有挂载失败：同名不再是"第二个项目整批起不来"。
     assert.deepEqual(workspaceMountErrorsView(wsA), [], `ws-a 不应有挂载失败：${JSON.stringify(workspaceMountErrorsView(wsA))}`)
@@ -532,7 +541,7 @@ test('real host: two projects with the same server names mount with shared scope
     }
 
     assert.deepEqual(workspaceScopeErrorsView(wsA), [])
-    assert.equal(host.tools.schemas().some(row => row.name.startsWith('mcp__')), false)
+    assert.equal(toolList(host.tools).some(row => row.name.startsWith('mcp__')), false)
   } finally {
     await host.cleanup()
     await rm(root, { recursive: true, force: true })
@@ -586,7 +595,7 @@ test('real host: project config written while a session is live reaches it, and 
   try {
     const agent = await host.createAgent()
     assert.deepEqual(
-      host.tools.schemas(agent.key).filter((schema) => schema.name.startsWith('mcp__fixture__')),
+      toolList(host.tools, agent.key).filter((schema) => schema.name.startsWith('mcp__fixture__')),
       [],
       '开局没有任何项目 server',
     )
@@ -599,7 +608,7 @@ test('real host: project config written while a session is live reaches it, and 
     assert.equal(reconciled.remounted, 1, '必须对存活会话重跑一次挂载')
 
     const names = await waitFor(() => {
-      const current = host.tools.schemas(agent.key).map((schema) => schema.name)
+      const current = toolList(host.tools, agent.key).map((schema) => schema.name)
       return current.includes('mcp__fixture__echo') ? current : undefined
     })
     assert.ok(names, '写配置后，仍然活着的会话必须拿到工具 —— 不需要重开会话')
@@ -609,7 +618,7 @@ test('real host: project config written while a session is live reaches it, and 
     const removed = await reconcileWorkspaceConnections(host.ctx, wsRoot)
     assert.deepEqual(removed.retired, ['fixture'])
     assert.ok(
-      await waitFor(() => host.tools.schemas(agent.key).every((schema) => !schema.name.startsWith('mcp__fixture__'))),
+      await waitFor(() => toolList(host.tools, agent.key).every((schema) => !schema.name.startsWith('mcp__fixture__'))),
       '移除后工具必须从存活会话里撤掉（不留僵尸工具）',
     )
     assert.ok(await waitFor(() => existsSync(sentinel)), '移除后 stdio 子进程必须退出')
@@ -635,7 +644,7 @@ test('real host: unloading the plugin retires a connection that is idle-retained
   try {
     const agent = await host.createAgent()
     const names = await waitFor(() => {
-      const current = host.tools.schemas(agent.key).map((schema) => schema.name)
+      const current = toolList(host.tools, agent.key).map((schema) => schema.name)
       return current.includes('mcp__fixture__echo') ? current : undefined
     })
     assert.ok(names, '前置条件：项目连接必须先连上')
@@ -698,7 +707,7 @@ test('real host: an exhausted connection can be rebuilt on demand (no host resta
     await assert.rejects(() => exitTool.execute({}, { signal: new AbortController().signal }))
 
     const gone = await waitFor(() =>
-      host.tools.schemas(agent.key).every((schema) => !schema.name.startsWith('mcp__fixture__')),
+      toolList(host.tools, agent.key).every((schema) => !schema.name.startsWith('mcp__fixture__')),
     )
     assert.ok(gone, '预算耗尽后工具必须被注销（这是 mcp-client 的终态，不是我们的判断）')
 
@@ -728,19 +737,27 @@ test('real host: a failing project MCP server is reported as a connection failur
   const wsRoot = join(root, 'workspace')
   await mkdir(join(wsRoot, '.dsh'), { recursive: true })
   await writeFile(join(wsRoot, '.dsh', 'mcp.json'), JSON.stringify({
-    mcpServers: { broken: { command: join(root, 'no-such-binary'), args: [] } },
+    // 关掉重连：这条用例问的是"连不上会不会被如实报成 failed"，而不是"重试多久才放弃"。
+    // 开着重连时连接会长时间停在 connecting（诚实但不可断言），只有关掉重连才有确定的终态。
+    mcpServers: { broken: { command: join(root, 'no-such-binary'), args: [], reconnect: { enabled: false } } },
   }, null, 2))
 
   const { summarizeWorkspaceRow } = await import('../lib/index.js')
+  const { workspaceMountErrorsView } = await import('../lib/workspace-runtime.js')
   const host = await createRealHost(wsRoot)
   try {
+    // 会话创建不得被这台坏服务器否决（createAgent 必须 resolve）。
     await host.createAgent()
+    // 0.3 的官方 Host 在**挂载期**就拒绝（spawn 失败），因此失败原因走挂载错误表；
+    // 0.2 那代是激活成功、连接异步失败。两代都必须给出 status=failed 且**带得出原因**——
+    // 只显示一个 stopped 等于把失败吞掉，那才是这条用例真正要防的。
+    const mountErrorOf = () => workspaceMountErrorsView(wsRoot)?.find((entry) => entry.serverName === 'broken')?.error
     const row = await waitFor(() => {
-      const current = summarizeWorkspaceRow(host.ctx, wsRoot, { name: 'broken', transport: 'stdio' }, undefined)
+      const current = summarizeWorkspaceRow(host.ctx, wsRoot, { name: 'broken', transport: 'stdio' }, mountErrorOf())
       return current.status === 'failed' ? current : undefined
     })
-    assert.ok(row, '连不上的 server 必须被如实报成连接失败（0 工具 + fiber ACTIVE 的终态证据）')
-    assert.notEqual(row.mountFailed, true, '连接失败不得与挂载阶段失败混为一谈')
+    assert.ok(row, '连不上的 server 必须被如实报成 failed（不是 stopped、也不是让会话创建失败）')
+    assert.ok(String(row.lastError ?? '').length > 0, '失败原因必须对用户可见')
   } finally {
     await host.cleanup()
     await rm(root, { recursive: true, force: true })
