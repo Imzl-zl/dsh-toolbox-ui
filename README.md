@@ -99,10 +99,10 @@
 
 ```sh
 # 推荐：npm 安装 —— 之后 `dsh plugin update` 在 ^2.x 内自动升小版本
-dsh plugin --profile web add dsh-toolbox-ui@^2.0.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.0.1
 
 # 或固定 GitHub release tag（不自动跨版本，升级要换 tag 重新 add）
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.1
 ```
 
 装完**重启 `dsh web`**。卸载（不会删除 profile 里已有的 MCP 条目）：
@@ -121,7 +121,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 面板顶部有新版时会显示可关闭的提示条，点「升级」走 DSH 官方的 pluginManager。
 
-> 从 `1.x` 升到 2.0.0 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.0.0`。本版支持窗口是 `>=0.2.2-rc.4 <0.4.0`，`0.2.1` 及更早的宿主不再支持——那批用户留在 npm 上的 `1.16.4`。
+> 从 `1.x` 升到 2.0.0 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.0.1`。本版支持窗口是 `>=0.2.2-rc.4 <0.4.0`，`0.2.1` 及更早的宿主不再支持——那批用户留在 npm 上的 `1.16.4`。
 
 > ⚠️ **1.6.1 及更早的版本不会提示 1.6.2 及之后的新版。** 它们的更新检查读的是本仓库的 release feed，而那段时间该 feed 的 latest 被另一条产品线（已冻结在 1.5.5 的旧包）占着，于是永远显示「已是最新」。这个缺陷在 1.6.2 修掉了（改成查**本包在 npm 上的 latest**），修复只能装在新版里——所以请**手动升一次**，之后就恢复正常：
 >
