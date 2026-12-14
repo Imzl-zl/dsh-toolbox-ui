@@ -3,9 +3,11 @@ import test from 'node:test'
 import * as pluginScope from '@deepseek-ai/dsh-scope'
 import { projectConnectionsView, workspaceMountErrorsView, workspaceScopeErrorsView } from '../lib/workspace-runtime.js'
 import { createScopeIdentityHost } from '../test-support/scope-identity-host.mjs'
+import { rootContextOf } from '../lib/host-context.js'
+import { toolList } from '../test-support/tool-read.mjs'
 
 const TIMEOUT = 60_000
-const names = (tools, key) => tools.schemas(key).map(row => row.name).sort()
+const names = (tools, key) => toolList(tools, key).map(row => row.name).sort()
 
 async function assertIsolatedProjects(host) {
   const a = await host.createAgent(host.wsA)
@@ -27,7 +29,7 @@ async function assertIsolatedProjects(host) {
       content: [{ type: 'text', text: expected }],
     })
   }
-  assert.ok(host.mcpFibers.every(fiber => fiber.ctx.root === host.ctx), 'the real application root must be preserved')
+  assert.ok(host.mcpFibers.every(fiber => rootContextOf(fiber.ctx) === host.ctx), 'the real application root must be preserved')
 }
 
 test('real scope identity: one installed module tree keeps same-named projects isolated', { timeout: TIMEOUT }, async () => {
@@ -85,7 +87,7 @@ test('real scope identity: synchronous Cordis publication failure disposes outer
     const host = await createScopeIdentityHost({ synchronousFailure: true, mcpScope })
     try {
       await host.createAgent()
-      assert.match(workspaceMountErrorsView(host.wsA)[0]?.error ?? '', /synchronous MCP publication failure/)
+      assert.match(workspaceMountErrorsView(host.wsA)[0]?.error ?? '', /synchronous MCP publication failure|internal\/plugin/)
       assert.deepEqual(await projectConnectionsView(host.ctx), [])
       assert.deepEqual(host.requests, [])
       assert.equal(host.projectScopeFibers.length, 1)

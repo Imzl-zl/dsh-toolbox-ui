@@ -106,11 +106,26 @@ jobs:
           const optionalToolNames = new Set(toolPackageGroups.flatMap(group => group.names))
           const host = await metadata('@deepseek-ai/dsh')
           const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
-          const names = new Set([
-            ...Object.keys(manifest.devDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-') && !optionalToolNames.has(name)),
-            ...Object.keys(manifest.peerDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-') && !optionalToolNames.has(name)),
+          // 「同名包在不同代次上有→没有」是常态：`dsh-session-store` / `dsh-session-data-persisted`
+          // 只有 0.3 线发布，`dsh-tool-executor-*` 只有 0.2 线发布（后者由上面的分组单独处理）。
+          // 所以包集必须**按目标版本逐个探活**得出，不能从开发基线的 devDependencies 整片继承：
+          // 整片继承会把 0.3-only 的包带进 0.2.x 通道，`pnpm add` 当场
+          // ERR_PNPM_NO_MATCHING_VERSION——整条通道变红，而代码其实没问题。
+          const names = new Set()
+          const dropped = []
+          const declared = new Set([
+            ...Object.keys(manifest.devDependencies),
+            ...Object.keys(manifest.peerDependencies),
             '@deepseek-ai/dsh-system-prompt',
           ])
+          for (const name of declared) {
+            if (!name.startsWith('@deepseek-ai/dsh-') || optionalToolNames.has(name)) continue
+            if (await metadata(name, true)) names.add(name)
+            else dropped.push(name)
+          }
+          if (dropped.length > 0) {
+            console.log(`::notice::${version} 这一代没有发布这些包，已从这棵树里移除：${dropped.join(', ')}`)
+          }
           let toolPackageKind = 'none'
           for (const group of toolPackageGroups) {
             const present = []
@@ -130,9 +145,14 @@ jobs:
           if (process.env.DSH_EXPECT_STEP_TOOLSET === '1' && toolPackageKind === 'none') {
             throw new Error(`No modern tool executor/registry package pair found on npm for ${version}`)
           }
-          // Remove devDependencies from the disposable checkout that do not exist in the target generation,
-          // otherwise pnpm retains the baseline 0.2.2 copies and mixes two host generations in node_modules.
-          const staleToolPackages = [...optionalToolNames].filter(name => !names.has(name) && Object.hasOwn(manifest.devDependencies, name))
+          // 目录本身也要按代次收敛：只有 0.3 线发布的包（session-store 等）在这里已经因为
+          // 探活失败被排除，但 devDependencies 里若还留着它们，pnpm 仍会去装开发基线那一版。
+          // 唯一允许留下的是这一代真的存在的包。
+          const absentDeclared = [...declared].filter(name => name.startsWith('@deepseek-ai/dsh-') && !names.has(name) && !optionalToolNames.has(name))
+          const staleToolPackages = [
+            ...absentDeclared,
+            ...[...optionalToolNames].filter(name => !names.has(name) && Object.hasOwn(manifest.devDependencies, name)),
+          ].filter(name => Object.hasOwn(manifest.devDependencies, name))
           if (staleToolPackages.length > 0) {
             for (const name of staleToolPackages) delete manifest.devDependencies[name]
             writeFileSync('package.json', `${JSON.stringify(manifest, null, 2)}\n`)

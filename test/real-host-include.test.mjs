@@ -9,6 +9,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { mountRootInclude, readProfilePatches } from '@deepseek-ai/dsh-app-boot'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { McpManagerGateway } from '../lib/index.js'
+import { toolList, toolNames, toolNamed } from '../test-support/tool-read.mjs'
 
 // O1 的**重启终验**：真 Include + 真 Loader + 真 ToolRuntime + 真 mcp-client + 真 stdio 子进程，
 // 并且真的"重启"（dispose 整个 ctx、用同一对配置文件重新起一个宿主）。
@@ -70,6 +71,14 @@ async function boot({ base, patch, server }) {
   await ctx.plugin(Loader)
   ctx.provide('systemPrompt', { tools: () => {}, section: () => {}, getSectionOrder: () => 0 })
   await ctx.plugin(ToolRuntime)
+  // 0.3 的真实组合里一定有工具注册根；缺了它 tools.getAll() 会抛 TOOL_REGISTRY_UNAVAILABLE。
+  // 0.2 腿没有这个包（那一代由 tool-executor-native 提供注册根），只在包存在时挂。
+  try {
+    const NativeRoot = await import('@deepseek-ai/dsh-tool-registry-native')
+    await ctx.plugin(NativeRoot)
+  } catch (error) {
+    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error
+  }
   ctx.provide('profileContext', profileContext)
   // 生产那一半：宿主读盘得到完整 patch 列表，交给官方挂载函数。
   await mountRootInclude(ctx, base, readProfilePatches('dsh', profileContext))
@@ -103,7 +112,7 @@ test('real include host: add and removeServer survive a restart without duplicat
   let ctx = await boot({ base, patch, server })
   try {
     // 生产形状：patch 里的条目由组合挂起来，真 mcp-client 连真子进程。
-    assert.ok(await waitFor(() => ctx.get('tools').schemas().some((s) => s.name === 'mcp__a__echo')), 'patch 行里的条目必须真的连上')
+    assert.ok(await waitFor(() => toolList(ctx.get('tools')).some((s) => s.name === 'mcp__a__echo')), 'patch 行里的条目必须真的连上')
     assert.deepEqual([...ctx.loader.entries()].map((e) => e.options.id).sort(), ['base-group', 'include', 'mcp-a'])
     // 行的归属由官方组合决定（include 子树），插件不再自己在 loader 根部造条目。
     const includeTree = ctx.loader.resolve('include').subtree
@@ -113,7 +122,7 @@ test('real include host: add and removeServer survive a restart without duplicat
     const added = await ctx.get('toolboxMcp').add({ name: 'b', transport: 'stdio', command: process.execPath, args: [server, sentinelB] })
     assert.equal(added.live, 'applied')
     assert.match(added.note, /开始连接/)
-    assert.ok(await waitFor(() => ctx.get('tools').schemas().some((s) => s.name === 'mcp__b__echo')), '新服务器的工具必须立刻可见')
+    assert.ok(await waitFor(() => toolList(ctx.get('tools')).some((s) => s.name === 'mcp__b__echo')), '新服务器的工具必须立刻可见')
     assert.equal([...ctx.loader.entries()].filter((e) => e.options.config?.serverName === 'b').length, 1, 'add 必须让条目真的进 loader')
 
     // 应用 patch 不得碰 base 配置：patch 条目还在 patch 里，base 一个字节没动。
@@ -127,7 +136,7 @@ test('real include host: add and removeServer survive a restart without duplicat
   ctx = await boot({ base, patch, server })
   try {
     assert.ok(await waitFor(() => {
-      const names = ctx.get('tools').schemas().map((s) => s.name)
+      const names = toolList(ctx.get('tools')).map((s) => s.name)
       return names.includes('mcp__a__echo') && names.includes('mcp__b__echo')
     }), '重启后两条连接都必须在')
     assert.deepEqual([...ctx.loader.entries()].map((e) => e.options.id).sort(), ['base-group', 'include', 'mcp-a', 'mcp-b'],
@@ -138,7 +147,7 @@ test('real include host: add and removeServer survive a restart without duplicat
     const removed = await ctx.get('toolboxMcp').removeServer('a')
     assert.equal(removed.live, 'applied')
     assert.match(removed.note, /停止运行中的连接/)
-    assert.ok(await waitFor(() => !ctx.get('tools').schemas().some((s) => s.name === 'mcp__a__echo')), '工具必须消失')
+    assert.ok(await waitFor(() => !toolList(ctx.get('tools')).some((s) => s.name === 'mcp__a__echo')), '工具必须消失')
     assert.equal([...ctx.loader.entries()].some((e) => e.options.id === 'mcp-a'), false, '条目必须被移除')
     assert.ok(await waitFor(() => existsSync(sentinelA)), 'stdio 子进程必须退出')
     assert.doesNotMatch(await readFile(patch, 'utf8'), /serverName: a\n/, 'patch 行也要删掉')
@@ -150,10 +159,10 @@ test('real include host: add and removeServer survive a restart without duplicat
   // ── 再重启：只剩 b，且没有残留 ──
   ctx = await boot({ base, patch, server })
   try {
-    assert.ok(await waitFor(() => ctx.get('tools').schemas().some((s) => s.name === 'mcp__b__echo')))
+    assert.ok(await waitFor(() => toolList(ctx.get('tools')).some((s) => s.name === 'mcp__b__echo')))
     assert.deepEqual([...ctx.loader.entries()].map((e) => e.options.id).sort(), ['base-group', 'include', 'mcp-b'],
       '二次重启后不得有被移除条目的残留')
-    assert.equal(ctx.get('tools').schemas().some((s) => s.name === 'mcp__a__echo'), false)
+    assert.equal(toolList(ctx.get('tools')).some((s) => s.name === 'mcp__a__echo'), false)
     assert.equal(await readFile(base, 'utf8'), BASE_CONFIG, '二次重启后 base 配置仍然原样')
   } finally {
     await ctx.fiber.dispose()

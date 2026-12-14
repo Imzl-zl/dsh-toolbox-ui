@@ -37,7 +37,7 @@ import { createHookRenderer } from '../test-support/hook-renderer.mjs'
 
 // Source-shape contracts compare canonical newlines on Windows and Unix.
 const clientSource = (await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
-const exportMarker = 'exports.inject = inject;'
+const exportMarker = 'exports.inject = pluginInject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
   `${exportMarker}
@@ -365,6 +365,43 @@ test('技能服务不可用时给出降级通知，且 MCP 面照常渲染', asy
   assert.equal(byClass(tree, 'dsh-mcp-body').length, 1, 'MCP 面的主体必须照常渲染')
   assert.equal(ofType(tree, internals.ServerList).length, 1, 'MCP 面的列表要挂上')
   assert.equal(ofType(tree, internals.ServerDetailPane).length, 1, 'MCP 面的详情要挂上')
+})
+
+test('宿主侧摘要 host 经 list/getWorkspaceView 响应的状态接到列表诊断条', async () => {
+  const internals = loadClientInternals()
+  const hostSummary = { available: false, absent: false, error: { code: 'HOST_MCP_LIST_FAILED', detail: 'manager exploded' } }
+  const hostRow = {
+    serverName: 'hostone', origin: 'host', readOnly: true, managed: false, enabled: true,
+    transport: '?', phase: 'failed', status: 'failed', toolCount: 0, configured: true,
+    hostShadowed: false, scope: 'global', lastErrorCode: 'HOST_CLEANUP_FAILED', lastError: null,
+  }
+  const callMcp = async (method) => {
+    if (method === 'list') return { ok: true, servers: [hostRow], revealRevision: '', host: hostSummary }
+    if (method === 'listWorkspaces') return { ok: true, workspaces: [{ path: '/tmp/ws-a', name: 'ws-a', serverCount: 0 }] }
+    if (method === 'getWorkspaceView') return { ok: true, servers: [], global: [], exclude: [], revision: 'r1', host: hostSummary }
+    return { ok: true, tools: [] }
+  }
+  const props = { call: callMcp, callSkills: async () => ({ ok: true, skills: [] }), timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
+  internals.__render(internals.McpTab, props)
+  await internals.__settle()
+  const tree = internals.__render(internals.McpTab, props)
+  const list = ofType(tree, internals.ServerList)[0]
+  assert.ok(list, '列表必须挂上')
+  assert.equal(list.props.host?.error?.code, 'HOST_MCP_LIST_FAILED', 'list 响应的 host 摘要必须传进列表')
+  const rendered = internals.ServerList(list.props)
+  const text = textOf(rendered).join(' | ')
+  assert.match(text, /读取宿主管辖的 MCP 清单失败/, 'host.error.code 必须经词典渲染')
+  assert.match(text, /manager exploded/, '原始 detail 必须展示')
+  // 切到项目作用域：getWorkspaceView 响应里的 host 同样要接入诊断条。
+  const tabs = collectAll(tree, (node) => Array.isArray(node?.props?.tabs) && node.props.tabs.some((tab) => tab.key === '/tmp/ws-a'))[0]
+  assert.ok(tabs, '找不到作用域药丸')
+  tabs.props.onSelect('/tmp/ws-a')
+  internals.__render(internals.McpTab, props)
+  await internals.__settle()
+  const projectTree = internals.__render(internals.McpTab, props)
+  const projectList = ofType(projectTree, internals.ServerList)[0]
+  assert.ok(projectList, '项目作用域的列表必须挂上')
+  assert.equal(projectList.props.host?.error?.code, 'HOST_MCP_LIST_FAILED', 'getWorkspaceView 响应的 host 摘要同样必须接入')
 })
 
 // 与 client-behavior 那条同名用例的分工：那条钉 `firstFailureReason` 这个纯函数本身，这条钉**接线**

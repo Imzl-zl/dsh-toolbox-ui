@@ -8,7 +8,7 @@ import { renderClient } from '../scripts/build-client.mjs'
 import { createHookRenderer } from '../test-support/hook-renderer.mjs'
 
 const source = renderClient()
-const marker = 'exports.inject = inject;'
+const marker = 'exports.inject = pluginInject;'
 assert.equal(source.split(marker).length, 2, '实际模块的测试导出边界必须唯一')
 const instrumented = source.replace(marker, `${marker}\nexports.__contextRace = { ContextFace, formatTokens };`)
 

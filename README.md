@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-%E2%89%A50.2.1--rc.5-blue" alt="DSH >= 0.2.1-rc.5">
+  <img src="https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.4-blue" alt="DSH >= 0.2.2-rc.4">
 </p>
 
 <p align="center"><b>中文</b> | <a href="README.en.md">English</a></p>
@@ -98,11 +98,11 @@
 ## 安装
 
 ```sh
-# 推荐：npm 安装 —— 之后 `dsh plugin update` 在 ^1.x 内自动升小版本
-dsh plugin --profile web add dsh-toolbox-ui@^1.16.4
+# 推荐：npm 安装 —— 之后 `dsh plugin update` 在 ^2.x 内自动升小版本
+dsh plugin --profile web add dsh-toolbox-ui@^2.0.0
 
 # 或固定 GitHub release tag（不自动跨版本，升级要换 tag 重新 add）
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v1.16.4
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.0
 ```
 
 装完**重启 `dsh web`**。卸载（不会删除 profile 里已有的 MCP 条目）：
@@ -120,6 +120,8 @@ dsh plugin --profile web update dsh-toolbox-ui
 ```
 
 面板顶部有新版时会显示可关闭的提示条，点「升级」走 DSH 官方的 pluginManager。
+
+> 从 `1.x` 升到 2.0.0 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.0.0`。本版支持窗口是 `>=0.2.2-rc.4 <0.4.0`，`0.2.1` 及更早的宿主不再支持——那批用户留在 npm 上的 `1.16.4`。
 
 > ⚠️ **1.6.1 及更早的版本不会提示 1.6.2 及之后的新版。** 它们的更新检查读的是本仓库的 release feed，而那段时间该 feed 的 latest 被另一条产品线（已冻结在 1.5.5 的旧包）占着，于是永远显示「已是最新」。这个缺陷在 1.6.2 修掉了（改成查**本包在 npm 上的 latest**），修复只能装在新版里——所以请**手动升一次**，之后就恢复正常：
 >
@@ -175,11 +177,12 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 项目 | 已验证 |
 |---|---|
-| DeepSeek Harness | 支持准入从 `0.2.1-rc.5` 起；已验证 `0.2.1-rc.5`（Cordis 4.0.5 / Loader 1.0.6）与 `0.2.2-rc.5`（Cordis 4.1.0 / Loader 1.1.0）。旧宿主仅保留历史回归，不属于当前发布支持面。 |
+| DeepSeek Harness | **同一个插件版本**覆盖 `>=0.2.2-rc.4 <0.4.0`：已验证 `0.2.2-rc.4`（Cordis 4.1.0 / Loader 1.1.0）、`0.2.2-rc.5`（Cordis 4.1.0 / Loader 1.1.0）与 `0.3.0-rc.1`（Cordis 4.2.0 / Loader 1.2.0）。用户不需要判断宿主该装哪条插件线——版本差异在插件内部按宿主自动选择。`0.2.1-rc.5` 及更早**不再支持**，那批用户继续用 `1.16.4`。 |
+| Cordis / loader | `@deepseek-ai/cordis` `>=4.1.0 <4.3.0`、`@deepseek-ai/cordis-plugin-loader` `>=1.1.0 <1.3.0`（窗口两端各实测 4.1.0 / 4.2.0 与 1.1.0 / 1.2.0） |
 | Node.js | DSH 自带/支持的运行时 |
 | 平台 | Windows；Linux/macOS 使用同一 DSH Web 契约 |
 
-当前发布支持从 **0.2.1-rc.5** 起：ToolSearch 的 0.2.1 兼容适配与 0.2.2 的 step-owned toolSet / 独立 executor 路径均已覆盖。更早宿主只保留历史 loader 回归，不再作为发布准入；CI 宿主矩阵按「每个支持的 minor 代次留一条代表腿」运行（当前为下限 `0.2.1-rc.5` 与基线 `0.2.2-rc.5`），各按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量，任一腿红都不发版。
+一个包名、一个版本、一份制品：从 **0.2.2-rc.4** 到 **0.3.0-rc.1** 用同一个安装包，内部按宿主公开能力自动选择适配实现（0.2.2 的 step-owned toolSet 与独立 executor、0.3 的注册集合与步骤快照）。`0.2.1-rc.5` 及更早不在支持窗口内——那批用户留在 npm 上的 `1.16.4`（本版发布到 `next`，不会覆盖 `latest`）。CI 宿主矩阵逐版本列腿（`0.2.2-rc.4`、`0.2.2-rc.5`、`0.3.0-rc.1`），每条腿按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量，任一腿红都不发版。
 
 ## 开发
 

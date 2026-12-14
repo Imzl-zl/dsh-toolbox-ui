@@ -1,217 +1,191 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import {
-  CORDIS_ORIGINAL,
-  GENERATIONS,
-  detectToolsGeneration,
-  installAssembleDecorator,
-  installPresentationPort,
-} from '../lib/tool-search-adapter.js'
+import { HOST_LEG } from '../test-support/host-leg.mjs'
+import { installPresentationPort } from '../lib/tool-search-adapter.js'
+import { TOOLS_SHAPE } from '../lib/host-generation.js'
 
-// ── 代次判定：只按能力，不看版本号 ──
+// 呈现端口有**两个接入点**，由初始化边界判定的形状选（见 host-generation.js）：
+//   · 0.3(registry)：`system-prompt/assemble` waterfall 的返回值就是最终结果；
+//   · 0.2.2(definitions)：waterfall 载荷不含 tools，宿主随后把 provider-owned 声明贴回，所以
+//     必须装饰 `systemPrompt.assemble` 的返回值（真实 0.2 宿主探针另见 .tasks 记录）。
+//
+// 真实宿主包只在用到它们的用例体内 `await import()`：0.2.2 线上不存在
+// `dsh-session-store` / `dsh-session-data-persisted`，模块级静态 import 会让整个文件在加载期
+// `ERR_MODULE_NOT_FOUND`——连"这一条用例不适用"都说不出来。
 
-test('detectToolsGeneration: resolve/definitions 是现代，presentAs/sdkSchemas/modeFor 是旧代', () => {
-  assert.equal(detectToolsGeneration({ resolve() {}, definitions() {} }).generation, GENERATIONS.MODERN)
-  assert.equal(detectToolsGeneration({ presentAs() {} }).generation, GENERATIONS.LEGACY)
-  assert.equal(detectToolsGeneration({ sdkSchemas() {} }).generation, GENERATIONS.LEGACY)
-  assert.equal(detectToolsGeneration({ modeFor() {} }).generation, GENERATIONS.LEGACY)
-  // 两者俱全：现代契约优先，并且如实标出 legacy 能力也在（可能在打补丁）。
-  const both = detectToolsGeneration({ resolve() {}, definitions() {}, presentAs() {} })
-  assert.equal(both.generation, GENERATIONS.MODERN)
-  assert.equal(both.modern, true)
-  assert.equal(both.legacy, true)
-  // 都没有：明确 unknown，不许当成 legacy 装上去。
-  const unknown = detectToolsGeneration({ register() {} })
-  assert.equal(unknown.generation, GENERATIONS.UNKNOWN)
-  assert.throws(
-    () => installPresentationPort({}, { register() {} }, async (assembly) => assembly),
-    /无法识别宿主工具契约/,
-  )
-})
-
-// ── assemble 装饰：所有权 / 卸载 / 第三方冲突 / HMR ──
-
-function fakeCtx(initialService) {
+/** 最小 cordis waterfall：按注册顺序串联，`next()` 调到下一个处理器或宿主默认值。 */
+function fakeCtx(hostAssembly = { sections: [{ name: 'host', text: 'HOST' }] }) {
   const listeners = new Set()
-  let service = initialService
-  return {
-    get: (name) => (name === 'systemPrompt' ? service : undefined),
-    on: (event, handler) => {
-      if (event !== 'internal/service') return () => {}
+  const ctx = {
+    on(event, handler) {
+      if (event !== 'system-prompt/assemble') return () => {}
       listeners.add(handler)
       return () => listeners.delete(handler)
     },
-    // 模拟 cordis：服务重挂时发 internal/service。
-    remount(next) {
-      service = next
-      for (const handler of [...listeners]) handler('systemPrompt', next)
+    async assemble(context = {}) {
+      const chain = [...listeners]
+      let index = 0
+      const next = async () => {
+        const handler = chain[index]
+        index += 1
+        return handler === undefined ? hostAssembly : handler(hostAssembly, context, next)
+      }
+      return next()
     },
     listeners,
   }
+  return ctx
 }
 
-/** 一个最小 systemPrompt 服务：assemble 返回带 tools/sections 的 assembly。
- *  `service` 模拟 cordis 代理：读 assemble 永远转发到实例当前的值（装饰后才看得见）。 */
-function fakeSystemPrompt(label, assembly = { tools: [{ name: 'keep' }, { name: 'hidden' }], sections: [{ name: 'guidance', text: 'x' }] }) {
-  const target = {
-    async assemble(context = {}) {
-      target.calls.push(context)
-      return { ...assembly, marker: label }
-    },
-    calls: [],
-  }
+/** 最小 systemPrompt 服务：只有 `assemble`（装饰桥需要的就是这个方法）。 */
+function fakeServiceCtx() {
   const service = {
-    [CORDIS_ORIGINAL]: target,
-    get assemble() { return target.assemble },
+    async assemble(context = {}) {
+      return {
+        sections: [{ name: 'host', text: 'HOST' }],
+        tools: [{ name: 'alpha' }, { name: 'beta' }],
+        context,
+      }
+    },
   }
-  return { target, service }
+  const handlers = new Map()
+  const ctx = {
+    service,
+    get: (name) => (name === 'systemPrompt' ? service : undefined),
+    on: (event, handler) => {
+      handlers.set(event, handler)
+      return () => handlers.delete(event)
+    },
+    fire: (event, argument) => handlers.get(event)?.(argument),
+  }
+  return ctx
 }
 
-test('assemble decorator: 装饰真实实例，投影函数拿到最终 assembly，卸载后恢复', async () => {
-  const { target, service } = fakeSystemPrompt('host')
-  const ctx = fakeCtx(service)
+test('端口(0.3)：挂在 waterfall 上，present 拿到宿主解析后的 assembly 与上下文', async () => {
+  const ctx = fakeCtx()
   const seen = []
-  const port = installAssembleDecorator(ctx, async (assembly, context) => {
-    seen.push({ assembly, agent: context.agent })
-    return { ...assembly, tools: assembly.tools.filter((tool) => tool.name !== 'hidden') }
-  })
+  const port = installPresentationPort(ctx, async (assembly, context) => {
+    seen.push({ assembly, agent: context.agent, toolStep: context.toolStep })
+    return { ...assembly, sections: [...assembly.sections, { name: 'ours', text: 'OURS' }] }
+  }, { shape: TOOLS_SHAPE.REGISTRY })
   assert.equal(port.status().attached, true)
+  assert.equal(port.mechanism, 'assemble-waterfall')
   const agent = { id: 'a1' }
-  const viaProxy = await ctx.get('systemPrompt').assemble({ agent })
-  assert.deepEqual(viaProxy.tools.map((tool) => tool.name), ['keep'])
-  assert.equal(viaProxy.marker, 'host')
+  const toolStep = { declarations: [] }
+  const out = await ctx.assemble({ agent, toolStep })
+  assert.deepEqual(out.sections.map((section) => section.name), ['host', 'ours'])
   assert.equal(seen.length, 1)
   assert.equal(seen[0].agent, agent)
+  assert.equal(seen[0].toolStep, toolStep)
   // 没有 agent 的组装（诊断/非 step）不该被投影。
-  const diagnostic = await ctx.get('systemPrompt').assemble({})
-  assert.deepEqual(diagnostic.tools.map((tool) => tool.name), ['keep', 'hidden'])
+  await ctx.assemble({})
+  assert.equal(seen.length, 1)
+})
+
+test('端口(0.3)：投影抛错时返回宿主原文并记诊断（绝不让组装失败）', async () => {
+  const ctx = fakeCtx()
+  const diagnostics = []
+  installPresentationPort(ctx, async () => { throw new Error('boom') }, { onDiagnostic: (event) => diagnostics.push(event), shape: TOOLS_SHAPE.REGISTRY })
+  const out = await ctx.assemble({ agent: { id: 'a' } })
+  assert.deepEqual(out.sections.map((section) => section.name), ['host'])
+  assert.ok(diagnostics.some((event) => event.code === 'PRESENTATION_THREW'))
+})
+
+test('端口(0.3)：dispose 摘掉监听器，之后不再改动组装', async () => {
+  const ctx = fakeCtx()
+  let calls = 0
+  const port = installPresentationPort(ctx, async (assembly) => { calls += 1; return { ...assembly, sections: [] } }, { shape: TOOLS_SHAPE.REGISTRY })
+  assert.equal(ctx.listeners.size, 1)
   port.dispose()
+  assert.equal(ctx.listeners.size, 0)
+  const out = await ctx.assemble({ agent: { id: 'a' } })
+  assert.deepEqual(out.sections.map((section) => section.name), ['host'])
+  assert.equal(calls, 0)
   assert.equal(port.status().attached, false)
-  const after = await ctx.get('systemPrompt').assemble({ agent })
-  assert.deepEqual(after.tools.map((tool) => tool.name), ['keep', 'hidden'], '卸载后必须回到宿主原样')
-})
-
-test('assemble decorator: 两个消费者共享一个分发层，只包一层', async () => {
-  const { target, service } = fakeSystemPrompt('host')
-  const ctx = fakeCtx(service)
-  const first = installAssembleDecorator(ctx, async (assembly) => ({ ...assembly, first: true }))
-  const wrappedOnce = target.assemble
-  const second = installAssembleDecorator(ctx, async (assembly) => ({ ...assembly, second: true }))
-  assert.equal(target.assemble, wrappedOnce, '第二个消费者不许再套一层（一次组装只能跑一遍投影链）')
-  const out = await target.assemble({ agent: { id: 'a' } })
-  assert.equal(out.first, true)
-  assert.equal(out.second, true)
-  first.dispose()
-  const stillThere = await target.assemble({ agent: { id: 'a' } })
-  assert.equal(stillThere.second, true, '还有消费者时不许摘掉分发层')
-  assert.equal(stillThere.first, undefined)
-  second.dispose()
-  const restored = await target.assemble({ agent: { id: 'a' } })
-  assert.equal(restored.second, undefined)
-})
-
-test('assemble decorator: 第三方先装 → 链在它后面；卸载只摘自己，恢复它的 descriptor', async () => {
-  const { target, service } = fakeSystemPrompt('host')
-  const plainAssemble = target.assemble
-  const thirdParty = async function (context) {
-    const assembly = await plainAssemble.call(this, context)
-    return { ...assembly, third: true }
-  }
-  Object.defineProperty(target, 'assemble', { value: thirdParty, configurable: true, writable: true })
-  const ctx = fakeCtx(service)
-  const diagnostics = []
-  const port = installAssembleDecorator(ctx, async (assembly) => ({ ...assembly, ours: true }), {
-    onDiagnostic: (event) => diagnostics.push(event),
-  })
-  assert.ok(diagnostics.some((event) => event.code === 'PRESENTATION_CHAINED'))
-  const out = await ctx.get('systemPrompt').assemble({ agent: { id: 'a' } })
-  assert.equal(out.third, true)
-  assert.equal(out.ours, true)
   port.dispose()
-  assert.equal(target.assemble, thirdParty, '卸载必须恢复第三方的实现，而不是删掉它')
 })
 
-test('assemble decorator: 我们之后被第三方替换 → 卸载不覆盖，并报冲突', async () => {
-  const { target, service } = fakeSystemPrompt('host')
-  const ctx = fakeCtx(service)
-  const diagnostics = []
-  const port = installAssembleDecorator(ctx, async (assembly) => ({ ...assembly, ours: true }), {
-    onDiagnostic: (event) => diagnostics.push(event),
-  })
-  const ours = target.assemble
-  const replacement = async () => ({ tools: [], replaced: true })
-  Object.defineProperty(target, 'assemble', { value: replacement, configurable: true, writable: true })
-  port.dispose()
-  assert.equal(target.assemble, replacement, '不覆盖别人的后续替换')
-  assert.ok(diagnostics.some((event) => event.code === 'PRESENTATION_REPLACED'))
-  assert.notEqual(target.assemble, ours)
-})
-
-test('assemble decorator: HMR 服务重挂后重新绑定到新实例，旧实例解绑', async () => {
-  const firstHost = fakeSystemPrompt('v1')
-  const ctx = fakeCtx(firstHost.service)
-  const port = installAssembleDecorator(ctx, async (assembly) => ({ ...assembly, presented: 'v1' }))
-  assert.equal((await firstHost.target.assemble({ agent: { id: 'a' } })).presented, 'v1')
-
-  const secondHost = fakeSystemPrompt('v2')
-  ctx.remount(secondHost.service)
-  const rebound = await ctx.get('systemPrompt').assemble({ agent: { id: 'a' } })
-  assert.equal(rebound.presented, 'v1', '新实例必须重新装上投影')
-  assert.equal(rebound.marker, 'v2')
-  // 旧实例已经解绑：不再被投影。
-  const oldResult = await firstHost.target.assemble({ agent: { id: 'a' } })
-  assert.equal(oldResult.presented, undefined)
-  port.dispose()
-  assert.equal(ctx.get('systemPrompt').assemble, secondHost.target.assemble)
-})
-
-test('assemble decorator: systemPrompt 缺席时明确报不可用，晚到后能重绑', async () => {
-  const ctx = fakeCtx(undefined)
-  const diagnostics = []
-  const port = installAssembleDecorator(ctx, async (assembly) => assembly, {
-    onDiagnostic: (event) => diagnostics.push(event),
-  })
-  assert.equal(port.status().attached, false)
-  assert.ok(diagnostics.some((event) => event.code === 'PRESENTATION_SERVICE_UNAVAILABLE'))
-  const late = fakeSystemPrompt('late')
-  ctx.remount(late.service)
+test('端口(0.2.2)：装饰 assemble 返回值，改完能在卸载后恢复原样', async () => {
+  const fake = fakeServiceCtx()
+  const port = installPresentationPort(fake, async (assembly) => ({
+    ...assembly,
+    tools: assembly.tools.filter((tool) => tool.name !== 'beta'),
+  }), { shape: TOOLS_SHAPE.DEFINITIONS })
+  assert.equal(port.mechanism, 'assemble-decorator')
+  assert.equal(port.status().kind, 'assemble-decorator')
   assert.equal(port.status().attached, true)
+
+  const withAgent = await fake.service.assemble({ agent: { id: 'a' } })
+  assert.deepEqual(withAgent.tools.map((tool) => tool.name), ['alpha'], '未发现的工具必须从最终声明里消失')
+  // 没有 agent 的组装（诊断/非 step）不该被投影。
+  const withoutAgent = await fake.service.assemble({})
+  assert.deepEqual(withoutAgent.tools.map((tool) => tool.name), ['alpha', 'beta'])
+
+  port.dispose()
+  assert.equal(port.status().attached, false)
+  const restored = await fake.service.assemble({ agent: { id: 'a' } })
+  assert.deepEqual(restored.tools.map((tool) => tool.name), ['alpha', 'beta'], '卸载必须恢复宿主原本的 assemble')
+})
+
+test('端口(0.2.2)：服务晚到时 rebind 能补上；HMR 换服务后旧装饰解绑、新服务被装饰', async () => {
+  const first = fakeServiceCtx()
+  const port = installPresentationPort(first, async (assembly) => ({ ...assembly, tools: [] }), { shape: TOOLS_SHAPE.DEFINITIONS })
+  assert.equal(port.status().attached, true)
+
+  // HMR：ctx.get('systemPrompt') 换成另一个实例，internal/service 通知到达后应重新绑定。
+  const second = { async assemble() { return { sections: [], tools: [{ name: 'gamma' }] } } }
+  first.get = (name) => (name === 'systemPrompt' ? second : undefined)
+  first.fire('internal/service', 'systemPrompt')
+  assert.equal(port.status().attached, true)
+  const after = await second.assemble({ agent: { id: 'a' } })
+  assert.deepEqual(after.tools, [], '新服务实例必须同样被投影')
   port.dispose()
 })
 
-test('assemble decorator: registered guidance follows late service and HMR ownership', { timeout: 60000 }, async () => {
-  const require = createRequire(import.meta.url)
-  const hostRequire = createRequire(require.resolve('@deepseek-ai/dsh-tools'))
-  const { default: SystemPrompt } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-system-prompt')).href)
-  const first = new Context()
-  const second = new Context()
-  await first.plugin(SystemPrompt)
-  await second.plugin(SystemPrompt)
-  const ctx = fakeCtx(undefined)
-  const guidance = { name: 'fixture:guidance', order: 100, text: 'Use the fixture guidance.', interpolate: false }
-  const agent = {}
-  const outputGuidance = (assembly) => assembly.sections.find(({ name }) => name === guidance.name)?.text
-  const port = installAssembleDecorator(ctx, async (assembly, _context, guidanceSurvived) => ({ ...assembly, guidanceSurvived }), { guidanceSection: guidance })
+test('端口：未知形状当场失败（不在未知代次上装作隐藏生效）', () => {
+  assert.throws(() => installPresentationPort(fakeCtx(), async (assembly) => assembly), /无法识别宿主提示词接入点/)
+  assert.throws(() => installPresentationPort({}, async (assembly) => assembly, { shape: TOOLS_SHAPE.UNKNOWN }), /无法识别宿主提示词接入点/)
+})
+
+test('端口(0.3)：ctx 没有 on() 时立刻失败（装一半比不装更坏）', () => {
+  assert.throws(() => installPresentationPort({}, async (assembly) => assembly, { shape: TOOLS_SHAPE.REGISTRY }), /没有 on/)
+})
+
+test('真实 SystemPrompt：注册段与 waterfall 段都进入同一次组装的结果', async () => {
+  // 真实服务的最小组成按腿给（依赖链是实测出来的，不是照抄完整宿主）：
+  //   · 0.3：SystemPrompt 注入 `sessionProjections` ← 注册表注入 `sessionData` ← 持久化数据服务。
+  //     `LlmRuntime` / `SessionStore` **不在**这条链上，此前挂着只是让夹具"看起来更像完整宿主"；
+  //   · 0.2.2：SystemPrompt 没有声明注入，单装即可（那两个包在这一代也不存在）。
+  const { default: SystemPrompt } = await import('@deepseek-ai/dsh-system-prompt')
+  const ctx = new Context()
+  if (HOST_LEG === '0.3') {
+    const { default: PersistedSessionDataService } = await import('@deepseek-ai/dsh-session-data-persisted')
+    const { default: SessionProjectionRegistry } = await import('@deepseek-ai/dsh-session-projection')
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+  }
+  await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
+  ctx.systemPrompt.section({ name: 'fixture:guidance', order: 100, interpolate: false, text: 'GUIDE' })
+  let sawGuidance = false
+  let port
+  await ctx.plugin(Object.assign((inner) => {
+    port = installPresentationPort(inner, async (assembly) => {
+      sawGuidance = assembly.sections.some((section) => section.name === 'fixture:guidance' && section.text === 'GUIDE')
+      return { ...assembly, sections: [...assembly.sections, { name: 'fixture:catalog', order: 999, interpolate: false, text: 'CATALOG' }] }
+    }, {
+      // 接入点跟着这一腿的真实形状：0.2.2 在 waterfall 里改 tools 是无声无效的，真实接入点是装饰返回值。
+      shape: HOST_LEG === '0.3' ? TOOLS_SHAPE.REGISTRY : TOOLS_SHAPE.DEFINITIONS,
+    })
+  }, { inject: ['systemPrompt'] }))
   try {
-    ctx.remount(first.get('systemPrompt'))
-    const late = await first.get('systemPrompt').assemble({ agent })
-    assert.equal(outputGuidance(late), guidance.text)
-    assert.equal(late.guidanceSurvived, true)
-
-    ctx.remount(second.get('systemPrompt'))
-    const current = await second.get('systemPrompt').assemble({ agent })
-    assert.equal(outputGuidance(current), guidance.text)
-    assert.equal(current.guidanceSurvived, true)
-    assert.equal(outputGuidance(await first.get('systemPrompt').assemble({ agent })), undefined)
-
-    port.dispose()
-    assert.equal(outputGuidance(await second.get('systemPrompt').assemble({ agent })), undefined)
+    const assembly = await ctx.systemPrompt.assemble({ agent: { id: 'a' } })
+    assert.equal(sawGuidance, true, 'present 必须看到注册段（它决定"宿主保留了我们的引导吗"）')
+    const names = assembly.sections.map((section) => section.name)
+    assert.ok(names.includes('fixture:guidance'))
+    assert.ok(names.includes('fixture:catalog'))
   } finally {
     port.dispose()
-    await first.fiber.dispose()
-    await second.fiber.dispose()
+    await ctx.fiber.dispose()
   }
 })

@@ -4,15 +4,15 @@ import { toolInventory } from '../lib/mcp-registry.js'
 
 const MCP_PLUGIN_NAME = '@deepseek-ai/dsh-mcp-client'
 
-// toolInventory 只看两个宿主服务：loader 的条目清单与 tools 的 schema 清单。
-function fixtureCtx(serverNames, schemas) {
+// toolInventory 只看 loader 的条目清单与**目录给出的**可见 schema；它不自己读宿主
+// （0.3 只有目录能按 viewer 作用域读出定义，`ctx.tools.getAll` 在 PTC root 下只有 run_code）。
+function fixtureCtx(serverNames) {
   return {
     loader: {
       entries: () => serverNames.map((serverName, index) => ({
         options: { id: `entry-${index}`, name: MCP_PLUGIN_NAME, config: { serverName } },
       })),
     },
-    tools: { schemas: () => schemas },
   }
 }
 
@@ -20,8 +20,9 @@ test('tool counts and revisions keep a prototype-shaped serverName as an ordinar
   // serverName 由用户配置，`SERVER_NAME_PATTERN` 允许这个形状；工具名约定是
   // `mcp__<serverName>__<tool>`。`counts["__proto__"] = 0` 在普通赋值下会被静默丢弃，
   // 读回来是 Object.prototype——面板就会把这条永远报成"未连接"。
-  const ctx = fixtureCtx(['__proto__', 'alpha'], [{ name: 'mcp____proto____probe' }, { name: 'mcp__alpha__probe' }])
-  const inventory = toolInventory(ctx)
+  const visible = [{ name: 'mcp____proto____probe' }, { name: 'mcp__alpha__probe' }]
+  const ctx = fixtureCtx(['__proto__', 'alpha'])
+  const inventory = toolInventory(ctx, visible)
 
   assert.equal(Object.hasOwn(inventory.counts, '__proto__'), true, 'counts 必须真的含这条 own property')
   assert.equal(inventory.counts['__proto__'], 1)
@@ -31,11 +32,14 @@ test('tool counts and revisions keep a prototype-shaped serverName as an ordinar
 })
 
 test('tool counts and revisions report every registered server, including one with no tools', () => {
-  const ctx = fixtureCtx(['alpha', 'beta'], [{ name: 'mcp__alpha__one' }, { name: 'mcp__alpha__two' }])
-  const inventory = toolInventory(ctx)
+  const visible = [{ name: 'mcp__alpha__one' }, { name: 'mcp__alpha__two' }]
+  const ctx = fixtureCtx(['alpha', 'beta'])
+  const inventory = toolInventory(ctx, visible)
 
   assert.equal(inventory.counts.alpha, 2)
   assert.equal(inventory.counts.beta, 0, '没有工具的服务器仍要有一条 0 计数')
   assert.equal(typeof inventory.revisions.alpha, 'string')
   assert.equal(typeof inventory.revisions.beta, 'string', 'revision 也必须存在，否则列表会漏掉这条')
 })
+
+

@@ -1152,30 +1152,38 @@ test('a refused rewrite leaves the file byte-identical, because half a write is 
 //   · 唯一既安全又不新增 wire 方法的做法：payload 里传**内容**，宿主落到 system tmp 后
 //     走**同一条**导入路径（zip-slip / 符号链接检查 / 文件锁 / 原子提交全部复用）。
 //   · 这比"让客户端传路径"**更窄**：客户端拿不到"读宿主任意文件"的能力。
-const uploadStaging = async () => (await readdir(tmpdir())).filter((name) => name.startsWith('dsh-skill-upload-')).sort()
+// 暂存根由每条用例各自持有并传入 `importSkill({ stagingDir })`：不再扫描全机 os.tmpdir()
+// （并发跑多套测试时，别处正在进行的 `dsh-skill-upload-*` 会让「前后对比」随机变红）。
+// 默认仍是 system tmpdir()——`stagingDir` 只走宿主侧测试入口，不进 RPC wire。
+const makeUploadStagingRoot = () => mkdtemp(join(tmpdir(), 'dsh-upload-staging-'))
+const assertUploadStagingClean = async (stagingRoot) => {
+  assert.deepEqual(await readdir(stagingRoot), [], '上传/解压暂存目录必须在 finally 里清掉')
+}
 
 test('imports a flat skill from uploaded text (browser cannot supply a host path)', async () => {
   const root = await makeDestRoot()
-  const stagingBefore = await uploadStaging()
+  const stagingRoot = await makeUploadStagingRoot()
   try {
     const result = await importSkill({
       root,
       scope: 'global',
+      stagingDir: stagingRoot,
       source: { type: 'file', content: '---\nname: uploaded-flat\ndescription: 上传来的\n---\n\n正文\n' },
     })
     assert.equal(result.name, 'uploaded-flat', '名字取自 frontmatter，不来自任何文件名')
     assert.equal(existsSync(join(root, 'uploaded-flat.md')), true)
     assert.match((await readFile(join(root, 'uploaded-flat.md'), 'utf8')), /上传来的/)
-    // 临时目录必须清掉：里面是用户的技能原文，不该留在 tmp。
-    assert.deepEqual(await uploadStaging(), stagingBefore, '上传暂存目录必须在 finally 里清掉')
+    // 临时目录必须清掉：里面是用户的技能原文，不该留在 staging 根里。
+    await assertUploadStagingClean(stagingRoot)
   } finally {
     await rm(root, { recursive: true, force: true })
+    await rm(stagingRoot, { recursive: true, force: true })
   }
 })
 
 test('imports a bundle from an uploaded zip (base64), reusing the same archive checks', async () => {
   const root = await makeDestRoot()
-  const stagingBefore = await uploadStaging()
+  const stagingRoot = await makeUploadStagingRoot()
   try {
     // makeZip 收的是**数组**（{ name, data }），不是对象映射。
     const zip = makeZip([
@@ -1185,39 +1193,43 @@ test('imports a bundle from an uploaded zip (base64), reusing the same archive c
     const result = await importSkill({
       root,
       scope: 'global',
+      stagingDir: stagingRoot,
       source: { type: 'archive', archiveBase64: zip.toString('base64') },
     })
     assert.equal(result.name, 'uploaded-bundle')
     assert.equal(existsSync(join(root, 'uploaded-bundle', 'SKILL.md')), true)
     assert.equal(existsSync(join(root, 'uploaded-bundle', 'scripts', 'run.sh')), true)
-    assert.deepEqual(await uploadStaging(), stagingBefore, '上传暂存目录必须清掉')
+    await assertUploadStagingClean(stagingRoot)
   } finally {
     await rm(root, { recursive: true, force: true })
+    await rm(stagingRoot, { recursive: true, force: true })
   }
 })
 
 test('uploaded content is size-capped and bad input is rejected before any write', async () => {
   const root = await makeDestRoot()
-  const stagingBefore = await uploadStaging()
+  const stagingRoot = await makeUploadStagingRoot()
   try {
     // 文本没有"输入路径"可查大小，所以必须在写盘前按 MAX_FILE_BYTES 拒。
     await assert.rejects(
       importSkill({
         root,
         scope: 'global',
+        stagingDir: stagingRoot,
         source: { type: 'file', content: 'x'.repeat(MAX_FILE_BYTES + 1) },
       }),
       /过大|超过|上限/,
     )
     // 非法 base64 不得写出半个压缩包。
     await assert.rejects(
-      importSkill({ root, scope: 'global', source: { type: 'archive', archiveBase64: 'not-base64!!!' } }),
+      importSkill({ root, scope: 'global', stagingDir: stagingRoot, source: { type: 'archive', archiveBase64: 'not-base64!!!' } }),
       /压缩包|archive|非法/,
     )
     assert.deepEqual(await readdir(root), [], '被拒的导入不得在技能根留下任何东西')
-    assert.deepEqual(await uploadStaging(), stagingBefore, '被拒时暂存目录同样必须清掉')
+    await assertUploadStagingClean(stagingRoot)
   } finally {
     await rm(root, { recursive: true, force: true })
+    await rm(stagingRoot, { recursive: true, force: true })
   }
 })
 

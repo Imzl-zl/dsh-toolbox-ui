@@ -19,7 +19,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
-const exportMarker = 'exports.inject = inject;'
+const exportMarker = 'exports.inject = pluginInject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
   `${exportMarker}\nexports.__panes = { DeferChip, ServerDetail, ServerDetailPane, SkillDetail, SkillDetailPane, ServerList, deferAllState };`,
@@ -526,4 +526,81 @@ test('MCP 详情：工具页签给出“在工具页管理”入口，交给上�
   // 页签里不再重复加载方式开关：它的写入口只有 MCP 芯片（组级）与工具页（逐工具）。
   assert.equal(collectAll(tree, (node) => node?.props?.className === 'dsh-mcp-tool-pick').length, 0,
     '详情页不得再出现第二个加载方式控件')
+})
+
+test('B4/A5：宿主管辖行不标 stdio，同名/残留/宿主读取失败在列表上可见', () => {
+  const { ServerList } = loadInternals()
+  const owned = {
+    serverName: 'shadow', origin: 'owned', managed: true, readOnly: false, enabled: true,
+    transport: 'http', status: 'connected', phase: 'connected', toolCount: 2,
+    hostShadowed: true, scope: 'global',
+  }
+  const unknownTransport = {
+    ...owned, serverName: 'mystery', hostShadowed: false, transport: '?',
+  }
+  const hostRow = {
+    serverName: 'hostone', origin: 'host', readOnly: true, managed: false, enabled: true,
+    transport: '?', status: 'connected', phase: 'connected', toolCount: 1,
+    configured: true, hostShadowed: false, scope: 'global',
+  }
+  const removedRow = {
+    ...hostRow, serverName: 'gone', configured: false, status: 'failed', phase: 'failed',
+    lastErrorCode: 'HOST_CLEANUP_FAILED', lastError: null,
+  }
+  const host = { available: false, absent: false, error: { code: 'HOST_MCP_LIST_FAILED', detail: 'boom' } }
+  const tree = ServerList({
+    servers: [owned, unknownTransport, hostRow, removedRow], total: 4, selected: '', query: '',
+    onQuery() {}, onSelect() {}, onToggle() {}, onToggleDefer() {}, busy: false,
+    transportFilter: 'all', statusFilter: 'all', onTransportFilter() {}, onStatusFilter() {},
+    host,
+  })
+  const items = byClass(tree, 'dsh-mcp-item')
+  assert.equal(items.length, 4)
+  const rowText = (index) => childText(items[index]).join('')
+  assert.match(rowText(0), /HTTP/, '自有 http 行照常标 HTTP')
+  assert.match(rowText(0), /同名宿主管辖/, '自有行与宿主同名时必须标出警告徽标')
+  assert.doesNotMatch(rowText(0), /stdio/)
+  assert.doesNotMatch(rowText(1), /stdio/, 'transport:"?" 不得被错标为 stdio')
+  assert.doesNotMatch(rowText(2), /stdio/, '宿主管辖行不得被错标为 stdio')
+  assert.match(rowText(2), /宿主管辖/)
+  assert.match(rowText(3), /已移除但释放失败/, 'configured:false 的宿主残留行要显式标示')
+  // host.error 诊断条：按 code 词典渲染 + 原始 detail。
+  const bar = collectAll(tree, (node) => node?.props?.className === 'dsh-mcp-log warn' && node?.props?.role === 'status')[0]
+  assert.ok(bar, 'host.error 非空时必须渲染诊断条')
+  const barText = childText(bar).join('')
+  assert.match(barText, /读取宿主管辖的 MCP 清单失败/)
+  assert.match(barText, /boom/)
+})
+
+test('B4/A5：详情页不把宿主管辖标成 stdio；code 词条、残留状态与同名说明都要渲染', () => {
+  const { ServerDetail } = loadInternals()
+  const host = server({
+    serverName: 'hostone', origin: 'host', readOnly: true, managed: false, enabled: true,
+    transport: '?', configKnown: false, status: 'failed', toolCount: 1,
+    toolListUnavailable: true, toolListReasonCode: 'HOST_MCP_TOOL_LIST_UNAVAILABLE',
+    lastErrorCode: 'HOST_RECONNECT_GAVE_UP', lastError: 'ECONNREFUSED 127.0.0.1:5432',
+    configured: false, hostShadowed: false,
+  })
+  const tree = ServerDetail(serverProps({ server: host, tools: [], tab: 'overview' }))
+  const text = textOf(tree).join(' | ')
+  assert.doesNotMatch(text, /stdio/, '宿主管辖详情不得把传输显示为 stdio')
+  assert.match(text, /宿主侧配置（本面板不可见）/)
+  assert.match(text, /已移除但释放失败/)
+  assert.match(text, /此服务器已从宿主配置中移除/)
+  assert.match(text, /MCP 重连次数用尽，连接已放弃/, 'lastErrorCode 必须经词典渲染')
+  assert.match(text, /ECONNREFUSED 127\.0\.0\.1:5432/, '宿主原始 lastError 原文仍要显示')
+  assert.match(text, /该服务器由宿主的 MCP 管理器管辖，本面板只读，不读取它的工具定义/, 'toolListReasonCode 必须经词典渲染')
+
+  // 自有行与宿主同名：详情要说明"这一行仍可编辑，宿主那条去宿主侧改"。
+  const shadowed = ServerDetail(serverProps({ server: server({ hostShadowed: true }) }))
+  const shadowedText = textOf(shadowed).join(' | ')
+  assert.match(shadowedText, /同名宿主管辖/)
+  assert.match(shadowedText, /另有一个同名的宿主管辖 MCP 服务器/)
+
+  // 旧字段回落只用于兼容旧宿主；新契约以 code 为准。
+  const legacy = ServerDetail(serverProps({
+    tools: [],
+    server: server({ origin: 'host', configKnown: false, toolListUnavailable: true, toolListReason: 'legacy reason' }),
+  }))
+  assert.match(textOf(legacy).join(' | '), /legacy reason/)
 })
