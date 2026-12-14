@@ -42,6 +42,7 @@ async function createProfileFixture(content, extraEntries = [], { live = null } 
     remove: async (id) => group.remove(id),
     ...(live === null ? {} : { import: async () => live.api }),
   }
+  const handlers = new Map()
   return {
     root,
     rootConfig,
@@ -49,7 +50,7 @@ async function createProfileFixture(content, extraEntries = [], { live = null } 
     entries,
     ctx: {
       loader: loaderStub,
-      tools: { schemas: () => [] },
+      tools: { schemas: () => [], getAll: () => [] },
       // 真 cordis 里 `ctx.get('loader')` 与 `ctx.loader` 是同一个服务；桩也必须一致，
       // 否则"组合层用 get 取 loader"这类真实路径会被夹具凭空判成不可用。
       get(name) {
@@ -57,6 +58,18 @@ async function createProfileFixture(content, extraEntries = [], { live = null } 
         if (live !== null && name === 'profileContext') return { name: 'test', dir: root }
         return undefined
       },
+      // 最小的 cordis 事件总线：目录靠 `tools/change` 推进 revision，真宿主每次
+      // register/dispose/restrict 都**同步**派发。桩没有它就等于"永远没有变化"。
+      on(name, handler) {
+        const set = handlers.get(name) ?? new Set()
+        set.add(handler)
+        handlers.set(name, set)
+        return () => set.delete(handler)
+      },
+    },
+    // 模拟真宿主在工具集变化时同步派发 `tools/change`。
+    emitToolsChange() {
+      for (const handler of handlers.get('tools/change') ?? []) handler()
     },
     async cleanup() {
       await rm(root, { recursive: true, force: true })
@@ -573,6 +586,11 @@ test('list revision changes when the projected managed config changes', async ()
   const fixture = await createProfileFixture(content, [entry])
 
   try {
+    // 生产里目录在**装配期**就建好（installToolSearchRuntime 会拿它），所以 `tools/change`
+    // 的监听器在任何读取之前就存在。这里调的是静态原型方法，没有装配步骤，得显式建一次——
+    // 否则事件派发时目录还没建，监听器没注册，缓存就会给出旧清单（那是夹具时序，不是产品行为）。
+    const { toolCatalogFor } = await import('../lib/tool-catalog.js')
+    toolCatalogFor(fixture.ctx)
     const before = await McpManagerGateway.prototype.list.call({ ctx: fixture.ctx })
     await McpManagerGateway.prototype.update.call(
       { ctx: fixture.ctx },
@@ -614,7 +632,6 @@ test('opaque reveal revision follows effective runtime secrets without exposing 
 
 test('tool revision changes when only the parameter schema changes', async () => {
   const { McpManagerGateway } = await import('../lib/index.js')
-  const { noteToolsChanged } = await import('../lib/workspace-runtime.js')
   const content = `- insert:\n    - id: mcp-demo\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: demo\n        transport: stdio\n        command: node\n`
   const entry = {
     options: { id: 'mcp-demo', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'demo', transport: 'stdio', command: 'node' } },
@@ -622,19 +639,31 @@ test('tool revision changes when only the parameter schema changes', async () =>
     fiber: { state: 2 },
   }
   const fixture = await createProfileFixture(content, [entry])
+  const { noteToolsChanged } = await import('../lib/workspace-runtime.js')
   let parameters = { type: 'object', properties: { before: { type: 'string' } } }
-  fixture.ctx.tools.schemas = () => [{ name: 'mcp__demo__tool', description: 'same description', parameters }]
+  const listed = () => [{ name: 'mcp__demo__tool', description: 'same description', parameters }]
+  fixture.ctx.tools.schemas = listed
+  // 0.3 的读面是 getAll；两者指向同一份清单，夹具才在两代上都代表同一件事。
+  fixture.ctx.tools.getAll = listed
+  // 生产里目录在**装配期**就建好（installToolSearchRuntime 会拿它），`tools/change` 的监听器
+  // 因此在任何读取之前就存在。这里调的是静态原型方法、没有装配步骤，所以显式建一次——
+  // 否则事件派发时目录还没建、监听器没注册，缓存只能给出旧清单（那是夹具时序，不是产品行为）。
+  const { toolCatalogFor } = await import('../lib/tool-catalog.js')
+  toolCatalogFor(fixture.ctx)
 
   try {
     const before = await McpManagerGateway.prototype.list.call({ ctx: fixture.ctx })
     parameters = { type: 'object', properties: { after: { type: 'number' } } }
-    // 真宿主在每次 register/dispose 时**同步**派发 tools/change，全局清单的代次因此前进；
-    // 这个桩 ctx 没有事件总线，所以直接调那个唯一入口。不派发就等于「换了工具却告诉面板没变」，
-    // 那时缓存给旧 revision 反而是正确行为（下面那条反向断言在 workspace-runtime.test.mjs 里）。
+    // 真宿主在每次 register/dispose 时**同步**派发 tools/change：目录的 revision 由此前进，
+    // 本模块的"工具代次"（hostState epoch）也由同一条监听链推进。桩宿主两者都要模拟，
+    // 否则"换了参数"在缓存看来等于"没变化"——那条反向断言在 workspace-runtime.test.mjs 里。
+    fixture.emitToolsChange()
     noteToolsChanged(fixture.ctx)
+    const revisionAfter = toolCatalogFor(fixture.ctx).revision()
     const after = await McpManagerGateway.prototype.list.call({ ctx: fixture.ctx })
     const tools = await McpManagerGateway.prototype.tools.call({ ctx: fixture.ctx }, { name: 'demo' })
 
+    assert.ok(revisionAfter > 0, `目录 revision 必须随 tools/change 前进（当前 ${revisionAfter}）`)
     assert.deepEqual(tools.tools[0].parameters, parameters)
     assert.notEqual(after.servers[0].toolRevision, before.servers[0].toolRevision)
     assert.notEqual(after.revision, before.revision)

@@ -89,9 +89,66 @@ test('checkForUpdate never throws when the endpoint is unreachable', async () =>
 test('checkForUpdate respects DSH_MCP_MANAGER_DISABLE_UPDATE_CHECK without any request', async () => {
   const { checkForUpdate } = await import('../lib/index.js')
   process.env.DSH_MCP_MANAGER_DISABLE_UPDATE_CHECK = '1'
-  await withFetch(Object.assign(npmLatest('9.9.9'), { expect: 0 }), async () => {
+  try {
+    await withFetch(Object.assign(npmLatest('9.9.9'), { expect: 0 }), async () => {
+      const result = await checkForUpdate(Date.now(), true)
+      assert.equal(result.disabled, true)
+      assert.equal(result.updateAvailable, false)
+    })
+  } finally {
+    // 这个变量是**进程级**的：不还原就会让同一进程里后面每条用例都静默走"已禁用"，
+    // 于是它们都能"通过"——包括本该失败的那些（第一版就是这样假绿的）。
+    delete process.env.DSH_MCP_MANAGER_DISABLE_UPDATE_CHECK
+  }
+})
+
+// 版本优先级按 SemVer 2.0.0 §11 判（外部规范就是这里的 oracle），不是按 `.` 切割后逐段
+// parseInt。旧实现把 `"2.0.0-rc.1"` 读成 `[2,0,0,1]`，于是它**大于** `[2,0,0]`——
+// 装了 RC 的用户永远收不到正式版的更新提示，恰好把 RC 发版最需要的那一步哑掉。
+// 每一行都写成 `<` 的链式断言：既验方向也验相等，读起来就是规范里那条优先级链。
+test('compareVersions follows SemVer prerelease precedence, not dot-splitting', async () => {
+  const { compareVersions } = await import('../lib/update-hint.js')
+  const ordered = [
+    '1.16.4',
+    '2.0.0-alpha',
+    '2.0.0-alpha.1',
+    '2.0.0-alpha.beta',
+    '2.0.0-beta',
+    '2.0.0-beta.2',
+    '2.0.0-beta.11',
+    '2.0.0-rc.1',
+    '2.0.0-rc.2',
+    '2.0.0-rc.10',
+    '2.0.0',
+    '2.0.1-rc.1',
+    '2.0.1',
+  ]
+  for (let index = 1; index < ordered.length; index += 1) {
+    const lower = ordered[index - 1]
+    const higher = ordered[index]
+    // 比较器的契约是**符号**（`<0` / `0` / `>0`），不是 `-1` 本身：数字标识符按数值比时
+    // 返回的差值本来就可以是 -9。断言符号才不会把实现的加减细节钉成契约。
+    assert.equal(Math.sign(compareVersions(lower, higher)), -1, `${lower} 必须低于 ${higher}（SemVer §11）`)
+    assert.equal(Math.sign(compareVersions(higher, lower)), 1, `${higher} 必须高于 ${lower}`)
+  }
+  for (const version of ordered) {
+    assert.equal(compareVersions(version, version), 0, `${version} 与自己必须相等`)
+  }
+  // build 元数据不参与优先级（SemVer §10）。
+  assert.equal(compareVersions('2.0.0+build.7', '2.0.0'), 0)
+  // 支持窗口两端：0.2.2 的 rc.4 → rc.5 是同一代内的正常升序，不是"字符串更小"。
+  assert.equal(compareVersions('0.2.2-rc.4', '0.2.2-rc.5'), -1)
+  assert.equal(compareVersions('0.2.2-rc.5', '0.3.0-rc.1'), -1)
+  // 不认识的东西**拒绝比较**：拿两个不认识的字符串比大小只会给出一个错的答案，
+  // 而错答案在这里的表现是"永远提示有新版本"。
+  assert.throws(() => compareVersions('banana', '2.0.0'), TypeError)
+  assert.throws(() => compareVersions('2.0.0', 'v2'), TypeError)
+})
+
+test('a registry answer that is not SemVer never becomes an update hint', async () => {
+  const { checkForUpdate } = await import('../lib/index.js')
+  await withFetch(Object.assign(npmLatest('latest-tag'), { expect: 1 }), async () => {
     const result = await checkForUpdate(Date.now(), true)
-    assert.equal(result.disabled, true)
-    assert.equal(result.updateAvailable, false)
+    assert.equal(result.updateAvailable, false, 'registry 给出非 SemVer 时宁可不提示，也不要把错答案变成恒真提示')
   })
 })

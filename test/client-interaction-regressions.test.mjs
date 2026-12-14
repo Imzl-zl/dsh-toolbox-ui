@@ -6,7 +6,7 @@ import { createHookRenderer } from '../test-support/hook-renderer.mjs'
 
 // Drive the real client source and callbacks. Only React, time and the Host connection are fixtures.
 const source = renderClient()
-const marker = 'exports.inject = inject;'
+const marker = 'exports.inject = pluginInject;'
 assert.equal(source.split(marker).length, 2)
 const instrumented = source.replace(marker, `${marker}
 exports.audit = { McpTab, ScopeTabs, ServerList, GlobalServerList, Toggle, EyeToggle, Notice, SkillsPanel, SkillRow, SkillDetailPane };`)

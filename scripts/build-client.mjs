@@ -40,8 +40,8 @@ export const CLIENT_PATH = join(ROOT, 'lib', 'client.js')
 export const PARTS = [
   '00-boot.js',            // 模块壳 + __injectCss + React hooks
   '10-theme-css.js',       // 主题令牌 + MCP_CSS + SKILLS_CSS + h()
-  '15-locale-ru.js',       // Russian UI dictionary (no dependencies)
-  '20-locale.js',          // 中英词典 + t() / localized() + 语言版本 store + locale 接线
+  '15-locale-ru.js',       // 俄语 namespace 词典（Host 已注册 ru）
+  '20-locale.js',          // 中英俄词典注册 + t() / localized() + 语言版本 store + locale 接线
   '30-skill-model.js',     // 技能面的纯逻辑（作用域、分组、诊断、安装目标身份）
   '40-shared-ui.js',       // 共享工具与 UI 原子（含 MCP 预设、Schema 可读化、排序键、能力层枚举）
   '50-mcp-panels.js',      // MCP 面：列表 / 详情 / 编辑 / 导入 / 市场 / 导出

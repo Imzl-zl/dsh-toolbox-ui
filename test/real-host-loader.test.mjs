@@ -16,6 +16,7 @@ import {
   TEST_TIMEOUT_MS,
   waitFor,
 } from '../test-support/loader-host.mjs'
+import { toolList, toolNames, toolNamed } from '../test-support/tool-read.mjs'
 
 // 这一组用例打的是 **O1 的生产形状**：真 cordis Context + 真 Loader + **官方 mountRootInclude**
 // 挂的根 Include + 真 ToolRuntime + 真 mcp-client 连**真 stdio 子进程**。
@@ -295,7 +296,7 @@ test('real loader host: 插件按 bundle 安装（patch 里没有自己的条目
   ].join('\n')
   const host = await createLoaderHost(patchBody)
   try {
-    const registered = () => host.tools.schemas().find((schema) => schema.name === 'tool_search')
+    const registered = () => toolList(host.tools).find((schema) => schema.name === 'tool_search')
     assert.match(registered().parameters.properties.max_results.description, /\(1-10\)/)
 
     const saved = await host.manager.updateToolSearchSettings({ settings: { maxResults: 6 } })
@@ -416,7 +417,7 @@ test('real loader host: 面板改延迟参数 → 写进 plugin patch 并当场�
       maxCatalogChars: DEFAULTS.maxCatalogChars,
       maxDiscovered: DEFAULTS.maxDiscovered,
     }
-    const registered = () => host.tools.schemas().find((schema) => schema.name === 'tool_search')
+    const registered = () => toolList(host.tools).find((schema) => schema.name === 'tool_search')
 
     // 1) 读：没有配置时就是默认值（面板照这个渲染）。
     const initial = await host.manager.toolSearchSettings()
@@ -441,7 +442,7 @@ test('real loader host: 面板改延迟参数 → 写进 plugin patch 并当场�
     //    也就是"文件对了、行为没变"。
     assert.match(registered().parameters.properties.max_results.description, /\(1-25\)/,
       '改完参数后模型可见的工具定义必须跟着变：否则面板说生效了、模型看到的还是旧上限')
-    assert.equal(host.tools.schemas().filter((schema) => schema.name === 'tool_search').length, 1,
+    assert.equal(toolList(host.tools).filter((schema) => schema.name === 'tool_search').length, 1,
       '重装不得留下两份 tool_search（先拆后装）')
 
     // 4) 回到默认 → 键被删掉，而不是写回 10/300/20。
@@ -537,10 +538,21 @@ test('real loader host: 工具加载面板读到的是真实工具与理由（�
 test('real loader host: 插件加载前已存在的会话由宿主 agent 注册表补进来', { timeout: TEST_TIMEOUT_MS }, async () => {
   const host = await createLoaderHost('[]\n')
   try {
-    const agent = {
-      ctx: { tools: { schemas: () => [{ name: 'read', description: 'read a file', parameters: {} }] } },
-      session: { header: { cwd: host.root } },
-    }
+    // 真 scope：插件的"已存在会话"枚举按 **agent 作用域**读工具，假对象上的
+    // ctx.tools.schemas 不是产品读面（0.3 也没有 schemas）。这里造一个真 scope，
+    // 把 read 真的注册进去——这样这条用例证明的是"宿主注册表里的会话能被补进来"，
+    // 而不是"假对象上的方法被调到"。
+    const { createScope } = await import('@deepseek-ai/dsh-scope')
+    let agentScope
+    await host.ctx.plugin(Object.assign((inner) => { agentScope = createScope(inner, { preexistingSession: 1 }) }, { inject: ['tools'] }))
+    agentScope.ctx.tools.register({
+      name: 'read',
+      description: 'read a file',
+      parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'object' }, render: () => [] },
+      execute: async () => ({}),
+    })
+    const agent = { ctx: agentScope.ctx, session: { header: { cwd: host.root } } }
     // 模拟「插件已经加载，但会话早于插件」：没有 agent/created 事件，只有宿主注册表。
     host.ctx.provide('agents', { list: () => [agent] })
     const view = await host.manager.toolLoadingSettings()
@@ -578,7 +590,7 @@ test('real loader host: 并发保存后，运行值与盘上配置一致（不�
   const patchBody = '- insert:\n  - id: mcp-manager-ui\n    name: dsh-toolbox-ui\n'
   const host = await createLoaderHost(patchBody)
   try {
-    const registered = () => host.tools.schemas().find((schema) => schema.name === 'tool_search')
+    const registered = () => toolList(host.tools).find((schema) => schema.name === 'tool_search')
     await Promise.all([
       host.manager.updateToolSearchSettings({ settings: { maxResults: 25 } }),
       host.manager.updateToolSearchSettings({ settings: { maxResults: 7 } }),

@@ -77,6 +77,45 @@ test('投影缺席时如实给 null，不把「没有」写成 0', async () => {
   assert.equal(report.tools.total, 2, '没有价格不影响工具数量本身')
 })
 
+test('接缝：两个存活系统节点与三个输入桶都从宿主事实读出', async () => {
+  // 两条会被"只报末条"和"少一个输入桶"同时骗过的真机反例，走宿主 `contextReport` 入口。
+  const events = [
+    { type: 'system/message', seq: 1, time: 1, surfaceOp: 'append', data: { message: { role: 'system', content: [{ type: 'text', text: 'x'.repeat(49) }] } } },
+    { type: 'system/message', seq: 2, time: 2, surfaceOp: 'append', data: { message: { role: 'system', content: [{ type: 'text', text: 'y'.repeat(37) }] } } },
+    { type: 'assistant/message', seq: 3, time: 3, data: { turn: 2, step: 1, message: { role: 'assistant', content: [] }, usage: { inputTokens: 100, cacheReadTokens: 100, cacheWriteTokens: 800, outputTokens: 20, totalTokens: 1020 } } },
+  ]
+  const session = {
+    id: 'session-shape',
+    header: { cwd: '/ws' },
+    snapshotEvents: () => events,
+    requestContext: () => ({ provider: 'deepseek', model: 'm', contextWindow: 4000 }),
+    requestHeader: () => ({ tools: [] }),
+  }
+  const services = {
+    agents: { list: () => [{ session }] },
+    sessions: { list: () => [session] },
+    tokenMeter: {
+      measure: () => ({ surfaceTokens: 300, nodes: [{ seq: 1, tokens: 100 }, { seq: 2, tokens: 200 }] }),
+      contextPressure: () => ({ pressureTokens: 1000, contextWindow: 4000 }),
+    },
+    sessionProjections: {
+      stateOf: (_session, key) => (key === 'contextBreakdown'
+        ? { systems: [{ seq: 1, tokens: 100 }, { seq: 2, tokens: 200 }], surfaceTokens: 300, breakdown: { systemTokens: 300, toolsTokens: 0, messageTokens: 0 } }
+        : undefined),
+    },
+  }
+  const ctx = { get: (name) => services[name], logger: { warn() {}, debug() {} } }
+  const report = await McpManagerGateway.prototype.contextReport.call({ ctx }, { sessionId: 'session-shape' })
+
+  const system = report.items.find((item) => item.id === 'system')
+  assert.equal(system.tokens, 300, '100 + 200 两个存活节点必须报 300，不是 200')
+  assert.equal(system.chars, 86, '49 + 37 两个存活节点的字符要累计')
+  assert.equal(report.cache.prompt, 1000, '提示词规模含 cacheWrite：100 + 100 + 800')
+  assert.equal(report.cache.cacheWrite, 800)
+  assert.equal(report.cache.fresh, 900)
+  assert.equal(report.kinds.find((kind) => kind.kind === 'system').tokens, 300, '图例与明细同源')
+})
+
 test('自动视图只在多会话总览跳过详情；默认、指定、单会话和空状态契约不变', async () => {
   const { ctx } = fakeHost({ projectionState: PROJECTION_STATE, pressure: { pressureTokens: 12, contextWindow: 100 } })
   const session = ctx.get('sessions').list()[0]

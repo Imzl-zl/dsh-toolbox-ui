@@ -8,39 +8,20 @@
 //   · 各腿必须能并行、互不影响，且**跑在真实安装出来的依赖树**上（junction 复用会掩盖解析问题）。
 //
 // 用法：
-//   node scripts/host-matrix.mjs --host 0.2.1-rc.5
-//   node scripts/host-matrix.mjs --host 0.2.2-rc.3 --dir D:/tmp/matrix-rc3 --no-install
-//   node scripts/host-matrix.mjs --host 0.2.2-rc.5 --keep        # 保留安装树（排障用）
+//   node scripts/host-matrix.mjs --host 0.2.2-rc.4
+//   node scripts/host-matrix.mjs --host 0.2.2-rc.5 --dir D:/tmp/matrix-rc5 --no-install
+//   node scripts/host-matrix.mjs --host 0.3.0-rc.1 --keep        # 保留安装树（排障用）
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { HOSTS } from './host-presets.mjs'
+import { HOSTS, matrixDevDependencies } from './host-presets.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-// 宿主腿清单住在 `scripts/host-presets.mjs`（无副作用模块，用例与 CI 都从那里读）。
-// 这里只负责按选中的腿换依赖面（与 package.json 的 devDependencies 一一对应，只换版本）。
-// 现代宿主（0.2.2）的用例要按真实安装形态装上官方执行器插件：`tool-search-rc22-host.test.mjs`
-// 直接 import 它们来搭"真 executor"夹具，插件的 ToolSearch 运行时也会 `loader.import` 这两个包
-// 取渲染器。它们**不是**插件的 peer（插件不 import 它们），但开发基线现在就是现代宿主，
-// 所以它们进了 package.json 的 devDependencies；这一腿按目标版本重钉，避免与基线混装。
-const MODERN_EXECUTORS = ['@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-tool-executor-ptc']
-const HOST_PACKAGES = [
-  '@deepseek-ai/dsh-agent',
-  '@deepseek-ai/dsh-agent-loop',
-  '@deepseek-ai/dsh-api-gateway',
-  '@deepseek-ai/dsh-app-boot',
-  '@deepseek-ai/dsh-atomic-write',
-  '@deepseek-ai/dsh-mcp-client',
-  '@deepseek-ai/dsh-scope',
-  '@deepseek-ai/dsh-skill',
-  '@deepseek-ai/dsh-skill-filesystem',
-  '@deepseek-ai/dsh-tools',
-  '@deepseek-ai/dsh-typert-loader',
-  '@deepseek-ai/dsh-typert-protocol',
-]
+// 宿主腿清单与依赖面规则住在 `scripts/host-presets.mjs`（无副作用模块，用例与 CI 都从那里读）。
+// 这里只负责：判定参数、复制源码树、装依赖、在该树里跑全量用例。
 // 只复制跑测试需要的东西。`node_modules` / `.git` 不复制（安装树自己装）。
 // `test-support` 是测试夹具（不是测试用例本身）：放在 `test/` 之外，`node --test` 才不会把
 // 它们当成测试文件执行——它们没有断言，跑起来只会白占时间并虚高计数。
@@ -88,21 +69,10 @@ for (const name of COPY) {
   await cp(join(ROOT, name), join(dir, name), { recursive: true, force: true })
 }
 // package.json：把开发基线的版本换成这一腿的目标版本（其余字段原样），并把 `files` 之外的东西
-// 也带上——测试要读它来断言窗口与脚本。
+// 也带上——测试要读它来断言窗口与脚本。依赖面的规则（哪些宿主包、哪些执行器、哪些要删）
+// 只有一份，在 `scripts/host-presets.mjs` 的 `matrixDevDependencies` 里。
 const manifest = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'))
-manifest.devDependencies = { ...manifest.devDependencies }
-for (const name of HOST_PACKAGES) manifest.devDependencies[name] = host
-if (preset.stepToolset === '1') {
-  for (const name of MODERN_EXECUTORS) manifest.devDependencies[name] = host
-} else {
-  // 老宿主腿**必须把这两个包删掉**，不能留在开发基线的版本上。
-  // 它们是 0.2.2 才有的执行器，混进一片 0.2.1 的树里会把 0.2.2 的 peer 一起带进来；
-  // pnpm 于是给 `@deepseek-ai/dsh-tools@0.2.1-rc.5` 解出一套**不含 dsh-llm** 的 peer 集，
-  // 而那个包是它的 peerDependency——`import '@deepseek-ai/dsh-llm'` 当场 ERR_MODULE_NOT_FOUND，
-  // 整条腿红在 workspace-runtime 的宿主集成用例上（2026-11-17 的 ci 红灯就是这么来的）。
-  // 复现/回归：把这两个包留在 devDependencies 里，用 pnpm 11.28 装同一份 manifest 即可。
-  for (const name of MODERN_EXECUTORS) delete manifest.devDependencies[name]
-}
+manifest.devDependencies = matrixDevDependencies(manifest.devDependencies, host)
 manifest.devDependencies['@deepseek-ai/cordis'] = cordis
 manifest.devDependencies['@deepseek-ai/cordis-plugin-loader'] = loader
 manifest.devDependencies['@deepseek-ai/cordis-plugin-include'] = include

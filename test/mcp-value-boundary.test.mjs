@@ -15,7 +15,7 @@ function project(config, managed = null) {
   const entry = { options: { id: 'expression-fixture', config: { serverName: 'expression_fixture', transport: 'stdio', ...config } }, fiber: { state: 2 }, disabled: false }
   return summarize(entry, inventory, managed)
 }
-const marker = 'exports.inject = inject;'
+const marker = 'exports.inject = pluginInject;'
 const source = renderClient().replace(marker, `${marker}\nexports.valueAudit = { displayValue, toFormValue, ServerDetail, McpTab, ServerList, AddEditModal, Btn };`)
 function client(t) {
   const renderer = createHookRenderer()
