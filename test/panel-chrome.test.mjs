@@ -807,7 +807,7 @@ test('市场给出明确的安装位置选择，候选来自实际工作区', ()
   assert.match(clientSource, /const scopeChoices = useMemo/, '候选由工作区列表派生')
 })
 
-test('Russian content language uses English placeholder labels in MCP market cards', async () => {
+test('MCP market cards show the actual installed placeholder token, not the translated label', async () => {
   const internals = loadClientInternals()
   internals.setLocaleActiveForTest('ru')
   const fixture = {
@@ -842,8 +842,8 @@ test('Russian content language uses English placeholder labels in MCP market car
   const tree = internals.__render(internals.McpMarketView, props)
   const note = byClass(tree, 'dsh-mcp-mcard-note').map((node) => textOf(node).join('')).join(' ')
 
-  assert.match(note, /<allowed directory>/)
-  assert.doesNotMatch(note, /<允许访问的目录>/)
+  assert.match(note, /<允许访问的目录>/, 'the note must name the token actually present in args')
+  assert.doesNotMatch(note, /<allowed directory>/, 'a translated display placeholder is not what gets installed')
 })
 
 test('Russian ToolSearch setting labels may shrink and wrap instead of clipping in narrow layouts', () => {
