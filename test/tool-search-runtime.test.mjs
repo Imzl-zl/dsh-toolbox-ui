@@ -229,16 +229,20 @@ test('deferredTools: D = managed − discovered，未被发现的才算"还有�
   assert.deepEqual([...deferredTools(managed, new Map([['a', 1]]))], ['b', 'c'])
 })
 
-test('filterCatalog + catalogSectionText: 目录只列还没被发现的工具', () => {
+test('catalogSectionText: 目录按全量受管集输出（含已发现工具），不再按 deferred 过滤', () => {
   const schemas = Array.from({ length: 16 }, (_, i) => ({ name: `mcp__jshook__t${i}`, description: `tool ${i}`, parameters: null }))
   const view = buildToolSearchView(schemas, resolveRuntimeConfig({ deferServers: ['jshook'], serverNames: ['jshook'] }))
   const discovered = new Set(['mcp__jshook__t0', 'mcp__jshook__t5'])
   const deferred = deferredTools(view.managed, discovered)
-  const text = catalogSectionText(filterCatalog(view.catalog, deferred), resolveRuntimeConfig()).text
-  assert.equal(text.includes('mcp__jshook__t0'), false, '已发现的工具不该还在"延迟目录"里（F15 的假话）')
-  assert.equal(text.includes('mcp__jshook__t5'), false)
+  const text = catalogSectionText(view.catalog, resolveRuntimeConfig()).text
+  assert.ok(text.includes('mcp__jshook__t0'), '已发现的工具仍留在稳定目录里')
+  assert.ok(text.includes('mcp__jshook__t5'))
   assert.ok(text.includes('mcp__jshook__t1'), '未发现的必须还在目录里')
   assert.ok(text.includes('mcp__jshook__t15'))
+  // 兼容纯过滤 helper 保持原语义；呈现路径不再使用它。
+  const filtered = filterCatalog(view.catalog, deferred)
+  assert.equal(filtered.has('mcp__jshook__t0'), false)
+  assert.equal(filtered.size, 14)
 })
 
 test('catalogSectionText: 只列工具名、按 code-unit 名序、字符预算带"另有 N 个"', () => {
@@ -496,7 +500,7 @@ test('resolveRuntimeConfig: 缺省、maxDiscovered 下限抬到 maxResults、非
 
 // ── 装配集成（高保真夹具：契约如实，ctx 与 agent 分离）──
 
-function createFixture({ schemas = [], events = [], messages = [], config = {}, throwOnSchemas = false, toolsMode, ptcRuntime, projections, logger } = {}) {
+function createFixture({ schemas = [], events = [], messages = [], config = {}, throwOnSchemas = false, toolsMode, ptcRuntime, projections, logger, loaderModule = rendererModule } = {}) {
   const handlers = new Map()
   const guards = []
   const sections = []
@@ -588,7 +592,7 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
     loader: {
       import: async (name) => {
         assert.equal(name, FIXTURE_RENDERER_MODULE, '夹具是 0.3 形状的读面，运行时必须按 registry 候选解析渲染器')
-        return rendererModule
+        return loaderModule
       },
     },
     logger: logger ?? { warn: () => {}, error: () => {} },
@@ -605,7 +609,7 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
     /** 0.3 的"遮罩"是可见性判定：native 的声明 = 注册集合，未发现 ⇒ 不注册。 */
     visible: (name) => runtime.isVisibleFor(agent, name),
     visibleFor: (target, name) => runtime.isVisibleFor(target, name),
-    deferredWork: () => runtime.deferredWorkFor(agent),
+    nativeDeferral: () => runtime.nativeDeferralFor(agent),
     cleanup: runtime,
   }
 }
@@ -730,20 +734,29 @@ test('引导段跟着活状态显隐：同一进程里翻 defer，不用重装',
     defer = false
     const off = await assemble(fixture, assembly)
     assert.equal(off.sections.find((section) => section.name === 'tool-search:guidance').text, '', '一个都不延迟时引导段必须摘掉')
-    assert.equal(off.sections.some((section) => section.name === 'tool-search:catalog'), false, '目录段同步消失')
+    const offCatalog = off.sections.find((section) => section.name === 'tool-search:catalog')
+    assert.ok(offCatalog, '首次关闭时必须显式撤回曾提交的目录段')
+    assert.equal(offCatalog.text, '', '撤回目录必须是空文本')
+    const offCapabilities = off.sections.find((section) => section.name === 'tool-search:capabilities')
+    if (offCapabilities !== undefined) assert.equal(offCapabilities.text, '', '能力线索撤回同样是空文本')
+
+    const offAgain = await assemble(fixture, assembly)
+    assert.equal(offAgain.sections.some((section) => section.name === 'tool-search:catalog'), false, '撤回提交后不再重复发')
+    assert.equal(offAgain.sections.some((section) => section.name === 'tool-search:capabilities'), false)
+    assert.equal(offAgain.sections.find((section) => section.name === 'tool-search:guidance').text, '')
 
     defer = true
     const back = await assemble(fixture, assembly)
     assert.equal(back.sections.find((section) => section.name === 'tool-search:guidance').text, 'GUIDANCE', '再打开必须回来（不能只摘不补）')
+    assert.ok(back.sections.some((section) => section.name === 'tool-search:catalog' && section.text !== ''), '目录同步恢复')
   } finally {
     fixture.cleanup()
   }
 })
 
-test('D = ∅（全部发现）：目录段与引导段一起消失', async () => {
-  // B11/B14 的验收，也是 F15 的复发闸门：修复前目录列的是 `managed` 全集、引导看的是
-  // `deferring`，所以"全部发现"之后模型仍会读到「The tools below stay deferred」与
-  // 「Some tools are deferred」——两句话都是假的。
+test('D = ∅（全部发现）：引导段与目录段稳定保留，不触发变更', async () => {
+  // 新契约：延迟加载仍生效（managed 非空），全部发现不再清空引导或撤回目录；
+  // 目录基于全量受管集，发现前后字节必须完全一致。
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
   try {
     const assembly = {
@@ -762,8 +775,12 @@ test('D = ∅（全部发现）：目录段与引导段一起消失', async () =
     await tool.execute({ query: `select:${BIG_SCHEMAS.map((schema) => schema.name).join(',')}` }, { agent: fixture.agent })
 
     const after = await assemble(fixture, assembly)
-    assert.equal(after.sections.some((section) => section.name === 'tool-search:catalog'), false, 'D = ∅ 时不得再注入目录段')
-    assert.equal(after.sections.find((section) => section.name === 'tool-search:guidance').text, '', 'D = ∅ 时引导段也必须摘掉')
+    const beforeCatalog = before.sections.find((section) => section.name === 'tool-search:catalog').text
+    const afterCatalog = after.sections.find((section) => section.name === 'tool-search:catalog')
+    assert.ok(afterCatalog, 'D = ∅ 时目录段必须保留')
+    assert.equal(afterCatalog.text, beforeCatalog, '目录字节不得随发现变化')
+    assert.equal(afterCatalog.text.includes('- tool_0'), true, '已发现工具仍在目录里')
+    assert.equal(after.sections.find((section) => section.name === 'tool-search:guidance').text, 'GUIDANCE', '引导段必须保留')
     assert.equal(after.sections.find((section) => section.name === 'mcp:jshook').text, 'JSHOOK INSTRUCTIONS', '说明段自始至终保留（省的是工具定义，不是操作约束）')
     assert.deepEqual(after.tools.map((entry) => entry.name), assembly.tools.map((entry) => entry.name), '工具全部回到清单')
   } finally {
@@ -771,7 +788,7 @@ test('D = ∅（全部发现）：目录段与引导段一起消失', async () =
   }
 })
 
-test('目录只列还没被发现的工具，且按 (revision, discoveredVersion) 缓存', async () => {
+test('目录按全量受管集稳定输出，发现与 touch 都不改目录字节', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
   try {
     const assembly = { tools: [], sections: [] }
@@ -783,10 +800,11 @@ test('目录只列还没被发现的工具，且按 (revision, discoveredVersion
     await tool.execute({ query: 'select:mcp__jshook__tool_0' }, { agent: fixture.agent })
     const afterDiscover = (await assemble(fixture, assembly)).sections.find((section) => section.name === 'tool-search:catalog').text
     // 目录自 2026-10-26 起按服务器分组、只写裸名，所以断言用 `- <bare>`。
-    assert.equal(afterDiscover.includes('- tool_0'), false, '已发现的工具必须离开目录（D 过滤）')
+    assert.equal(afterDiscover, first, '发现不得让目录字节变化（缓存键不再含发现集版本）')
+    assert.equal(afterDiscover.includes('- tool_0'), true, '已发现的工具仍留在稳定目录里')
     assert.ok(afterDiscover.includes('- tool_1'))
 
-    // LRU 刷新（touch）不改成员 ⇒ 目录文本不该失效（versionOf 不动），字节必须完全一致。
+    // LRU 刷新（touch）不改成员 ⇒ 目录文本不该失效，字节必须完全一致。
     fixture.guards[0]({ name: 'mcp__jshook__tool_0', agent: fixture.agent })
     const afterTouch = (await assemble(fixture, assembly)).sections.find((section) => section.name === 'tool-search:catalog').text
     assert.equal(afterTouch, afterDiscover, 'touch 不该让目录文本缓存失效')
@@ -953,13 +971,232 @@ test('ptc 模式：必须启用（把 inert 判据写成"非 native"会在这里
   }
 })
 
-test('裁手册：已发现的工具必须留在手册里', async () => {
+test('裁手册：已发现的工具进入独立增量段，基础手册保持字节锁定', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
     await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
-    const text = sdkTextOf(await assemble(fixture, ptcAssembly(fixture)))
-    assert.ok(text.includes('mcp__jshook__tool_3'), '发现的工具必须回到手册（模型要能写程序调它）')
-    assert.equal(text.includes('mcp__jshook__tool_4'), false)
+    const result = await assemble(fixture, ptcAssembly(fixture))
+    const base = sdkTextOf(result)
+    assert.equal(base.includes('mcp__jshook__tool_3'), false, '已发现工具不得挤进基础段（否则淘汰/再发现会重发整段）')
+    assert.equal(base.includes('tool_search'), true, '基础段必须保留搜索入口')
+    const discovered = result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
+    assert.ok(discovered, '已发现工具必须产出独立增量段')
+    assert.equal(discovered.order, 5001)
+    assert.equal(discovered.interpolate, false)
+    assert.ok(discovered.text.includes('mcp__jshook__tool_3'))
+    assert.ok(discovered.text.includes('interface ToolArgsMap {'))
+    assert.equal(result.sections.some((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_4'), false)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('裁手册：单工具片段提取不受支持时回退单段裁剪并记录诊断', async () => {
+  const nonTsSingle = {
+    ...rendererModule,
+    renderToolsSdk: (list, format) => (list.length === 1 ? '# not a typescript declaration' : renderToolsSdk(list, format)),
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+    loaderModule: nonTsSingle,
+  })
+  try {
+    await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    const result = await assemble(fixture, ptcAssembly(fixture))
+    const base = sdkTextOf(result)
+    assert.ok(base.includes('mcp__jshook__tool_3'), '回退到单段裁剪后已发现工具仍留在手册里')
+    assert.equal(base.includes('mcp__jshook__tool_4'), false)
+    assert.equal(result.sections.some((section) => section.name.startsWith('tools:sdk:discovered:')), false, '回退模式不得产出半截增量段')
+    assert.ok(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'), '回退必须记录一次诊断')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('0.3 单工具片段缓存：同一 revision 的重复组装不重复渲染单工具', async () => {
+  const singleCalls = []
+  const counting = {
+    ...rendererModule,
+    renderToolsSdk: (list, format) => {
+      if (list.length === 1) singleCalls.push(list[0]?.name)
+      return renderToolsSdk(list, format)
+    },
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+    loaderModule: counting,
+  })
+  try {
+    await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    await assemble(fixture, ptcAssembly(fixture))
+    const afterFirst = singleCalls.length
+    assert.ok(afterFirst >= 1, '首次组装必须渲染单工具')
+    const firstSection = (await assemble(fixture, ptcAssembly(fixture)))
+      .sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
+    assert.ok(firstSection)
+    assert.equal(singleCalls.length, afterFirst, '同一 revision/mode/语言/格式下不得重复渲染单工具')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('裁手册：requireDiscovery=false 时仍撤回已提交的单工具 SDK 段', async () => {
+  const projections = fakeProjections()
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: { ...DEFER_CONFIG, requireDiscovery: false },
+    ptcRuntime: PTC_RUNTIME,
+    projections,
+  })
+  try {
+    await fixture.cleanup.ready
+    await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    projections.commit(fixture.agent.session, systemMessageEvent([
+      { name: 'tools:sdk:discovered:mcp__jshook__tool_3', order: 5001, text: 'old discovered section' },
+    ], 1))
+    const result = await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(sdkTextOf(result), fixture.hostSdkText(), 'requireDiscovery=false 时手册保持完整')
+    const withdrawal = result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
+    assert.ok(withdrawal, '关闭 requireDiscovery 后必须显式撤回旧的单工具 SDK 段')
+    assert.equal(withdrawal.text, '')
+    assert.equal(withdrawal.order, 5001)
+    assert.equal(
+      withdrawal.replacement,
+      'The SDK binding for "mcp__jshook__tool_3" is now included in the base tools:sdk section; call it directly.',
+    )
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('裁手册：split-unsupported 回退单段时仍撤回已提交的单工具 SDK 段', async () => {
+  const projections = fakeProjections()
+  const mutableRenderer = {
+    ...rendererModule,
+    renderToolsSdk: (list, format) => {
+      if (list.length === 1 && list[0]?.name !== 'tool_search') {
+        return '# not a typescript declaration'
+      }
+      return renderToolsSdk(list, format)
+    },
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+    loaderModule: mutableRenderer,
+    projections,
+  })
+  try {
+    await fixture.cleanup.ready
+    await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    projections.commit(fixture.agent.session, systemMessageEvent([
+      { name: 'tools:sdk:discovered:mcp__jshook__tool_3', order: 5001, text: 'old discovered section' },
+    ], 1))
+    const result = await assemble(fixture, ptcAssembly(fixture))
+    const base = sdkTextOf(result)
+    assert.ok(base.includes('mcp__jshook__tool_3'), '回退单段后已发现工具留在基础手册里')
+    assert.equal(base.includes('mcp__jshook__tool_4'), false)
+    const withdrawal = result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
+    assert.ok(withdrawal, '回退单段时必须显式撤回旧的单工具 SDK 段')
+    assert.equal(withdrawal.text, '')
+    assert.equal(
+      withdrawal.replacement,
+      'The SDK binding for "mcp__jshook__tool_3" is now included in the base tools:sdk section; call it directly.',
+    )
+    const liveDiscovered = result.sections.filter(
+      (section) => section.name.startsWith('tools:sdk:discovered:') && section.text.trim() !== '',
+    )
+    assert.deepEqual(liveDiscovered, [], '旧单工具段不得与回退后的单段基础声明双份共存')
+    assert.ok(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'))
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('裁手册：premise-mismatch 时仍撤回已提交的单工具 SDK 段', async () => {
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+  })
+  try {
+    await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    const first = await assemble(fixture, ptcAssembly(fixture))
+    assert.ok(
+      first.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')?.text,
+      '前置：首次组装成功拆出单工具段',
+    )
+    const tampered = fixture.hostSdkText().replace('tool number 3', 'tool number tampered')
+    const result = await assemble(fixture, {
+      tools: [{ name: 'run_code' }],
+      sections: [{ name: 'tools:sdk', text: tampered, interpolate: false }, { name: 'persona', text: 'x' }],
+    })
+    assert.equal(sdkTextOf(result), tampered, '前提自检失败必须沿用宿主原文')
+    const withdrawal = result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
+    assert.ok(withdrawal, 'premise-mismatch 时必须显式撤回旧的单工具 SDK 段')
+    assert.equal(withdrawal.text, '')
+    assert.equal(
+      withdrawal.replacement,
+      'The SDK binding for "mcp__jshook__tool_3" is now included in the base tools:sdk section; call it directly.',
+    )
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('0.3 SDK 拆段缓存：稳态与连续发现只渲染新增单工具，revision 变化立即重建', async () => {
+  const rendered = []
+  const counting = {
+    ...rendererModule,
+    renderToolsSdk: (list, format) => {
+      rendered.push(list.map((entry) => entry.name))
+      return renderToolsSdk(list, format)
+    },
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+    loaderModule: counting,
+  })
+  try {
+    await assemble(fixture, ptcAssembly(fixture))
+    const baseline = rendered.length
+    assert.equal(baseline, 2, '首次组装只渲染全集与基础段各一次')
+    await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(rendered.length, baseline, '稳态重复组装不得再调用 render')
+
+    const search = fixture.registered.get('tool_search')
+    await search.execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(rendered.length, baseline + 1, '发现一个新工具只渲染该工具一次')
+    assert.deepEqual(rendered.at(-1), ['mcp__jshook__tool_3'])
+    await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(rendered.length, baseline + 1, '已发现工具稳态下不得重渲染')
+
+    await search.execute({ query: 'select:mcp__jshook__tool_4' }, { agent: fixture.agent })
+    await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(rendered.length, baseline + 2, '连续发现第二个工具也只多渲染该工具一次')
+    assert.deepEqual(rendered.at(-1), ['mcp__jshook__tool_4'])
+    assert.equal(rendered.slice(baseline).some((names) => names.length === BIG_SCHEMAS.length + 1), false,
+      '发现期间不得重渲染全集基础段')
+
+    const beforeRevision = rendered.length
+    fixture.setSchemas(fixture.visibleSchemas().map((entry) => (
+      entry.name === 'mcp__jshook__tool_0' ? { ...entry, description: 'revised capability description' } : entry
+    )))
+    const rebuilt = await assemble(fixture, ptcAssembly(fixture))
+    assert.ok(rendered.length > beforeRevision, 'revision 变化后必须立即重建缓存')
+    assert.ok(rebuilt.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')?.text)
+    assert.ok(rebuilt.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_4')?.text)
+    const afterRebuild = rendered.length
+    await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(rendered.length, afterRebuild, '重建后重新回到稳态零渲染')
   } finally {
     fixture.cleanup()
   }
@@ -995,6 +1232,28 @@ function fakeProjections() {
     },
   }
 }
+
+/** 宿主记录一条 system/message 时投影看到的事件（受管动态段 active 真值）。 */
+const systemMessageEvent = (sections, seq = 1) => ({
+  type: 'system/message',
+  seq,
+  time: 0,
+  data: {
+    message: {
+      role: 'system',
+      content: sections.map((section) => ({ type: 'text', text: section.text })),
+      source: {
+        kind: 'system-prompt',
+        sections: sections.map((section, index) => ({
+          name: section.name,
+          order: section.order,
+          state: 'active',
+          contentIndex: index,
+        })),
+      },
+    },
+  },
+})
 
 /** 宿主记录一条 native 工具结果事件时，落进日志的正是 render 出来的文本。 */
 const toolResultEvent = (definition, value, seq = 1) => ({
@@ -1140,7 +1399,7 @@ test('恢复投影 pending：早期 guard 不会把空种子固定到同一个 a
   }
 })
 
-test('恢复投影 pending：isVisibleFor/deferredWorkFor 不毒化恢复种子，就绪后触发对齐回调', async () => {
+test('恢复投影 pending：isVisibleFor/nativeDeferralFor 不毒化恢复种子，就绪后触发对齐回调', async () => {
   let resolveRegistration
   const ready = new Promise((resolve) => { resolveRegistration = resolve })
   const name = 'mcp__jshook__tool_2'
@@ -1154,13 +1413,17 @@ test('恢复投影 pending：isVisibleFor/deferredWorkFor 不毒化恢复种子�
   try {
     // 投影未就绪时的同步调用不得读取/固化发现集（否则临时空种子会写进会话投影）。
     assert.equal(fixture.visibleFor(fixture.agent, name), true, 'pending 期间 isVisibleFor fail-open')
-    assert.equal(fixture.deferredWork(), 0, 'pending 期间 deferredWorkFor 不读/不播种空种子')
+    assert.equal(fixture.nativeDeferral(), undefined, 'pending 期间 nativeDeferralFor 不读/不播种空种子')
     assert.equal(aligned, 0, '投影未就绪前不触发对齐回调')
     resolveRegistration(handle)
     await fixture.cleanup.ready
     assert.equal(aligned, 1, '投影就绪后必须触发一次对齐回调')
     assert.equal(fixture.visibleFor(fixture.agent, name), true, '就绪后恢复种子生效，未被空种子毒化')
-    assert.equal(fixture.deferredWork(), 19, '20 个受管工具 - 1 个已恢复 = 19（若种子被毒化会是 20）')
+    const deferral = fixture.nativeDeferral()
+    assert.equal(deferral?.mode, 'native')
+    assert.equal(deferral?.deferred?.size, 19, '20 个受管工具 - 1 个已恢复 = 19（若种子被毒化会是 20）')
+    assert.equal(deferral?.deferred?.has(name), false, '已恢复的工具不在剩余 deferred 集里')
+    assert.equal(runtimeSource.includes('deferredWorkFor'), false, '无生产调用方的 deferredWorkFor 必须删除')
   } finally {
     resolveRegistration(handle)
     await fixture.cleanup()
@@ -1458,12 +1721,12 @@ test('能力代价统计：A/B/A命中缓存时也必须对应本次真实输出
     await fixture.registered.get('tool_search').execute({ query: 'select:edit' }, { agent: peer })
     const second = await assemble(fixture, input(), peer)
     const secondCue = second.sections.find((section) => section.name === 'tool-search:capabilities').text
-    assert.notEqual(firstCue.length, secondCue.length, '前置：两个agent当前线索代价不同')
+    assert.equal(secondCue, firstCue, '能力线索基于全量受管集，发现不得改变字节')
     const again = await assemble(fixture, input())
     const cue = again.sections.find((section) => section.name === 'tool-search:capabilities').text
     const catalog = again.sections.find((section) => section.name === 'tool-search:catalog').text
     const facts = fixture.cleanup.catalog()
-    assert.equal(cue, firstCue, 'A应命中自己的实际线索')
+    assert.equal(cue, firstCue, 'A 命中的缓存必须仍是本次实际输出的线索')
     assert.equal(facts.capabilityChars, cue.length, '不能留下B的旧观测值')
     assert.equal(facts.discoveryChars, cue.length + catalog.length)
   } finally { fixture.cleanup() }
