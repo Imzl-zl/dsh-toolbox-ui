@@ -95,6 +95,36 @@ test('trimSdkText: programFormat 必须真被转发（否则自检必失败）',
   assert.equal(notForwarded.reason, 'premise-mismatch', '不转发就必须在自检红，而不是悄悄发一份别的文本')
 })
 
+test('trimSdkText: cachedFullText 命中跳过全集渲染，失配时不再重跑渲染', () => {
+  const calls = []
+  const render = (list, format) => {
+    calls.push(list.map((entry) => entry.name))
+    return renderToolsSdk(list, format)
+  }
+  const full = renderToolsSdk(SCHEMAS)
+  const result = trimSdkText({
+    hostText: full,
+    schemas: SCHEMAS,
+    drop: new Set(['mcp__srv__tool_a']),
+    render,
+    cachedFullText: full,
+  })
+  assert.equal(result.ok, true, `裁剪失败：${result.reason}`)
+  assert.deepEqual(calls, [['alpha', 'mcp__srv__tool_b']], '命中缓存全集时只渲染裁剪后的 kept 子集')
+
+  const before = calls.length
+  const mismatch = trimSdkText({
+    hostText: full,
+    schemas: SCHEMAS,
+    drop: new Set(['alpha']),
+    render,
+    cachedFullText: `${full}!`,
+  })
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.reason, 'premise-mismatch')
+  assert.equal(calls.length, before, '缓存全集不匹配时必须直接判 premise-mismatch，不再重跑渲染')
+})
+
 test('createSdkRenderer: 用宿主 loader 解析渲染器，并提供 render / typeOf', async () => {
   const seen = []
   const ctx = { loader: { import: async (name) => { seen.push(name); return { renderToolsSdk, jsonSchemaToTs: (node) => `T:${node?.type ?? 'none'}` } } } }
@@ -608,4 +638,49 @@ test('splitSdkSections: cachedBase 命中跳过全集/基础渲染，renderDisco
   assert.equal(unsupported.ok, false)
   assert.equal(unsupported.reason, 'split-unsupported')
   assert.deepEqual(calls, [], '单工具钩子返回 null 时不得回退重跑宿主渲染')
+})
+
+test('splitSdkSections: 前提失配与拆段失败返回规范化文本供缓存回填', { skip: SPLIT_SKIP }, () => {
+  const schemas = [splitSchema('resident_probe'), splitSchema('mcp__srv__kept')]
+  const managed = managedMap(['mcp__srv__kept'])
+  const discovered = discoveredMap(['mcp__srv__kept'])
+  const programFormat = 'function-body'
+  const canonicalFull = renderToolsSdk(schemas, programFormat)
+  const canonicalBase = renderToolsSdk([schemas[0]], programFormat)
+
+  const mismatch = sdk.splitSdkSections({
+    hostText: `${canonicalFull}!`,
+    schemas,
+    managed,
+    discovered,
+    activeSections: [],
+    render: renderToolsSdk,
+    programFormat,
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+  })
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.reason, 'premise-mismatch')
+  assert.equal(mismatch.fullText, canonicalFull, '前提失配必须带回规范化全集供缓存回填')
+  assert.equal(mismatch.baseText, canonicalBase, '前提失配时同时带回基础段供缓存回填')
+
+  const unsupported = sdk.splitSdkSections({
+    hostText: canonicalFull,
+    schemas,
+    managed,
+    discovered,
+    activeSections: [],
+    render: (list, format) => (
+      list.length === 1 && list[0]?.name === 'mcp__srv__kept'
+        ? '# unsupported single tool'
+        : renderToolsSdk(list, format)
+    ),
+    programFormat,
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+  })
+  assert.equal(unsupported.ok, false)
+  assert.equal(unsupported.reason, 'split-unsupported')
+  assert.equal(unsupported.fullText, canonicalFull)
+  assert.equal(unsupported.baseText, canonicalBase)
 })

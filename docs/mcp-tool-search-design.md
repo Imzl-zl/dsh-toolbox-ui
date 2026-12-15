@@ -21,7 +21,7 @@
 - 显式撤回的状态真值住在 `discoveryProjection`（`stateVersion: 3`）：它从 `system/message` 的 `source.sections` 折叠 `activeSections`（`tool-search:catalog`、`tool-search:capabilities`、`tools:sdk:discovered:*`），支持空文本、`retired` 与 `source.reset`，无变化时返回原 state 引用；撤回提交后下一步不再重发，compaction rebuild 的新 head 只含当前存活段，不留空文本墓碑。不使用已废弃的同步会话事件读取 API。
 - 单工具 SDK 撤回话术由 `discoveredSdkWithdrawalNotice` 单一真值按事实分流：`evicted`（仍在延迟池与绑定中，仅退出 discovered）、`merged-to-base`（关闭 defer / 转为常驻 / `requireDiscovery: false` / 回退单段 / premise-mismatch）、`removed`（断连、移除或本步不准入）、`non-ptc`（PTC→Native 或非 PTC 模式），不再在工具已并回基础段或已消失时误导模型再调搜索入口。
 - 统一防漏撤由 `withdrawStaleDiscoveredSdkSections` 在最终 sections 上做差集补撤：`splitSdkSections` 与 `presentAssembly` 共用同一撤回原因判定；`presentAssembly` 在 `trimSdk` 之后无条件执行一次（覆盖未执行拆段、拆段成功幂等跳过、回退单段、前提失配、抛错与 PTC→Native 切换），无命中或差集为空时返回原数组引用（零分配）。协议前缀 `SDK_DISCOVERED_PREFIX` 归零内部依赖的 `tool-search-state.js` 所有，`tool-search-sdk.js` 导入并 re-export，状态层不再反向依赖渲染层。
-- SDK 拆段使用稳态缓存：运行时按 `(revision, mode, language, programFormat, toolName)` 缓存基础段 `{ fullText, baseText }`（32 条 FIFO），按 `(revision, mode, language, 实际 format, name)` 缓存单工具最终段正文或提取失败 `null`（512 条 FIFO）。稳态重复组装与已发现工具不调用宿主 `render`，连续发现只对新发现工具调用一次 `render([schema])`；`revision` 变化后立即重建缓存。
+- SDK 拆段使用稳态缓存：运行时按 `(revision, mode, language, programFormat, toolName)` 缓存基础段 `{ fullText, baseText }`（32 条 FIFO），按 `(revision, mode, language, 实际 format, name)` 缓存单工具最终段正文或提取失败 `null`（512 条 FIFO），并按 agent 缓存回退单段最终文本（16 条 FIFO，键含 `revision/mode/language/programFormat/toolName/state.version`）。前提失配与拆段失败会把已渲染的规范化全集/基础段回填缓存，`trimSdkText` 支持复用已校验的 `cachedFullText` 跳过全集重渲染。稳态重复组装（含前提持续失配与 `split-unsupported` 回退单段路径）不调用宿主 `render`，连续发现只对新发现工具或新回退文本各渲染一次；`revision` 变化后立即重建缓存。
 - 混合搜索批次的淘汰保护按**本批返回总数**计算；默认值、普通装配的作用域/加载守卫、native/PTC 绑定和恢复协议不变。
 
 补充边界与维护修正：

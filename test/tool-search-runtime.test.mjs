@@ -1202,6 +1202,105 @@ test('0.3 SDK 拆段缓存：稳态与连续发现只渲染新增单工具，rev
   }
 })
 
+test('0.3 SDK 缓存：premise-mismatch 路径稳态零渲染并在恢复后避免全集重渲染', async () => {
+  const rendered = []
+  const counting = {
+    ...rendererModule,
+    renderToolsSdk: (list, format) => {
+      rendered.push(list.map((entry) => entry.name))
+      return renderToolsSdk(list, format)
+    },
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+    loaderModule: counting,
+  })
+  try {
+    await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    const tamperedText = fixture.hostSdkText().replace('tool number 3', 'tool number tampered')
+    const tamperedAssembly = {
+      tools: [{ name: 'run_code' }],
+      sections: [{ name: 'tools:sdk', text: tamperedText, interpolate: false }, { name: 'persona', text: 'x' }],
+    }
+    const first = await assemble(fixture, tamperedAssembly)
+    assert.equal(sdkTextOf(first), tamperedText)
+    const afterFirst = rendered.length
+    assert.ok(afterFirst >= 1, '首次前提失配至少渲染一次规范化全集')
+    const second = await assemble(fixture, tamperedAssembly)
+    assert.equal(sdkTextOf(second), tamperedText)
+    assert.equal(rendered.length, afterFirst, '持续前提失配不得每步重跑全集渲染')
+
+    const beforeRestore = rendered.length
+    const restored = await assemble(fixture, ptcAssembly(fixture))
+    assert.ok(restored.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')?.text)
+    const restoreCalls = rendered.slice(beforeRestore)
+    assert.equal(
+      restoreCalls.some((names) => names.length === BIG_SCHEMAS.length + 1),
+      false,
+      '恢复规范化全集后不得重渲染全集',
+    )
+    const afterRestore = rendered.length
+    await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(rendered.length, afterRestore, '恢复后重新回到稳态零渲染')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('0.3 SDK 缓存：split-unsupported 回退单段路径稳态零渲染且不重复渲染全集', async () => {
+  const rendered = []
+  const unsupportedRenderer = {
+    ...rendererModule,
+    renderToolsSdk: (list, format) => {
+      rendered.push(list.map((entry) => entry.name))
+      if (list.length === 1 && list[0]?.name === 'mcp__jshook__tool_3') {
+        return '# unsupported single tool fragment'
+      }
+      return renderToolsSdk(list, format)
+    },
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+    loaderModule: unsupportedRenderer,
+  })
+  try {
+    await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    const first = await assemble(fixture, ptcAssembly(fixture))
+    const base = sdkTextOf(first)
+    assert.ok(base.includes('mcp__jshook__tool_3'), '回退单段保留已发现工具')
+    assert.equal(base.includes('mcp__jshook__tool_4'), false)
+    assert.equal(
+      rendered.filter((names) => names.length === BIG_SCHEMAS.length + 1).length,
+      1,
+      '回退路径不得重复渲染全集',
+    )
+    assert.equal(
+      first.sections.some((section) => section.name.startsWith('tools:sdk:discovered:') && section.text.trim() !== ''),
+      false,
+    )
+    const afterFirst = rendered.length
+    const second = await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(sdkTextOf(second), base)
+    assert.equal(rendered.length, afterFirst, '稳态回退路径不得再调用 render')
+
+    const search = fixture.registered.get('tool_search')
+    await search.execute({ query: 'select:mcp__jshook__tool_4' }, { agent: fixture.agent })
+    const beforeNew = rendered.length
+    const grown = await assemble(fixture, ptcAssembly(fixture))
+    assert.ok(sdkTextOf(grown).includes('mcp__jshook__tool_4'), '发现新工具后回退单段必须更新')
+    assert.ok(rendered.length > beforeNew)
+    const afterGrown = rendered.length
+    await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(rendered.length, afterGrown, '新发现后回到稳态零渲染')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
 // ── S8：明确报错（B13）/ 签名（C1）/ 投影恢复（C4）──
 
 /** 严格照 `ctx.sessionProjections` 的契约造假：register 的单元在**每条已提交事件**上跑 apply。 */
