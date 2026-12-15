@@ -17,6 +17,7 @@ import {
   touch,
   versionOf,
 } from '../lib/tool-search-state.js'
+import * as stateModule from '../lib/tool-search-state.js'
 
 // 发现集状态：LRU（`Map<name, tick>`，B7）+ 投影 fold（C4）。
 // 这里的每个数字都能在 DECISIONS §2.1 的验算表里找到对应行；`evict` 的三步收敛
@@ -154,9 +155,9 @@ const toolResult = (value, { isError = false, meta = undefined, seq = 1 } = {}) 
 })
 
 /** `tool/ptc-dispatch` 的真实载荷形状（dsh-tools types.d.ts:17 / :58）。 */
-const ptcDispatch = (name, value, { isError = false } = {}) => ({
+const ptcDispatch = (name, value, { isError = false, seq = 2 } = {}) => ({
   type: 'tool/ptc-dispatch',
-  seq: 2,
+  seq,
   time: 0,
   data: {
     parentCallId: 'p1',
@@ -286,21 +287,208 @@ test('foldEvent: apply 恒返回状态对象（写成 undefined 会把状态设�
 test('discoveryProjection: 定义面符合宿主契约，状态是纯 JSON', () => {
   const projection = discoveryProjection({ z, toolName: 'tool_search', max: 100 })
   assert.equal(projection.key, PROJECTION_KEY)
-  // v1 的累积列表与 v2 的替换快照不是同一种状态：版本必须前进，旧持久化行才会作废。
-  assert.equal(projection.stateVersion, 2)
+  // 折叠语义变更（新增 activeSections）必须前进版本，旧持久化行才会作废并从头折叠。
+  assert.equal(projection.stateVersion, 3)
   assert.equal(projection.wire, undefined, '内部投影不暴露给客户端（无 wire 重载）')
   assert.equal(typeof projection.init, 'function')
   assert.equal(typeof projection.apply, 'function')
   // stateSchema 是宿主的两处校验入口：从持久化行恢复时 parse 一次。
-  assert.deepEqual(projection.stateSchema.parse({ discovered: ['a'] }), { discovered: ['a'] })
+  assert.deepEqual(projection.stateSchema.parse({ discovered: ['a'], activeSections: [] }), { discovered: ['a'], activeSections: [] })
   assert.deepEqual(
-    projection.stateSchema.parse({ protocol: 'dsh-tool-search/v2', discovered: ['a'], seq: 7 }),
-    { protocol: 'dsh-tool-search/v2', discovered: ['a'], seq: 7 },
+    projection.stateSchema.parse({
+      protocol: 'dsh-tool-search/v2',
+      discovered: ['a'],
+      seq: 7,
+      activeSections: ['tool-search:catalog'],
+    }),
+    { protocol: 'dsh-tool-search/v2', discovered: ['a'], seq: 7, activeSections: ['tool-search:catalog'] },
   )
-  assert.throws(() => projection.stateSchema.parse({ discovered: 'nope' }))
+  assert.throws(() => projection.stateSchema.parse({ discovered: ['a'] }), 'activeSections 是纯 JSON 必填字段')
+  assert.throws(() => projection.stateSchema.parse({ discovered: 'nope', activeSections: [] }))
+  assert.throws(() => projection.stateSchema.parse({ discovered: [], activeSections: 'tool-search:catalog' }))
   // 空日志的初始状态必须是可 JSON 往返的（宿主按纯 JSON 持久化）。
   const state = projection.init({}, 0)
+  assert.deepEqual(state.activeSections, [], '初始活跃动态段集合为空')
   assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+})
+
+// ── 活跃动态段折叠（append-only section 撤回真值）──
+
+const systemEvent = ({ sections, content, reset = false, seq = 10 }) => ({
+  type: 'system/message',
+  seq,
+  time: 0,
+  data: {
+    turn: 0,
+    step: 0,
+    message: {
+      role: 'system',
+      content,
+      source: {
+        kind: 'system-prompt',
+        ...(reset ? { reset: true } : {}),
+        sections,
+      },
+    },
+  },
+})
+
+test('isManagedDynamicSection: 只追踪目录、能力线索与单工具 SDK 增量段', () => {
+  const isManaged = stateModule.isManagedDynamicSection
+  assert.equal(typeof isManaged, 'function')
+  for (const name of [
+    'tool-search:catalog',
+    'tool-search:capabilities',
+    'tools:sdk:discovered:mcp__srv__a',
+  ]) assert.equal(isManaged(name), true, `${name} 必须在追踪集合内`)
+  for (const name of [
+    'tool-search:guidance',
+    'tools:sdk',
+    'mcp:srv',
+    'persona',
+    '',
+    undefined,
+    null,
+    42,
+  ]) assert.equal(isManaged(name), false, `${String(name)} 不在追踪集合内`)
+})
+
+test('foldActiveSections: append 记入、空文本撤回移出、retired 移出、reset 清空重建', () => {
+  const prev = { discovered: [], activeSections: [] }
+  const appended = systemEvent({
+    seq: 1,
+    sections: [
+      { name: 'tool-search:guidance', state: 'active', contentIndex: 0 },
+      { name: 'tool-search:capabilities', state: 'active', contentIndex: 1 },
+      { name: 'tool-search:catalog', state: 'active', contentIndex: 2 },
+      { name: 'tools:sdk:discovered:foo', state: 'active', contentIndex: 3 },
+    ],
+    content: [
+      { type: 'text', text: 'Some tools are deferred' },
+      { type: 'text', text: '## Deferred purpose hints' },
+      { type: 'text', text: '## Deferred tool catalog' },
+      { type: 'text', text: 'Loaded deferred SDK binding for `foo`' },
+    ],
+  })
+  const first = stateModule.foldActiveSections(prev, appended)
+  assert.deepEqual(prev.activeSections, [], '不得就地修改输入状态')
+  assert.deepEqual(first.activeSections, [
+    'tool-search:capabilities',
+    'tool-search:catalog',
+    'tools:sdk:discovered:foo',
+  ], '只记录受管动态段并按确定性顺序排列')
+  assert.equal(first.seq, 1, '折叠可按总日志 seq 单调前进')
+  assert.equal(first.activeSections.includes('tool-search:guidance'), false)
+
+  const withdrawn = systemEvent({
+    seq: 2,
+    sections: [
+      { name: 'tool-search:catalog', state: 'active', contentIndex: 0 },
+      { name: 'tool-search:capabilities', state: 'retired', noticeIndex: [1] },
+    ],
+    content: [
+      { type: 'text', text: '   ' },
+      { type: 'text', text: 'The earlier instructions from tool-search:capabilities no longer apply.' },
+    ],
+  })
+  const second = stateModule.foldActiveSections(first, withdrawn)
+  assert.deepEqual(second.activeSections, ['tools:sdk:discovered:foo'], '空文本与 retired 都必须移出')
+
+  const retired = systemEvent({
+    seq: 3,
+    sections: [{ name: 'tools:sdk:discovered:foo', state: 'retired', noticeIndex: [0] }],
+    content: [{ type: 'text', text: 'retired' }],
+  })
+  const third = stateModule.foldActiveSections(second, retired)
+  assert.deepEqual(third.activeSections, [])
+
+  const reset = systemEvent({
+    seq: 4,
+    reset: true,
+    sections: [
+      { name: 'tool-search:catalog', state: 'active', contentIndex: 0 },
+      { name: 'tools:sdk:discovered:bar', state: 'active', contentIndex: 1 },
+    ],
+    content: [
+      { type: 'text', text: 'catalog' },
+      { type: 'text', text: 'bar' },
+    ],
+  })
+  const seeded = stateModule.foldActiveSections({ ...third, activeSections: ['tools:sdk:discovered:foo'] }, reset)
+  assert.deepEqual(seeded.activeSections, ['tool-search:catalog', 'tools:sdk:discovered:bar'], 'reset 必须从空集重建')
+
+  const resetEmpty = systemEvent({ seq: 5, reset: true, sections: [], content: [] })
+  const cleared = stateModule.foldActiveSections(seeded, resetEmpty)
+  assert.deepEqual(cleared.activeSections, [], 'reset 后没有任何受管段时必须清空')
+})
+
+test('foldActiveSections: 无变化、非受管段与无关事件返回完全相同的 state 引用', () => {
+  const prev = { discovered: ['mcp__a__x'], activeSections: ['tool-search:catalog'] }
+  const same = systemEvent({
+    seq: 2,
+    sections: [{ name: 'tool-search:catalog', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: 'catalog again' }],
+  })
+  assert.equal(stateModule.foldActiveSections(prev, same), prev, '活跃集合未变必须返回原引用')
+  const unmanaged = systemEvent({
+    seq: 2,
+    sections: [{ name: 'tool-search:guidance', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: 'changed guidance' }],
+  })
+  assert.equal(stateModule.foldActiveSections(prev, unmanaged), prev, '非受管段变化必须零工作')
+  const legacy = { type: 'system/message', seq: 2, time: 0, data: { message: { source: { kind: 'system-prompt' } } } }
+  assert.equal(stateModule.foldActiveSections(prev, legacy), prev, '无 sections 元数据的旧消息必须零工作')
+  const unrelated = { type: 'turn/start', seq: 2, time: 0, data: { turn: 1 } }
+  assert.equal(stateModule.foldActiveSections(prev, unrelated), prev)
+  const stale = systemEvent({
+    seq: 1,
+    sections: [{ name: 'tools:sdk:discovered:foo', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: 'foo' }],
+  })
+  const sequenced = { ...prev, seq: 5 }
+  assert.equal(stateModule.foldActiveSections(sequenced, stale), sequenced, '过期 seq 必须幂等')
+})
+
+test('foldEvent: system/message 与 v2 发现快照交错时互不覆盖、恢复完整', () => {
+  const projection = discoveryProjection({ z, toolName: 'tool_search', max: 100 })
+  let state = projection.init({}, 0)
+  state = foldEvent(state, toolResult(v2(['mcp__a__x']), { seq: 1 }), OPTS)
+  assert.deepEqual(state.discovered, ['mcp__a__x'])
+  assert.deepEqual(state.activeSections, [])
+  state = foldEvent(state, systemEvent({
+    seq: 2,
+    sections: [
+      { name: 'tool-search:catalog', state: 'active', contentIndex: 0 },
+      { name: 'tools:sdk:discovered:foo', state: 'active', contentIndex: 1 },
+    ],
+    content: [
+      { type: 'text', text: 'catalog' },
+      { type: 'text', text: 'foo' },
+    ],
+  }), OPTS)
+  assert.deepEqual(state.discovered, ['mcp__a__x'], 'system/message 不得覆盖发现集')
+  assert.equal(state.protocol, 'dsh-tool-search/v2', '协议字段必须保留')
+  assert.deepEqual(state.activeSections, ['tool-search:catalog', 'tools:sdk:discovered:foo'])
+  state = foldEvent(state, ptcDispatch('tool_search', v2(['mcp__a__y']), { seq: 3 }), OPTS)
+  assert.deepEqual(state.discovered, ['mcp__a__y'])
+  assert.deepEqual(state.activeSections, ['tool-search:catalog', 'tools:sdk:discovered:foo'], '发现快照不得覆盖活跃段')
+  state = foldEvent(state, systemEvent({
+    seq: 4,
+    sections: [{ name: 'tools:sdk:discovered:foo', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: '' }],
+  }), OPTS)
+  assert.deepEqual(state.discovered, ['mcp__a__y'])
+  assert.deepEqual(state.activeSections, ['tool-search:catalog'])
+  // 旧状态即使缺 activeSections，经 system/message 更新后也必须带齐 schema 字段。
+  const legacy = { protocol: 'dsh-tool-search/v2', discovered: ['mcp__a__z'], seq: 5 }
+  const updated = foldEvent(legacy, systemEvent({
+    seq: 6,
+    sections: [{ name: 'tool-search:catalog', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: 'catalog' }],
+  }), OPTS)
+  assert.deepEqual(updated.discovered, ['mcp__a__z'])
+  assert.equal(updated.protocol, 'dsh-tool-search/v2')
+  assert.deepEqual(updated.activeSections, ['tool-search:catalog'])
 })
 
 test('projectionBound: 有界剪枝的上限公式', () => {
@@ -389,5 +577,3 @@ test('promise: 未发现的名字不进保护集（守卫本来就会拒它）',
   promise(state, ['a', 'ghost'], 20)
   assert.deepEqual([...state.promised.keys()], ['a'])
 })
-
-

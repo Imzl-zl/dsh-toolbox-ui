@@ -6,6 +6,7 @@ import { renderToolsSdk } from '../test-support/host-renderer.mjs'
 import { legSkipReason } from '../test-support/host-leg.mjs'
 import { RUN_CODE_TOOL } from '../lib/tool-search-host.js'
 import { createSdkRenderer, trimSdkText } from '../lib/tool-search-sdk.js'
+import * as sdk from '../lib/tool-search-sdk.js'
 import { TOOLS_SHAPE } from '../lib/host-generation.js'
 import * as dshTools from '@deepseek-ai/dsh-tools'
 
@@ -94,6 +95,36 @@ test('trimSdkText: programFormat 必须真被转发（否则自检必失败）',
   assert.equal(notForwarded.reason, 'premise-mismatch', '不转发就必须在自检红，而不是悄悄发一份别的文本')
 })
 
+test('trimSdkText: cachedFullText 命中跳过全集渲染，失配时不再重跑渲染', () => {
+  const calls = []
+  const render = (list, format) => {
+    calls.push(list.map((entry) => entry.name))
+    return renderToolsSdk(list, format)
+  }
+  const full = renderToolsSdk(SCHEMAS)
+  const result = trimSdkText({
+    hostText: full,
+    schemas: SCHEMAS,
+    drop: new Set(['mcp__srv__tool_a']),
+    render,
+    cachedFullText: full,
+  })
+  assert.equal(result.ok, true, `裁剪失败：${result.reason}`)
+  assert.deepEqual(calls, [['alpha', 'mcp__srv__tool_b']], '命中缓存全集时只渲染裁剪后的 kept 子集')
+
+  const before = calls.length
+  const mismatch = trimSdkText({
+    hostText: full,
+    schemas: SCHEMAS,
+    drop: new Set(['alpha']),
+    render,
+    cachedFullText: `${full}!`,
+  })
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.reason, 'premise-mismatch')
+  assert.equal(calls.length, before, '缓存全集不匹配时必须直接判 premise-mismatch，不再重跑渲染')
+})
+
 test('createSdkRenderer: 用宿主 loader 解析渲染器，并提供 render / typeOf', async () => {
   const seen = []
   const ctx = { loader: { import: async (name) => { seen.push(name); return { renderToolsSdk, jsonSchemaToTs: (node) => `T:${node?.type ?? 'none'}` } } } }
@@ -150,4 +181,506 @@ test('createSdkRenderer: 渲染器入口缺失时报 unsupported，调用方据�
 
 test('RUN_CODE_TOOL 与宿主导出一致（常量只准有一个真源）', () => {
   assert.equal(RUN_CODE_TOOL, dshTools.RUN_CODE_NAME)
+})
+
+// ── 单工具 SDK 拆段（0.3 PTC 增量段）──
+//
+// 宿主协议是 section 级 append-only：基础 `tools:sdk` 必须字节锁定，每个已发现受管工具
+// 单独产出 `tools:sdk:discovered:<name>`，淘汰/断连/转常驻时显式发空文本撤回。
+
+const SPLIT_SKIP = legSkipReason('0.3', '拆段依赖 0.3 宿主 registry-ptc 的 TS declaration merging 布局；0.2.2 保持单段 trimSdkText')
+
+const splitSchema = (name, extra = {}) => ({
+  name,
+  description: `${name} does work`,
+  parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+  output: { type: 'object', properties: { ok: { type: 'boolean' } } },
+  ...extra,
+})
+
+const managedMap = (names) => new Map(names.map((name) => [name, { name }]))
+const discoveredMap = (names) => new Map(names.map((name, index) => [name, index + 1]))
+
+test('extractSdkToolFragment: 从 0.3 单工具渲染里只提取两个 declaration merging 块', { skip: SPLIT_SKIP }, () => {
+  const single = renderToolsSdk([splitSchema('mcp__srv__a')], 'function-body')
+  const fragment = sdk.extractSdkToolFragment(single)
+  assert.equal(typeof fragment, 'string')
+  assert.ok(fragment.startsWith('interface ToolArgsMap {\n'), '片段必须以 ToolArgsMap 开头')
+  assert.ok(fragment.includes('\n}\n\ninterface ToolOutputMap {\n'), '两个接口之间必须是固定锚点')
+  assert.ok(fragment.endsWith('\n}'), '片段必须以 ToolOutputMap 的闭合行结束')
+  assert.ok(fragment.includes('mcp__srv__a:'), '片段必须保留该工具的声明成员')
+  assert.equal(fragment.includes('## Writing code for run_code'), false, '片段不得包含手册前言')
+  assert.equal(fragment.includes('type JsonValue'), false, '片段不得包含公共类型前言')
+  assert.equal(fragment.includes('declare const tools'), false, '片段不得包含 tools 声明')
+  assert.equal(fragment.includes('type ToolName'), false, '片段不得包含 ToolName 尾标记')
+})
+
+test('extractSdkToolFragment: 锚点缺失、空块或尾部标记不匹配都返回 undefined', () => {
+  assert.equal(sdk.extractSdkToolFragment('no interfaces here'), undefined)
+  assert.equal(sdk.extractSdkToolFragment(''), undefined)
+  const valid = [
+    'interface ToolArgsMap {',
+    '  a: { text: string };',
+    '}',
+    '',
+    'interface ToolOutputMap {',
+    '  a: { ok?: boolean };',
+    '}',
+    '',
+    'type ToolName = keyof ToolOutputMap',
+    '',
+  ].join('\n')
+  assert.equal(typeof sdk.extractSdkToolFragment(valid), 'string')
+  const emptyArgs = valid.replace('  a: { text: string };\n', '')
+  assert.equal(sdk.extractSdkToolFragment(emptyArgs), undefined, '空 ToolArgsMap 必须拒绝')
+  const emptyOutput = valid.replace('  a: { ok?: boolean };\n', '')
+  assert.equal(sdk.extractSdkToolFragment(emptyOutput), undefined, '空 ToolOutputMap 必须拒绝')
+  const missingTail = valid.replace('type ToolName = keyof ToolOutputMap\n', '')
+  assert.equal(sdk.extractSdkToolFragment(missingTail), undefined, '尾锚点不匹配必须拒绝')
+  const extraBetween = valid.replace('\n\ninterface ToolOutputMap {', '\n// altered\ninterface ToolOutputMap {')
+  assert.equal(sdk.extractSdkToolFragment(extraBetween), undefined, '锚点之间的内容必须严格匹配')
+})
+
+test('renderDiscoveredSdkSection: 输出标题与 fenced ts 代码块', () => {
+  const fragment = 'interface ToolArgsMap {\n  a: {};\n}\n\ninterface ToolOutputMap {\n  a: {};\n}'
+  const text = sdk.renderDiscoveredSdkSection('mcp__srv__a', fragment)
+  assert.equal(text, [
+    'Loaded deferred SDK binding for `mcp__srv__a` (extends `ToolArgsMap` and `ToolOutputMap` above):',
+    '',
+    '```ts',
+    fragment,
+    '```',
+  ].join('\n'))
+  assert.equal(sdk.SDK_DISCOVERED_PREFIX, 'tools:sdk:discovered:')
+})
+
+test('discoveredSdkWithdrawalNotice: 四种撤回原因各自给出准确话术，默认指向 tool_search', () => {
+  const name = 'mcp__srv__a'
+  assert.equal(
+    sdk.discoveredSdkWithdrawalNotice({ name, reason: 'evicted' }),
+    'The deferred SDK binding for "mcp__srv__a" is no longer loaded; call tool_search to load it again before calling it.',
+  )
+  assert.equal(
+    sdk.discoveredSdkWithdrawalNotice({ name, reason: 'evicted', toolName: 'find_tools' }),
+    'The deferred SDK binding for "mcp__srv__a" is no longer loaded; call find_tools to load it again before calling it.',
+  )
+  assert.equal(
+    sdk.discoveredSdkWithdrawalNotice({ name, reason: 'merged-to-base' }),
+    'The SDK binding for "mcp__srv__a" is now included in the base tools:sdk section; call it directly.',
+  )
+  assert.equal(
+    sdk.discoveredSdkWithdrawalNotice({ name, reason: 'removed' }),
+    'The deferred SDK binding for "mcp__srv__a" is no longer available in this session.',
+  )
+  assert.equal(
+    sdk.discoveredSdkWithdrawalNotice({ name, reason: 'non-ptc' }),
+    'The deferred PTC SDK binding for "mcp__srv__a" no longer applies outside PTC mode.',
+  )
+})
+
+test('withdrawStaleDiscoveredSdkSections: 差集补撤按原因与顺序生成，幂等且无命中时零分配', () => {
+  const sections = [
+    { name: 'tools:sdk', order: 5000, text: 'base' },
+    { name: 'tools:sdk:discovered:kept', order: 5001, text: 'live' },
+  ]
+  const context = {
+    mode: 'ptc',
+    requireDiscovery: true,
+    splitActive: true,
+    managed: new Map([['evicted', {}]]),
+    availableNames: new Set(['kept', 'evicted', 'resident']),
+    toolName: 'find_tools',
+    sdkOrder: 5000,
+  }
+  assert.equal(
+    sdk.withdrawStaleDiscoveredSdkSections(sections, ['tool-search:catalog'], context),
+    sections,
+    '没有 tools:sdk:discovered:* 活跃段时必须返回原引用',
+  )
+  const active = [
+    'tools:sdk:discovered:resident',
+    'tools:sdk:discovered:evicted',
+    'tools:sdk:discovered:gone',
+    'tools:sdk:discovered:kept',
+    'tool-search:catalog',
+  ]
+  const result = sdk.withdrawStaleDiscoveredSdkSections(sections, active, context)
+  assert.notEqual(result, sections)
+  const withdrawals = result.slice(sections.length)
+  assert.deepEqual(withdrawals.map((section) => section.name), [
+    'tools:sdk:discovered:evicted',
+    'tools:sdk:discovered:gone',
+    'tools:sdk:discovered:resident',
+  ])
+  assert.deepEqual(withdrawals.map((section) => section.replacement), [
+    'The deferred SDK binding for "evicted" is no longer loaded; call find_tools to load it again before calling it.',
+    'The deferred SDK binding for "gone" is no longer available in this session.',
+    'The SDK binding for "resident" is now included in the base tools:sdk section; call it directly.',
+  ])
+  for (const section of withdrawals) {
+    assert.equal(section.text, '')
+    assert.equal(section.interpolate, false)
+    assert.equal(section.order, 5001)
+  }
+  const idempotent = sdk.withdrawStaleDiscoveredSdkSections(result, active, context)
+  assert.equal(idempotent, result, '存活段与已构造撤回段都在场时必须返回原引用（幂等零分配）')
+
+  const native = sdk.withdrawStaleDiscoveredSdkSections(sections, ['tools:sdk:discovered:evicted'], {
+    ...context,
+    mode: 'native',
+  })
+  assert.equal(
+    native.at(-1).replacement,
+    'The deferred PTC SDK binding for "evicted" no longer applies outside PTC mode.',
+  )
+
+  const noOrderContext = { ...context, sdkOrder: undefined }
+  const orderedBySection = sdk.withdrawStaleDiscoveredSdkSections(
+    [{ name: 'tools:sdk', order: 6000, text: 'base' }],
+    ['tools:sdk:discovered:evicted'],
+    noOrderContext,
+  )
+  assert.equal(orderedBySection.at(-1).order, 6001, '未显式给 sdkOrder 时必须紧随 tools:sdk 段的 order')
+  const defaultOrder = sdk.withdrawStaleDiscoveredSdkSections(
+    [{ name: 'persona', text: 'x' }],
+    ['tools:sdk:discovered:evicted'],
+    noOrderContext,
+  )
+  assert.equal(defaultOrder.at(-1).order, 5001, '既无 sdkOrder 也无 tools:sdk 段时回退 5001')
+})
+
+test('splitSdkSections: 基础段不含受管工具，每个已发现受管工具独立成段', { skip: SPLIT_SKIP }, () => {
+  const schemas = [
+    splitSchema('resident_probe'),
+    splitSchema('tool_search'),
+    splitSchema('mcp__srv__alpha'),
+    splitSchema('mcp__srv__beta'),
+    splitSchema('mcp__srv__gamma'),
+  ]
+  const managed = managedMap(['mcp__srv__alpha', 'mcp__srv__beta', 'mcp__srv__gamma'])
+  const discovered = discoveredMap(['mcp__srv__alpha', 'mcp__srv__beta'])
+  const hostText = renderToolsSdk(schemas, 'function-body')
+  const result = sdk.splitSdkSections({
+    hostText,
+    schemas,
+    managed,
+    discovered,
+    activeSections: [],
+    render: renderToolsSdk,
+    programFormat: 'function-body',
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+  })
+  assert.equal(result.ok, true, `拆段失败：${result.reason}`)
+  assert.equal(result.baseText, renderToolsSdk(schemas.filter((entry) => !managed.has(entry.name)), 'function-body'),
+    '基础段必须逐字节等于宿主渲染的非受管子集')
+  assert.equal(result.baseText.includes('mcp__srv__alpha'), false)
+  assert.equal(result.baseText.includes('resident_probe'), true)
+  assert.equal(result.baseText.includes('tool_search'), true)
+  assert.deepEqual(result.sections.map((section) => section.name), [
+    'tools:sdk:discovered:mcp__srv__alpha',
+    'tools:sdk:discovered:mcp__srv__beta',
+  ])
+  for (const section of result.sections) {
+    assert.equal(section.order, 5001)
+    assert.equal(section.interpolate, false)
+    assert.equal(section.replacement, '')
+    assert.ok(section.text.includes('interface ToolArgsMap {'))
+    assert.ok(section.text.includes('interface ToolOutputMap {'))
+    assert.equal(section.text.includes('mcp__srv__gamma'), false, '未发现的受管工具不得出现在任何段')
+  }
+  assert.equal(result.sections[0].text.includes('mcp__srv__beta'), false, '单工具段不得串入其它工具')
+  assert.equal(result.sections[1].text.includes('mcp__srv__alpha'), false, '单工具段不得串入其它工具')
+})
+
+test('splitSdkSections: 特殊名称、Image 返回类型与含注释终止符的描述完整保留', { skip: SPLIT_SKIP }, () => {
+  const schemas = [
+    splitSchema('resident_probe'),
+    splitSchema('my-tool', { description: 'Closes a comment */ inside prose.' }),
+    splitSchema('mcp__srv__a'),
+    splitSchema('read_image', { output: { type: 'object', properties: { path: { type: 'string' } } } }),
+    splitSchema('cua', { output: { type: 'object', properties: { ok: { type: 'boolean' } } } }),
+  ]
+  const names = ['my-tool', 'mcp__srv__a', 'read_image', 'cua']
+  const managed = managedMap(names)
+  const result = sdk.splitSdkSections({
+    hostText: renderToolsSdk(schemas, 'function-body'),
+    schemas,
+    managed,
+    discovered: discoveredMap(names),
+    activeSections: [],
+    render: renderToolsSdk,
+    programFormat: 'function-body',
+    toolName: 'tool_search',
+  })
+  assert.equal(result.ok, true, `拆段失败：${result.reason}`)
+  const byName = new Map(result.sections.map((section) => [section.name, section.text]))
+  const myTool = byName.get('tools:sdk:discovered:my-tool')
+  assert.ok(myTool.includes('"my-tool":'), '非标识符名字必须保留带引号键')
+  assert.ok(myTool.includes('*/'), '描述中的注释终止符必须按宿主转义后保留')
+  assert.ok(myTool.includes('*\\/'), '宿主转义形式不得被破坏')
+  assert.equal(myTool.includes('mcp__srv__a'), false)
+  assert.ok(byName.get('tools:sdk:discovered:read_image').includes(': Image;'), 'read_image 返回类型必须是 Image')
+  assert.match(byName.get('tools:sdk:discovered:cua'), /: Image \| /, 'cua 返回类型必须保留 Image 联合')
+  assert.ok(byName.get('tools:sdk:discovered:mcp__srv__a').includes('mcp__srv__a:'))
+  assert.equal(result.sections.every((section) => section.order === 5001), true, '未给 sdkOrder 时默认紧随基础段')
+  // 手册前言本身用 `tools["my-tool"]` 举例，所以检查声明成员而不是裸名字。
+  assert.equal(result.baseText.includes('"my-tool":'), false)
+  assert.equal(result.baseText.includes('read_image:'), false)
+})
+
+test('splitSdkSections: 淘汰/断连/转常驻时按原因生成撤回段', { skip: SPLIT_SKIP }, () => {
+  const schemas = [splitSchema('resident_probe'), splitSchema('kept'), splitSchema('evicted')]
+  const managed = managedMap(['kept', 'evicted'])
+  const discovered = discoveredMap(['kept', 'resident_probe'])
+  const activeSections = [
+    'tools:sdk:discovered:kept',
+    'tools:sdk:discovered:gone',
+    'tools:sdk:discovered:resident_probe',
+    'tools:sdk:discovered:evicted',
+    'tool-search:catalog',
+  ]
+  const result = sdk.splitSdkSections({
+    hostText: renderToolsSdk(schemas, 'function-body'),
+    schemas,
+    managed,
+    discovered,
+    activeSections,
+    render: renderToolsSdk,
+    programFormat: 'function-body',
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+  })
+  assert.equal(result.ok, true, `拆段失败：${result.reason}`)
+  const byName = new Map(result.sections.map((section) => [section.name, section]))
+  assert.ok(byName.get('tools:sdk:discovered:kept')?.text.includes('interface ToolArgsMap {'))
+  const expectedReplacements = {
+    gone: 'The deferred SDK binding for "gone" is no longer available in this session.',
+    resident_probe: 'The SDK binding for "resident_probe" is now included in the base tools:sdk section; call it directly.',
+    evicted: 'The deferred SDK binding for "evicted" is no longer loaded; call tool_search to load it again before calling it.',
+  }
+  for (const [withdrawn, replacement] of Object.entries(expectedReplacements)) {
+    const section = byName.get(`tools:sdk:discovered:${withdrawn}`)
+    assert.ok(section, `${withdrawn} 必须生成撤回段`)
+    assert.equal(section.text, '')
+    assert.equal(section.interpolate, false)
+    assert.equal(section.order, 5001)
+    assert.equal(section.replacement, replacement)
+  }
+  assert.equal([...byName.keys()].some((name) => name === 'tool-search:catalog'), false, '非 SDK 动态段不归拆段处理')
+})
+
+test('splitSdkSections: managed 为空时基础段移除搜索入口，并撤回残留的已发现工具段', { skip: SPLIT_SKIP }, () => {
+  const schemas = [splitSchema('resident_probe'), splitSchema('tool_search'), splitSchema('mcp__srv__a')]
+  const hostText = renderToolsSdk(schemas, 'function-body')
+  const result = sdk.splitSdkSections({
+    hostText,
+    schemas,
+    managed: new Map(),
+    discovered: discoveredMap(['mcp__srv__a']),
+    activeSections: ['tools:sdk:discovered:mcp__srv__a'],
+    render: renderToolsSdk,
+    programFormat: 'function-body',
+    toolName: 'tool_search',
+  })
+  assert.equal(result.ok, true, `拆段失败：${result.reason}`)
+  assert.equal(result.baseText, renderToolsSdk(schemas.filter((entry) => entry.name !== 'tool_search'), 'function-body'))
+  assert.equal(result.baseText.includes('tool_search'), false, 'managed 为空时手册必须移除搜索入口')
+  assert.equal(result.baseText.includes('mcp__srv__a'), true, '关闭 defer 后工具恢复为常驻绑定')
+  const withdrawal = result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__srv__a')
+  assert.ok(withdrawal)
+  assert.equal(withdrawal.text, '')
+  assert.equal(
+    withdrawal.replacement,
+    'The SDK binding for "mcp__srv__a" is now included in the base tools:sdk section; call it directly.',
+  )
+
+  const noSearch = sdk.splitSdkSections({
+    hostText: renderToolsSdk([splitSchema('resident_probe')], 'function-body'),
+    schemas: [splitSchema('resident_probe')],
+    managed: new Map(),
+    discovered: new Map(),
+    activeSections: [],
+    render: renderToolsSdk,
+    programFormat: 'function-body',
+    toolName: 'tool_search',
+  })
+  assert.equal(noSearch.ok, true, '搜索入口不在 schemas 时不应失败')
+  assert.equal(noSearch.baseText, renderToolsSdk([splitSchema('resident_probe')], 'function-body'))
+  assert.deepEqual(noSearch.sections, [])
+})
+
+test('splitSdkSections: 前提自检失败/无 schema/渲染抛错返回对应原因', () => {
+  const schemas = [splitSchema('a'), splitSchema('b')]
+  const render = (list, format) => `render:${format}:${list.map((entry) => entry.name).join(',')}`
+  const hostText = render(schemas, 'function-body')
+  const base = {
+    schemas,
+    managed: managedMap(['b']),
+    discovered: discoveredMap(['b']),
+    activeSections: [],
+    render,
+    programFormat: 'function-body',
+    toolName: 'tool_search',
+  }
+  assert.equal(sdk.splitSdkSections({ ...base, hostText: `${hostText}!` }).reason, 'premise-mismatch')
+  assert.equal(sdk.splitSdkSections({ ...base, hostText }).reason, 'split-unsupported',
+    '前提通过但单工具输出不符合 0.3 布局时必须报告 split-unsupported')
+  assert.equal(sdk.splitSdkSections({ ...base, schemas: [], hostText }).reason, 'no-schemas')
+  assert.equal(sdk.splitSdkSections({ ...base, hostText, render: () => { throw new Error('boom') } }).reason, 'render-threw')
+  assert.equal(sdk.splitSdkSections({ ...base, hostText, render: undefined }).reason, 'render-threw')
+})
+
+test('splitSdkSections: 非 TS / Python / 异构渲染器返回 split-unsupported，且 programFormat 被转发', () => {
+  const schemas = [splitSchema('a'), splitSchema('b')]
+  const seen = []
+  const render = (list, format) => {
+    seen.push({ names: list.map((entry) => entry.name), format })
+    if (format === 'python') return `# python ${list.map((entry) => entry.name).join(',')}`
+    if (list.length === 1) return 'interface ToolArgsMap {}\n\ninterface ToolOutputMap {}\n'
+    return `ts:${list.map((entry) => entry.name).join(',')}`
+  }
+  const result = sdk.splitSdkSections({
+    hostText: render(schemas, 'python'),
+    schemas,
+    managed: managedMap(['b']),
+    discovered: discoveredMap(['b']),
+    activeSections: [],
+    render,
+    programFormat: 'python',
+    toolName: 'tool_search',
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.reason, 'split-unsupported')
+  assert.ok(seen.every((entry) => entry.format === 'python'), '所有渲染调用都必须转发 programFormat')
+  const weird = sdk.splitSdkSections({
+    hostText: render(schemas, 'function-body'),
+    schemas,
+    managed: managedMap(['b']),
+    discovered: discoveredMap(['b']),
+    activeSections: [],
+    render,
+    programFormat: 'function-body',
+    toolName: 'tool_search',
+  })
+  assert.equal(weird.ok, false)
+  assert.equal(weird.reason, 'split-unsupported')
+})
+
+test('splitSdkSections: cachedBase 命中跳过全集/基础渲染，renderDiscovered 接管单工具段', { skip: SPLIT_SKIP }, () => {
+  const schemas = [splitSchema('resident_probe'), splitSchema('mcp__srv__kept')]
+  const managed = managedMap(['mcp__srv__kept'])
+  const discovered = discoveredMap(['mcp__srv__kept'])
+  const programFormat = 'function-body'
+  const hostText = renderToolsSdk(schemas, programFormat)
+  const baseText = renderToolsSdk(schemas.filter((entry) => !managed.has(entry.name)), programFormat)
+  const calls = []
+  const render = (list, format) => {
+    calls.push(list.map((entry) => entry.name))
+    return renderToolsSdk(list, format)
+  }
+  const seen = []
+  const result = sdk.splitSdkSections({
+    hostText,
+    schemas,
+    managed,
+    discovered,
+    activeSections: [],
+    render,
+    programFormat,
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+    cachedBase: { fullText: hostText, baseText },
+    renderDiscovered: (name) => {
+      seen.push(name)
+      return `SECTION:${name}`
+    },
+  })
+  assert.equal(result.ok, true, `拆段失败：${result.reason}`)
+  assert.equal(result.baseText, baseText)
+  assert.deepEqual(calls, [], 'cachedBase 命中且单工具由钩子提供时不得重跑宿主渲染')
+  assert.deepEqual(seen, ['mcp__srv__kept'])
+  assert.equal(
+    result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__srv__kept').text,
+    'SECTION:mcp__srv__kept',
+  )
+
+  const mismatch = sdk.splitSdkSections({
+    hostText,
+    schemas,
+    managed,
+    discovered,
+    activeSections: [],
+    render,
+    programFormat,
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+    cachedBase: { fullText: `${hostText}!`, baseText },
+    renderDiscovered: () => 'unused',
+  })
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.reason, 'premise-mismatch')
+  assert.deepEqual(calls, [], '缓存原文不匹配时直接判 premise-mismatch，不再重跑全集渲染')
+
+  const unsupported = sdk.splitSdkSections({
+    hostText,
+    schemas,
+    managed,
+    discovered,
+    activeSections: [],
+    render,
+    programFormat,
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+    cachedBase: { fullText: hostText, baseText },
+    renderDiscovered: () => null,
+  })
+  assert.equal(unsupported.ok, false)
+  assert.equal(unsupported.reason, 'split-unsupported')
+  assert.deepEqual(calls, [], '单工具钩子返回 null 时不得回退重跑宿主渲染')
+})
+
+test('splitSdkSections: 前提失配与拆段失败返回规范化文本供缓存回填', { skip: SPLIT_SKIP }, () => {
+  const schemas = [splitSchema('resident_probe'), splitSchema('mcp__srv__kept')]
+  const managed = managedMap(['mcp__srv__kept'])
+  const discovered = discoveredMap(['mcp__srv__kept'])
+  const programFormat = 'function-body'
+  const canonicalFull = renderToolsSdk(schemas, programFormat)
+  const canonicalBase = renderToolsSdk([schemas[0]], programFormat)
+
+  const mismatch = sdk.splitSdkSections({
+    hostText: `${canonicalFull}!`,
+    schemas,
+    managed,
+    discovered,
+    activeSections: [],
+    render: renderToolsSdk,
+    programFormat,
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+  })
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.reason, 'premise-mismatch')
+  assert.equal(mismatch.fullText, canonicalFull, '前提失配必须带回规范化全集供缓存回填')
+  assert.equal(mismatch.baseText, canonicalBase, '前提失配时同时带回基础段供缓存回填')
+
+  const unsupported = sdk.splitSdkSections({
+    hostText: canonicalFull,
+    schemas,
+    managed,
+    discovered,
+    activeSections: [],
+    render: (list, format) => (
+      list.length === 1 && list[0]?.name === 'mcp__srv__kept'
+        ? '# unsupported single tool'
+        : renderToolsSdk(list, format)
+    ),
+    programFormat,
+    sdkOrder: 5000,
+    toolName: 'tool_search',
+  })
+  assert.equal(unsupported.ok, false)
+  assert.equal(unsupported.reason, 'split-unsupported')
+  assert.equal(unsupported.fullText, canonicalFull)
+  assert.equal(unsupported.baseText, canonicalBase)
 })

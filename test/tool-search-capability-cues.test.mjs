@@ -203,7 +203,8 @@ for (const presentation of ['native', 'ptc']) {
     assert.equal(value.matches[0].description, current.description, 'search still returns the full original description')
     assert.deepEqual(value.matches[0].parameters, current.parameters)
     const after = await host.assemble(host.agent, admission)
-    assert.doesNotMatch(cueOf(after).text, /OWN_IMAGE_PURPOSE_311/, 'loaded tool purpose must leave the deferred cue set')
+    assert.equal(cueOf(after).text, cue.text, 'cue 基于全量受管集，发现后保持字节稳定')
+    assert.ok(cueOf(after).text.includes(normal(paragraph(current.description))), '已发现工具的线索在 managed 移除前仍在')
     assert.match(host.guard(host.agent, admission, 'edit') ?? '', /^$/)
     const bound = host.tools.executable('edit', host.agent, admission)
     assert.ok(bound, 'original native/PTC binding must remain usable after load')
@@ -289,7 +290,7 @@ for (const presentation of ['native', 'ptc']) {
     assert.equal(found.matches[0].description, raw)
     assert.deepEqual(found.matches[0].parameters, parameters)
     assert.equal(host.guard(host.agent, admission, row.name), undefined)
-    noCue(await host.assemble(host.agent, admission))
+    assert.equal(cueOf(await host.assemble(host.agent, admission)).text, cue.text, '线索基于全量受管集，发现后保持字节稳定')
     const executable = host.tools.executable(row.name, host.agent, admission)
     assert.ok(executable, 'the original native/PTC binding remains callable after discovery')
     assert.deepEqual(await executable.execute({ SCHEMA_ONLY_CUES_311: 'verify' }, { agent: host.agent, toolSet: admission }), { executedTool: row.name })
@@ -395,7 +396,7 @@ test('cues are agent-scoped: a peer own-definition must not leak into another ag
   assert.ok(peerCue.includes(normal(paragraph(peerDescription))))
   assert.doesNotMatch(peerCue, /OWN_IMAGE_PURPOSE_311|GLOBAL_FILE_PURPOSE_311/)
   await host.search(host.agent, first, 'select:edit')
-  assert.doesNotMatch(cueOf(await host.assemble(host.agent, first)).text, /OWN_IMAGE_PURPOSE_311/)
+  assert.ok(cueOf(await host.assemble(host.agent, first)).text.includes(normal(paragraph(OWN))), '已发现工具线索保持稳定')
   assert.ok(cueOf(await host.assemble(peer, second)).text.includes(normal(paragraph(peerDescription))), 'one agent loading a name must not load it for its peer')
 })
 
@@ -418,21 +419,24 @@ test('the step-owned toolSet, not a fresh management union, determines condition
 })
 
 for (const presentation of ['native', 'ptc']) {
-  test(`capability cues ${presentation}: all loaded and disabled states suppress cues`, OPTIONS, async (t) => {
+  test(`capability cues ${presentation}: all loaded state keeps cues stable; disabled state suppresses them`, OPTIONS, async (t) => {
     const host = await createHost(t, { presentation })
     const admission = await host.admit()
-    cueOf(await host.assemble(host.agent, admission))
+    const initial = await host.assemble(host.agent, admission)
+    const initialCue = cueOf(initial).text
+    const initialCatalog = catalogOf(initial).text
     const names = BASE.map((row) => row.name)
     await host.search(host.agent, admission, `select:${names.join(',')}`)
     const loaded = await host.assemble(host.agent, admission)
-    noCue(loaded)
+    assert.equal(cueOf(loaded).text, initialCue, '全部发现后线索稳定保留')
+    assert.equal(catalogOf(loaded).text, initialCatalog, '全部发现后目录稳定保留')
     host.enable(false)
     const next = await host.admit()
     const disabled = await host.assemble(host.agent, next)
     noCue(disabled)
-    assert.equal(disabled.sections.some((section) => section.name === CATALOG), false)
+    assert.equal(disabled.sections.some((section) => section.name === CATALOG && section.text.trim() !== ''), false)
   })
-  test(`capability cues ${presentation}: restored v2 discovery metadata suppresses only previously loaded purposes`, OPTIONS, async (t) => {
+  test(`capability cues ${presentation}: restored v2 discovery metadata keeps stable cues and discovery state`, OPTIONS, async (t) => {
     const host = await createHost(t, { presentation })
     const admission = await host.admit()
     const value = await host.search(host.agent, admission, 'select:edit')
@@ -441,7 +445,7 @@ for (const presentation of ['native', 'ptc']) {
     const next = await host.admit()
     const restored = await host.assemble(host.agent, next)
     const cue = cueOf(restored)
-    assert.doesNotMatch(cue.text, /OWN_IMAGE_PURPOSE_311/)
+    assert.ok(cue.text.includes(normal(paragraph(OWN))), '已发现工具在 managed 移除前仍保留线索')
     assert.ok(cue.text.includes(normal(paragraph(BASE[1].description))))
     assert.equal(host.guard(host.agent, next, 'edit'), undefined, 'restored loading still obeys the original discovery contract')
     if (presentation === 'native') assert.ok(restored.tools.some((tool) => tool.name === 'edit'))
