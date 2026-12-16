@@ -25,6 +25,14 @@ test('the newest whats-new entry matches the package version', () => {
   assert.equal(WHATS_NEW[WHATS_NEW.length - 1].version, packageJson.version)
 })
 
+test('the latest update notice announces the localized plugin details page', () => {
+  const newest = WHATS_NEW[WHATS_NEW.length - 1]
+  const localizedEntry = newest.items.find(({ text }) => typeof text === 'object'
+    && /插件详情页.*中、英、俄本地化/.test(text.zh)
+    && /plugin details.*localized in Chinese, English and Russian/i.test(text.en))
+  assert.ok(localizedEntry, 'the current release notice must describe localized plugin details')
+})
+
 test('newest whats-new entry and its release notes describe the same things', async () => {
   // 发布闸门之二：`release.yml` 推 tag 时拿 `.github/release-notes/v<version>.md` 当 Release 正文，
   // 面板「更新提示」拿 WHATS_NEW——两处说的必须是同一件事。此前只测"文件存在"，于是可以把一条
