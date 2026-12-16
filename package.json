@@ -20,6 +20,7 @@
     "client:check": "node scripts/build-client.mjs --check"
   },
   "exports": {
+    "./locale/*.json": "./locale/*.json",
     "./typert": "./lib/typert.js",
     "./client": "./lib/client.js",
     ".": "./lib/index.js",
@@ -28,10 +29,12 @@
   "files": [
     "lib",
     "!lib/client",
+    "locale/*.json",
     "docs/*.md",
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
+    "README.ru.md",
     "LICENSE"
   ],
   "dependencies": {

@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.4-blue" alt="DSH >= 0.2.2-rc.4">
 </p>
 
-<p align="center"><b>中文</b> | <a href="README.en.md">English</a></p>
+<p align="center"><b>中文</b> | <a href="README.en.md">English</a> | <a href="README.ru.md">Русский</a></p>
 
 点右下角悬浮按钮或侧栏「工具箱」打开，面板浮在会话之上——改配置、看技能，都不打断正在进行的对话。三个能力面在同一个面板里切换：**MCP**、**技能**与**工具**。
 
