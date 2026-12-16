@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.4-blue" alt="DSH >= 0.2.2-rc.4">
 </p>
 
-<p align="center"><a href="README.md">中文</a> | <b>English</b></p>
+<p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="README.ru.md">Русский</a></p>
 
 Click the floating button or the sidebar's "Toolbox" entry: the panel floats above the session, so changing configuration or reading skills never interrupts the conversation you are in. Three ability panes live in the same panel — **MCP**, **skills** and **tools**.
 
@@ -163,7 +163,7 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 **The panel says "disabled" but the model reports `unknown tool "mcp__xxx__…"`.** That MCP is disabled, so it registers no tools. Enable it in the panel.
 
-**With "Deferred" on, can the model still find those tools?** Yes, just not by full visibility: the prompt carries a **name-only** catalog plus one line of guidance (no descriptions, no parameter schemas), and once `tool_search` finds a tool by keyword or `select:<exact name>`, its full schema enters the tool list and it becomes directly callable. Calling a not-yet-loaded tool from memory is refused, and the refusal hands back the **exact query string** to copy. Servers with only two or three tools save next to nothing (a guidance paragraph is still paid every turn); it pays off with many tools. To fall back to full injection everywhere: set `DSH_MCP_TOOL_SEARCH=off`. Note the "Deferred / Resident" chip on each row shows the **server default** (the group policy; without one it falls back to legacy `defer`, then the mode). Clicking it changes only that layer; per-tool overrides live on the Tools page and the chip shows "N overridden" next to it.
+**With "Deferred" on, can the model still find those tools?** Yes, just not by full visibility: the prompt carries a **name-only** catalog and, when available, brief excerpts from tool descriptions (not full descriptions or parameter schemas), and once `tool_search` finds a tool by keyword or `select:<exact name>`, its full schema enters the tool list and it becomes directly callable. Calling a not-yet-loaded tool from memory is refused, and the refusal hands back the **exact query string** to copy. Servers with only two or three tools save next to nothing (a guidance paragraph is still paid every turn); it pays off with many tools. To fall back to full injection everywhere: set `DSH_MCP_TOOL_SEARCH=off`. Note the "Deferred / Resident" chip on each row shows the **server default** (the group policy; without one it falls back to legacy `defer`, then the mode). Clicking it changes only that layer; per-tool overrides live on the Tools page and the chip shows "N overridden" next to it.
 
 **How do I defer a single server?** Every row carries a chip: "Resident" / "Deferred" is that server's **default** loading, and **clicking it writes the group policy** (not legacy `defer`). If "N overridden" appears next to it, the Tools page has set exceptions for that many tools; those do not follow the server default. "Defer all" above the list changes the same group default for every server in the current scope.
 

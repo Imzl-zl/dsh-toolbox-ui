@@ -108,6 +108,7 @@ const citationFiles = [
   ...filesIn('docs', /\.md$/),
   join(ROOT, 'README.md'),
   join(ROOT, 'README.en.md'),
+  join(ROOT, 'README.ru.md'),
 ]
   // 定义基准的测试不能参与被测的那次扫描：本文件里有 `约束 8b` 这类**反面样例**文字，
   // 把它们算进去就等于用自己的样例把自己判红（这条教训本仓库付过代价，见 PROGRESS 教训 5）。

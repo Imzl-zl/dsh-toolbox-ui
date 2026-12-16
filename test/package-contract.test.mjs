@@ -10,6 +10,7 @@ const client = await readFile(new URL('../lib/client.js', import.meta.url), 'utf
 const hostIndex = await readFile(new URL('../lib/index.js', import.meta.url), 'utf8')
 const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
 const readmeEn = await readFile(new URL('../README.en.md', import.meta.url), 'utf8')
+const readmeRu = await readFile(new URL('../README.ru.md', import.meta.url), 'utf8')
 // 深层设计（共享连接模型、连接状态语义、已知限制、依赖细节）单独成文，
 // README 只留使用路径；下面这些断言跟着内容走，就近检查。
 const designDoc = await readFile(new URL('../docs/design.md', import.meta.url), 'utf8')
@@ -69,7 +70,6 @@ test('package exposes one Web bundle entry', () => {
   // 但 **截图不随包**：README 里的相对路径会被 npm 改写到 raw.githubusercontent 渲染
   // （实测 7/7 张图正常），带进 tarball 只是白付 956KB。
   assert.equal(packageJson.files?.includes('docs/*.md'), true)
-  assert.equal(packageJson.files?.includes('README.en.md'), true)
   assert.equal(
     packageJson.files?.some((entry) => entry === 'docs' || entry.startsWith('docs/images')),
     false,
@@ -79,6 +79,23 @@ test('package exposes one Web bundle entry', () => {
   assert.equal((patch.match(/id: mcp-manager-ui/g) ?? []).length, 1)
   // 挂载名必须等于包名（改名后一起变）——不写字面量，从 package.json 推导。
   assert.equal((patch.match(new RegExp('name: ' + packageJson.name, 'g')) ?? []).length, 1)
+})
+
+test('plugin locales export a description and the matching README', async () => {
+  assert.equal(packageJson.exports?.['./locale/*.json'], './locale/*.json')
+  const details = { en: 'README.en.md', zh: 'README.md', ru: 'README.ru.md' }
+  for (const [language, detail] of Object.entries(details)) {
+    const file = new URL(`../locale/${language}.json`, import.meta.url)
+    const { meta } = JSON.parse(await readFile(file, 'utf8'))
+    assert.equal(meta.title, packageJson.name, language)
+    assert.match(meta.description, /\S/, language)
+    if (language === 'ru') {
+      assert.match(meta.description, /\p{Script=Cyrillic}/u, 'Russian locale description must contain Cyrillic text')
+    }
+    assert.equal(meta.detail, detail, language)
+    assert.ok(packageJson.files.includes(detail), detail)
+    assert.match(await readFile(new URL(`../${detail}`, import.meta.url), 'utf8'), /\S/, detail)
+  }
 })
 
 test('package declares the DSH compatibility window and pins development to a verified RC', () => {
@@ -309,7 +326,7 @@ test('the current release has a hand-written GitHub Release note', async () => {
 test('documentation targets the verified DSH and plugin releases', () => {
   // README.en.md / docs/installation.en.md 同样随包发布，一并纳入：它们原来不在清单里，
   // 所以英文版可以悄悄停在旧版本上（这次支持窗口收窄就差点漏掉一份）。
-  for (const document of [readme, readmeEn, installationGuide, installationGuideEn]) {
+  for (const document of [readme, readmeEn, readmeRu, installationGuide, installationGuideEn]) {
     // 从 DEV_BASELINE 推导，别硬编码：这里原本写死 /0\.1\.7-rc\.1/，于是 bump 基线时
     // 又多了第三个真源（前两个是 DEV_BASELINE 与锁文件版本）。
     assert.match(document, new RegExp(DEV_BASELINE_VERSION.replace(/\./g, '\\.')))
