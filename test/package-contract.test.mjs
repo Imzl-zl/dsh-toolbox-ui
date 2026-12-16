@@ -89,6 +89,9 @@ test('plugin locales export a description and the matching README', async () => 
     const { meta } = JSON.parse(await readFile(file, 'utf8'))
     assert.equal(meta.title, packageJson.name, language)
     assert.match(meta.description, /\S/, language)
+    if (language === 'ru') {
+      assert.match(meta.description, /\p{Script=Cyrillic}/u, 'Russian locale description must contain Cyrillic text')
+    }
     assert.equal(meta.detail, detail, language)
     assert.ok(packageJson.files.includes(detail), detail)
     assert.match(await readFile(new URL(`../${detail}`, import.meta.url), 'utf8'), /\S/, detail)
