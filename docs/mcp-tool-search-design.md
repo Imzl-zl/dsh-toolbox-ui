@@ -18,7 +18,8 @@
 - 名字与用途来自同一 PresentationSnapshot；缓存按实际 MCP 说明内容失效，命中也发布当前组装统计。`chars` / `budget` 仍仅表示名字目录，新增 `capabilityChars` / `capabilityCount` / `discoveryChars` 也不是完整请求或计费 token。
 - 呈现按变化频率分层。L1 会话基线层（`tool-search:guidance`、`tool-search:catalog`、`tool-search:capabilities`）以 `view.managed` 为唯一决定源，唯一激活判据是 `hasManaged = managed.size > 0`：目录导语明确已加载工具可直接调用、无需重搜；发现、重复搜与 LRU 淘汰都不改变这些段的字节。全部受管工具均已发现（`D = ∅`）时也不再清空引导、撤回目录/线索或从基础 `tools:sdk` 摘掉 `tool_search`。仅当 `managed` 为空时，才置空引导段、对曾 active 的目录/线索/增量段各发一次显式空文本撤回，并在 PTC 手册中移除搜索入口。非空 `tool-search:catalog` / `tool-search:capabilities` 与重开的 `tool-search:guidance` 显式带 `replacement: ''` 静默对齐；撤回段不设 `replacement`，由 0.3 宿主写入默认撤回提示。
 - DSH 0.3 PTC 使用 L2 单工具增量层：基础 `tools:sdk` 只渲染非受管工具并保持字节锁定；每个已发现受管工具独立产出 `tools:sdk:discovered:<name>`（位于基础段 order 之后），正文是从宿主 `render([schema], programFormat)` 提取并通过严格锚点校验的 `ToolArgsMap` / `ToolOutputMap` declaration merging 块。片段提取失败（非 TS 或格式漂移）记录 `SDK_SPLIT_UNSUPPORTED` 并安全回退到单段 `trimSdkText`；0.2.2 保持单段 `trimSdkText`，但同样采用 `hasManaged` 判据。
-- 显式撤回的状态真值住在 `discoveryProjection`（`stateVersion: 3`）：它从 `system/message` 的 `source.sections` 折叠 `activeSections`（`tool-search:catalog`、`tool-search:capabilities`、`tools:sdk:discovered:*`），支持空文本、`retired` 与 `source.reset`，无变化时返回原 state 引用；撤回提交后下一步不再重发，compaction rebuild 的新 head 只含当前存活段，不留空文本墓碑。不使用已废弃的同步会话事件读取 API。
+- DSH 0.3 内置 CUA 指引可跟随按需 `cua_run_code` 延迟：仅在 `computerUse.providerName === 'dsh-cua'` 且该 Agent 的所有 CUA 入口均按需、未发现时，在同一个 Agent key 的 `systemPrompt.section()` scope 注册同名空 section 遮住原始 CUA 文案；发现后 dispose 遮罩并让宿主逐字恢复其当前原文。不复制 CUA 安全/API 手册、不改权限或审批。无 durable projection/provider 身份时 fail-open 常驻。PTC 同程序搜索后立即调用会在 `computer-use:dsh-cua` 真正被 `system/message` 准入前被 guard 拒绝，指导它结束程序并等待下一次顶层请求；一旦完整 section 进入当前 Session 提示词头部，`cuaGuidanceLoaded` 就固定为 true，LRU 淘汰不会重新注入；compact/rebuild 若不再包含该段则清除该事实。提示词覆盖在 Agent 创建、宿主 section registry 变化与 ToolLoading live-write 上同步，特定 Agent 生命周期随其 scope 释放。
+- 显式撤回状态真值住在 `discoveryProjection`（`stateVersion: 4`）：它从 `system/message` 的 `source.sections` 折叠 `activeSections`（`tool-search:catalog`、`tool-search:capabilities`、`computer-use:dsh-cua`、`tools:sdk:discovered:*`），并在完整 CUA section 被 `system/message` admitted 时置位 `cuaGuidanceLoaded`；支持空文本、`retired` 与 `source.reset`，无变化时返回原 state 引用。撤回提交后下一步不再重发，compaction rebuild 的新 head 只含当前存活段，不留空文本墓碑。不使用已废弃的同步会话事件读取 API。
 - 单工具 SDK 撤回话术由 `discoveredSdkWithdrawalNotice` 单一真值按事实分流：`evicted`（仍在延迟池与绑定中，仅退出 discovered）、`merged-to-base`（关闭 defer / 转为常驻 / `requireDiscovery: false` / 回退单段 / premise-mismatch）、`removed`（断连、移除或本步不准入）、`non-ptc`（PTC→Native 或非 PTC 模式），不再在工具已并回基础段或已消失时误导模型再调搜索入口。
 - 统一防漏撤由 `withdrawStaleDiscoveredSdkSections` 在最终 sections 上做差集补撤：`splitSdkSections` 与 `presentAssembly` 共用同一撤回原因判定；`presentAssembly` 在 `trimSdk` 之后无条件执行一次（覆盖未执行拆段、拆段成功幂等跳过、回退单段、前提失配、抛错与 PTC→Native 切换），无命中或差集为空时返回原数组引用（零分配）。协议前缀 `SDK_DISCOVERED_PREFIX` 归零内部依赖的 `tool-search-state.js` 所有，`tool-search-sdk.js` 导入并 re-export，状态层不再反向依赖渲染层。
 - SDK 拆段使用稳态缓存：运行时按 `(revision, mode, language, programFormat, toolName)` 缓存基础段 `{ fullText, baseText }`（32 条 FIFO），按 `(revision, mode, language, 实际 format, name)` 缓存单工具最终段正文或提取失败 `null`（512 条 FIFO），并按 agent 缓存回退单段最终文本（16 条 FIFO，键含 `revision/mode/language/programFormat/toolName/state.version`）。前提失配与拆段失败会把已渲染的规范化全集/基础段回填缓存，`trimSdkText` 支持复用已校验的 `cachedFullText` 跳过全集重渲染。稳态重复组装（含前提持续失配与 `split-unsupported` 回退单段路径）不调用宿主 `render`，连续发现只对新发现工具或新回退文本各渲染一次；`revision` 变化后立即重建缓存。
@@ -28,7 +29,7 @@
 
 - `select:` 的全名、裸名和可还原的连接写法按解析后的完整工具名合并；不同工具仍分别返回，未命中的请求仍明确标出。批次保护只数实际返回的不同定义。
 - 现代宿主不保留本次实际注册的 ToolSearch 引导时（例如 `complete: true`），不追加目录、用途提示或 PTC 手册。只有同一步准入中被宿主完整声明的定义才无需再经本插件发现，其他宿主守卫不变。全部准入定义都已直发时撤掉本插件的 native 搜索入口；PTC 或宿主仍延迟的工具保留显式搜索路径。旧宿主在 waterfall 后自行恢复独占段，既有加载行为不改。
-- 完整发现集恢复仍从会话投影读取 v2 的有序替换快照，并同时恢复投影的 `activeSections`（`stateVersion: 3`），累计快照仅存于结果 meta。投影缺席或失败时，native 只从成功派生回执恢复近期、最多 `maxDiscovered` 个新发现；会忽略结构损坏的回执，不承诺还原淘汰或工具使用顺序。PTC 嵌套派发不在派生消息中，没有这条备用路径。
+- 完整发现集恢复仍从会话投影读取 v2 的有序替换快照，并同时恢复投影的 `activeSections` / `cuaGuidanceLoaded`（`stateVersion: 4`），累计快照仅存于结果 meta。投影缺席或失败时，native 只从成功派生回执恢复近期、最多 `maxDiscovered` 个新发现；会忽略结构损坏的回执，不承诺还原淘汰或工具使用顺序。PTC 嵌套派发不在派生消息中，没有这条备用路径。
 - 现代投影在 `register()` 的 thenable 交付有效句柄后才算就绪，即使 thenable 本身可调用也一样。异步装配和搜索等待终态；同步守卫在等待期间不会把暂时读不到当成永久空状态。清理可等待注册与释放；旧版同步 disposer 保持同步。
 - PTC 回执和守卫指向 `run_code` 内的 SDK 绑定（如 `await tools["<exact name>"](args)`）。签名继续用宿主的类型渲染，只合并布局换行，不修改键或枚举字面量。native 保留按确切名称直调的指引。
 - `tool_search` 新增显式 `mode: "browse"`：query 可省略，也可按词过滤；server 精确限定当前 MCP owner，cursor 延续当前会话/版本/过滤的页面。返回完整名字、来源原文短用途和前十个声明参数名（含本地引用/组合对象分支）；不是完整 schema、不加载或执行，也不会清空 v2 恢复状态。说明不足返回 null，完整定义仍可经 `select:` 读取。无外部事实或操作需求时可直接回答，探索足够即停止，不要求遍历所有页。
@@ -200,9 +201,9 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 插件安装（一次）
   ├─ ctx.tools.register({ name: "tool_search", ... })          # 全局注册搜索工具
   ├─ ctx.systemPrompt.section(promptSection('tool-search:guidance', …))   # 静态总则（interpolate:false）
-  └─ ctx.on('system-prompt/assemble', …, { prepend: true })    # 唯一的订阅
-     # 不需要 agent/created 预热、tools/change 脏标记、agent/disposed 清理：
-     # 视图按 revision 自愈，标志是要人记得置的，漏置就是静默失配（见 §12 #5）
+  └─ system-prompt/assemble 呈现接入（0.3 waterfall / 0.2 assemble 装饰桥）
+      # ToolSearch 通用视图按 revision 自愈，不订阅 agent/created 预热 / tools/change 脏标记；
+      # 唯一的例外是 DSH 0.3 first-party CUA section override 的 Agent 生命周期同步（见上方当前契约）。
 
 每次组装（agent-loop 每步都调 assemble）
   └─ viewFor(agent)：读 schemas(agent) → 算 revision → 不变就复用缓存，变了才 buildToolSearchView
@@ -301,7 +302,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 - **子 agent 独立**：子 agent 继承同一 assembly 过滤（waterfall 按 assembly 的 context.agent 跑），发现集独立——它用到的工具自己搜一遍
 - **PTC 模式**：assembly 遮罩需同步整形 `tools:sdk` section（参考实现的 `shapeSdkSection`）。**未补，因此 PTC 部署下本功能整体不装配**并在日志明说。
   **第九轮修订（推翻本条的两处论据）**：① "半失效（模型看着完整 schema 却调用即错）"**不成立**——PTC 下模型的**原生函数清单里只有 `run_code`**（`wireSchemas` 过滤到一条），模型**没有机会**发出 model-direct 调用；而 `run_code` 内的**嵌套派发**（`parent: exec.token`）**绕过 `collapses` 却走完整管线含 guard**，所以 `tool_search` 与 guard 在 PTC 下**都能用**。真正坏的只有"省上下文"这一项。② "PTC 部署下整体不装配"只覆盖**部署级** ptc（判据读 `modeFor()` 不传 scope）；preset 可以**按 agent** 声明 ptc，那种组合会**照装并倒贴**（实测 +3181 字符/请求，出货 preset 两步可达）。修法见 §12.6 与 OPEN-ITEMS 的 O6：**裁 `tools:sdk` 文本**（实测整体真省 3688 字符），失败兜底退成 per-agent inert view。
-- **`agent/created` 监听器必须吞错**：宿主把该串行监听器的抛错当作否决这次会话创建（dsh-agent:472）。**已通过删订阅解决**——预热是冗余的（assemble 必定早于第一次模型请求，guard 必定早于第一次工具执行），删掉它比给它加 try/catch 更彻底。剩下的 assemble / guard / execute 三个入口共用同一个 fail-open 边界：视图算不出来就退回全量可见并记账，绝不让抛错逃进宿主。
+- **`agent/created` 监听器不能否决会话创建**：宿主把其串行监听器的抛错当作创建失败（dsh-agent 契约）。项目连接挂载器与 CUA scoped guidance 对齐都必须吞错/记诊断或 fail-open；ToolSearch 的 schema 视图仍不依赖创建期预热，按 revision 自愈。assemble / guard / execute 的视图失效继续退回全量可见并记账，绝不让抛错逃进宿主。
 - **`tool_search` 作为新全局工具的审批面**：某些权限模式下首次调用可能弹审批；描述里写清用途可降低困扰。
 - **模型不搜就调**：DSH 是模型无关的 harness（DeepSeek 及第三方模型），指令遵循弱的模型可能无视搜索、凭记忆调延迟工具。缓解：guard 拒绝里带**确切查询串**（模型照抄即可）+ 目录里列出全部真名；**默认开启前必须用真实模型阵容实测**；观测靠工具调用日志。
 - **agent-less 执行**：搜索工具拿不到作用域时显式失败，禁止"返回 schema 但不掀罩"的静默半生效。

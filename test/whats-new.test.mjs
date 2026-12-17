@@ -25,12 +25,12 @@ test('the newest whats-new entry matches the package version', () => {
   assert.equal(WHATS_NEW[WHATS_NEW.length - 1].version, packageJson.version)
 })
 
-test('the latest update notice announces the localized plugin details page', () => {
+test('the latest update notice announces deferred Computer Use guidance', () => {
   const newest = WHATS_NEW[WHATS_NEW.length - 1]
-  const localizedEntry = newest.items.find(({ text }) => typeof text === 'object'
-    && /插件详情页.*中、英、俄本地化/.test(text.zh)
-    && /plugin details.*localized in Chinese, English and Russian/i.test(text.en))
-  assert.ok(localizedEntry, 'the current release notice must describe localized plugin details')
+  const cuaEntry = newest.items.find(({ text }) => typeof text === 'object'
+    && /Computer Use.*按需|CUA.*按需/.test(text.zh)
+    && /Computer Use.*on demand/i.test(text.en))
+  assert.ok(cuaEntry, 'the current release notice must describe deferred CUA guidance')
 })
 
 test('newest whats-new entry and its release notes describe the same things', async () => {

@@ -62,6 +62,7 @@
 - **跨工作区搬运**：把本项目的 MCP 复制到另一个已注册工作区（在宿主内完成，凭据不经过浏览器），或导出成 JSON 备份 / 分享
 - **工具分组与批量**：「工具」页全页可多选（内置 / MCP / 其他）；动作条对勾选集合或当前筛选结果一键设常驻/按需/跟随，可一步撤销；「存为分组」把这一批保存成自定义分组（组级默认 + 逐工具例外，新成员自动继承）。分组写在 profile patch 的 `config.customGroups`，是全局配置，项目作用域只读
 - **工具延迟加载（ToolSearch）**：让某个服务器的工具不再每轮常驻上下文——模型先看到一份**只列工具名**的目录，用内置的 `tool_search` 搜到（关键词或 `select:<确切名字>`）之后，完整参数 schema 才进它的工具列表并可直接调用。默认不开：行上的「延迟 / 全量」芯片改的是**整台默认**（写组级策略），模型实际看到多少还要看工具页里的逐工具覆盖；环境变量 `DSH_MCP_TOOL_SEARCH=off` 整体退回全量注入。选成「按需」的工具，模型要先经 `tool_search` 拿到 schema 才能用；没有可搜的工具时搜索入口本身不出现。机制的三个上限在工具页**顶部**的「搜索设置」里调，写进 profile patch 的 `config.toolSearch`。工具名看不懂时，模型可用 `mode: "browse"` 按页查看当前来源的用途和声明参数名，再按确切名字加载；浏览只看元数据，不自动加载或执行。此能力只需插件本身，不要求下载 embedding 模型或另外配置服务
+- **DSH 0.3 Computer Use 说明按需加载**：将内置 `cua_run_code` 设为「按需」时，首次请求不再带整段桌面 API 手册；搜索发现后，下一个顶层模型请求先收到宿主原版完整说明，才放行桌面调用。它只改变说明何时进入上下文，不会改桌面授权、审批或沙箱。
 
 **工具面**
 
@@ -99,10 +100,10 @@
 
 ```sh
 # 推荐：npm 安装 —— 之后 `dsh plugin update` 在 ^2.x 内自动升小版本
-dsh plugin --profile web add dsh-toolbox-ui@^2.0.3
+dsh plugin --profile web add dsh-toolbox-ui@^2.0.4
 
 # 或固定 GitHub release tag（不自动跨版本，升级要换 tag 重新 add）
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.3
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.4
 ```
 
 装完**重启 `dsh web`**。卸载（不会删除 profile 里已有的 MCP 条目）：
@@ -121,7 +122,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 面板顶部有新版时会显示可关闭的提示条，点「升级」走 DSH 官方的 pluginManager。
 
-> 从 `1.x` 升到 2.0.0 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.0.3`。本版支持窗口是 `>=0.2.2-rc.4 <0.4.0`，`0.2.1` 及更早的宿主不再支持——那批用户留在 npm 上的 `1.16.4`。
+> 从 `1.x` 升到 2.0.0 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.0.4`。本版支持窗口是 `>=0.2.2-rc.4 <0.4.0`，`0.2.1` 及更早的宿主不再支持——那批用户留在 npm 上的 `1.16.4`。
 
 > ⚠️ **1.6.1 及更早的版本不会提示 1.6.2 及之后的新版。** 它们的更新检查读的是本仓库的 release feed，而那段时间该 feed 的 latest 被另一条产品线（已冻结在 1.5.5 的旧包）占着，于是永远显示「已是最新」。这个缺陷在 1.6.2 修掉了（改成查**本包在 npm 上的 latest**），修复只能装在新版里——所以请**手动升一次**，之后就恢复正常：
 >

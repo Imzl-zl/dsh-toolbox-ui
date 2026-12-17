@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
-import { installAgentRuntime } from '../lib/workspace-runtime.js'
+import { installAgentRuntime, resyncAllLiveAgents, setToolSearchRuntimeProvider } from '../lib/workspace-runtime.js'
 import { projectMcpServers } from '../lib/workspace-runtime.js'
 import { agentToolLoadingPolicy, setAgentToolLoadingPolicy } from '../lib/workspace-runtime.js'
 // Internal-flow fixtures expose stable identities at bare and resolved URLs.
@@ -545,6 +545,26 @@ test('agent runtime decorator composes create/resume and applies workspace scope
     // agent 创建不被 mcp 模块加载失败阻断。
     assert.equal(typeof created.setup, 'function')
   } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('resyncAllLiveAgents calls the shared ToolSearch runtime to reconcile CUA prompt scopes', async () => {
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  try {
+    installAgentRuntime(fixture.ctx)
+    const created = fixture.agentsService.create({ setup: undefined })
+    await created.setup(fixture.agentCtx, fixture.agentCtx.sessionAgent)
+    const calls = []
+    setToolSearchRuntimeProvider(fixture.ctx, {
+      nativeDeferralFor: (agent) => ({ mode: 'native', deferred: new Set() }),
+      syncCuaGuidanceFor: (agent) => calls.push(agent),
+    })
+
+    resyncAllLiveAgents(fixture.ctx)
+    assert.deepEqual(calls, [fixture.agentCtx.sessionAgent], 'live policy sync must reach the exact Agent runtime')
+  } finally {
+    setToolSearchRuntimeProvider(fixture.ctx, undefined)
     await fixture.cleanup()
   }
 })
@@ -2738,7 +2758,6 @@ test('synchronous MCP startup failure releases the newly created scope', async (
     assert.match(workspaceMountErrorsView(fixture.wsRoot)[0].error, /synchronous start failure/)
   } finally { await fixture.cleanup() }
 })
-
 
 
 
