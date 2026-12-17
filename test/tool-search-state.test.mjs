@@ -287,21 +287,22 @@ test('foldEvent: apply 恒返回状态对象（写成 undefined 会把状态设�
 test('discoveryProjection: 定义面符合宿主契约，状态是纯 JSON', () => {
   const projection = discoveryProjection({ z, toolName: 'tool_search', max: 100 })
   assert.equal(projection.key, PROJECTION_KEY)
-  // 折叠语义变更（新增 activeSections）必须前进版本，旧持久化行才会作废并从头折叠。
-  assert.equal(projection.stateVersion, 3)
+  // 折叠语义变更（新增 activeSections 与 CUA 指引准入事实）必须前进版本，旧持久化行才会作废并从头折叠。
+  assert.equal(projection.stateVersion, 4)
   assert.equal(projection.wire, undefined, '内部投影不暴露给客户端（无 wire 重载）')
   assert.equal(typeof projection.init, 'function')
   assert.equal(typeof projection.apply, 'function')
   // stateSchema 是宿主的两处校验入口：从持久化行恢复时 parse 一次。
-  assert.deepEqual(projection.stateSchema.parse({ discovered: ['a'], activeSections: [] }), { discovered: ['a'], activeSections: [] })
+  assert.deepEqual(projection.stateSchema.parse({ discovered: ['a'], activeSections: [], cuaGuidanceLoaded: false }), { discovered: ['a'], activeSections: [], cuaGuidanceLoaded: false })
   assert.deepEqual(
     projection.stateSchema.parse({
       protocol: 'dsh-tool-search/v2',
       discovered: ['a'],
       seq: 7,
       activeSections: ['tool-search:catalog'],
+      cuaGuidanceLoaded: false,
     }),
-    { protocol: 'dsh-tool-search/v2', discovered: ['a'], seq: 7, activeSections: ['tool-search:catalog'] },
+    { protocol: 'dsh-tool-search/v2', discovered: ['a'], seq: 7, activeSections: ['tool-search:catalog'], cuaGuidanceLoaded: false },
   )
   assert.throws(() => projection.stateSchema.parse({ discovered: ['a'] }), 'activeSections 是纯 JSON 必填字段')
   assert.throws(() => projection.stateSchema.parse({ discovered: 'nope', activeSections: [] }))
@@ -309,6 +310,7 @@ test('discoveryProjection: 定义面符合宿主契约，状态是纯 JSON', () 
   // 空日志的初始状态必须是可 JSON 往返的（宿主按纯 JSON 持久化）。
   const state = projection.init({}, 0)
   assert.deepEqual(state.activeSections, [], '初始活跃动态段集合为空')
+  assert.equal(state.cuaGuidanceLoaded, false)
   assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
 })
 
@@ -333,13 +335,14 @@ const systemEvent = ({ sections, content, reset = false, seq = 10 }) => ({
   },
 })
 
-test('isManagedDynamicSection: 只追踪目录、能力线索与单工具 SDK 增量段', () => {
+test('isManagedDynamicSection: 追踪 ToolSearch 动态段与 CUA 指引的实际准入状态', () => {
   const isManaged = stateModule.isManagedDynamicSection
   assert.equal(typeof isManaged, 'function')
   for (const name of [
     'tool-search:catalog',
     'tool-search:capabilities',
     'tools:sdk:discovered:mcp__srv__a',
+    'computer-use:dsh-cua',
   ]) assert.equal(isManaged(name), true, `${name} 必须在追踪集合内`)
   for (const name of [
     'tool-search:guidance',
@@ -351,6 +354,38 @@ test('isManagedDynamicSection: 只追踪目录、能力线索与单工具 SDK �
     null,
     42,
   ]) assert.equal(isManaged(name), false, `${String(name)} 不在追踪集合内`)
+})
+
+test('foldEvent: CUA guidance becomes loaded on full-section admission, stays for the Session, and resets at prompt rebuild', () => {
+  const opts = { toolName: 'tool_search', max: 100 }
+  let state = { protocol: 'dsh-tool-search/v2', discovered: [], activeSections: [], cuaGuidanceLoaded: false }
+  state = stateModule.foldEvent(state, systemEvent({
+    seq: 1,
+    sections: [{ name: 'computer-use:dsh-cua', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: 'Full CUA guidance' }],
+  }), opts)
+  assert.equal(state.activeSections.includes('computer-use:dsh-cua'), true)
+  assert.equal(state.cuaGuidanceLoaded, true, 'admission of the full named section is the durable call-gate fact')
+
+  state = stateModule.foldEvent(state, toolResult(v2(['cua_run_code']), { seq: 2 }), opts)
+  assert.equal(state.cuaGuidanceLoaded, true, 'tool discovery keeps the already admitted instructions loaded')
+
+  state = stateModule.foldEvent(state, systemEvent({
+    seq: 3,
+    sections: [{ name: 'computer-use:dsh-cua', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: '' }],
+  }), opts)
+  assert.equal(state.activeSections.includes('computer-use:dsh-cua'), false, 'explicit withdrawal clears current admission')
+  assert.equal(state.cuaGuidanceLoaded, true, 'once admitted after discovery, do not re-inject after LRU churn')
+
+  state = stateModule.foldEvent(state, systemEvent({
+    seq: 4,
+    reset: true,
+    sections: [{ name: 'tools:sdk', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: 'SDK without CUA guidance' }],
+  }), opts)
+  assert.equal(state.activeSections.includes('computer-use:dsh-cua'), false)
+  assert.equal(state.cuaGuidanceLoaded, false, 'compaction/rebuild invalidates admission if the rebuilt head omits CUA guidance')
 })
 
 test('foldActiveSections: append 记入、空文本撤回移出、retired 移出、reset 清空重建', () => {

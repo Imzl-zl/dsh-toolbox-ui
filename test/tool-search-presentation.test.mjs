@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deferredOf, maskSection, presentAssembly, visibleTools } from '../lib/tool-search-presentation.js'
+import { deferredOf, maskSection, presentAssembly, shouldDeferComputerUseGuidance, visibleTools } from '../lib/tool-search-presentation.js'
 
 // 0.3：追加段必须带显式 order（宿主做严格 JSON 校验，undefined 会让整轮失败）。
 const OPTIONS = { guidanceSection: 'tool-search:guidance', catalogSection: 'tool-search:catalog', capabilitySection: 'tool-search:capabilities', catalogOrder: 150, capabilityOrder: 145 }
@@ -10,6 +10,7 @@ function snapshot({
   managed = ['mcp__srv__a', 'mcp__srv__b'],
   discovered = [],
   requireDiscovery = true,
+  cuaGuidanceLoaded = false,
   activeDynamicSections = [],
   availableToolNames,
 } = {}) {
@@ -17,7 +18,7 @@ function snapshot({
     mode,
     config: { toolName: 'tool_search', requireDiscovery },
     view: { managed: new Map(managed.map((name) => [name, { name }])), catalog: new Map() },
-    state: { discovered: new Map(discovered.map((name, index) => [name, index])) },
+    state: { discovered: new Map(discovered.map((name, index) => [name, index])), cuaGuidanceLoaded },
     activeDynamicSections,
     ...(availableToolNames === undefined ? {} : { availableToolNames }),
   }
@@ -31,6 +32,38 @@ const handlers = (overrides = {}) => ({
 const assembly = () => ({
   sections: [{ name: 'persona', text: 'x' }, { name: 'tool-search:guidance', text: 'deferred tools exist' }],
   contexts: [],
+})
+
+test('CUA section is deferred only when every available CUA entry is deferred and undiscovered', () => {
+  const onlyProgramTool = snapshot({
+    managed: ['cua_run_code'],
+    availableToolNames: new Set(['cua_run_code']),
+  })
+  assert.equal(shouldDeferComputerUseGuidance(onlyProgramTool), true)
+
+  assert.equal(shouldDeferComputerUseGuidance(snapshot({
+    managed: ['cua_run_code'],
+    availableToolNames: new Set(['cua', 'cua_run_code']),
+  })), false, '另一个常驻 CUA 入口存在时保留完整说明')
+  assert.equal(shouldDeferComputerUseGuidance(snapshot({
+    managed: ['cua_run_code'],
+    discovered: ['cua_run_code'],
+    availableToolNames: new Set(['cua_run_code']),
+  })), false, '工具发现后说明必须恢复')
+  assert.equal(shouldDeferComputerUseGuidance(snapshot({
+    managed: ['cua_run_code'],
+    availableToolNames: new Set(['cua_run_code']),
+    requireDiscovery: false,
+  })), false, '关闭发现守卫时不得隐藏操作说明')
+  assert.equal(shouldDeferComputerUseGuidance(snapshot({
+    managed: ['cua_run_code'],
+    availableToolNames: new Set(['cua_run_code']),
+    cuaGuidanceLoaded: true,
+  })), false, '完整说明首次进入本会话后不再因 LRU 重复注入')
+  assert.equal(shouldDeferComputerUseGuidance(snapshot({
+    managed: ['mcp__srv__a'],
+    availableToolNames: new Set(['mcp__srv__a']),
+  })), false, '没有 CUA 入口时不触碰任何 section')
 })
 
 test('deferredOf / visibleTools / maskSection：三处共用同一条集合语义', () => {

@@ -6,6 +6,7 @@
 //
 // profile 目录就是 tmp 里的那一份（`cordis.yml` + `cordis.patch.yml` + `package.json`），
 // `profileContext` 由夹具 provide——这正是生产启动器给插件的东西。
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -133,13 +134,13 @@ export async function createLoaderHost(patchBody, { profileParent = tmpdir() } =
   await ctx.plugin(ToolRuntime)
   // 0.3 的真实组合里一定有工具注册根（dsh-base 挂 native registry）；本夹具少了它，
   // `tools.getAll()` 就会抛 TOOL_REGISTRY_UNAVAILABLE——那是夹具缺件，不是产品行为。
-  // 0.2 腿没有这个包（那一代由 tool-executor-native 提供注册根），所以只在包存在时挂：
-  // 只有"模块不存在"才跳过，其它加载错误必须原样抛出（不拿宽 catch 造绿）。
-  try {
+  // 0.2 腿没有这个包（那一代由 tool-executor-native 提供注册根），所以判断必须针对
+  // **当前测试树自身**；裸 import 在矩阵腿会继续向上爬进 checkout 的 node_modules，
+  // 把 0.3 的 NativeRoot 混进 0.2.2 后以 `tools.setRoot is not a function` 假红。
+  const nativeRootManifest = join(process.cwd(), 'node_modules', '@deepseek-ai', 'dsh-tool-registry-native', 'package.json')
+  if (existsSync(nativeRootManifest)) {
     const NativeRoot = await import('@deepseek-ai/dsh-tool-registry-native')
     await ctx.plugin(NativeRoot)
-  } catch (error) {
-    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error
   }
   const tools = ctx.get('tools')
   if (!tools) throw new Error('ToolRuntime 未激活')
@@ -169,4 +170,3 @@ export async function createLoaderHost(patchBody, { profileParent = tmpdir() } =
     },
   }
 }
-

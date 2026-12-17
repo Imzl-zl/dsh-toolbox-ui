@@ -1,0 +1,30 @@
+# Defer first-party CUA guidance through its Agent-owned section
+
+Status: implemented
+
+## Problem
+
+DSH 0.3 registers the Computer Use tool entry and the long `computer-use:dsh-cua` instructions as separate scoped contributions. ToolSearch already deferred `cua_run_code`, but the independent instructions remained in every initial prompt. Hiding the text in `system-prompt/assemble` would technically work, but DSH's installed plugin practices explicitly forbid using that event to add or remove tools or text.
+
+## Decision
+
+On DSH 0.3, when the first-party `dsh-cua` provider is active and every CUA entry available to an Agent is deferred and undiscovered, register an empty same-name prompt section in a second scope with that Agent key. Dispose only that override when policy/discovery changes; DSH then reveals the provider's current original text. Gate CUA execution until the full CUA section has been admitted to the durable Session projection. Once admitted, the guidance stays available for that Session even if the LRU later evicts the tool.
+
+## Alternatives considered
+
+1. Rewrite the CUA section in `system-prompt/assemble`.
+   - The strongest reason: the waterfall runs per request and directly yields the final prompt presentation.
+   - Why rejected: DSH's installed plugin practices prohibit using that event to add/remove text or tools, and a duplicate CUA policy would bypass the section registry's ownership semantics.
+2. Copy the 17K CUA manual into ToolSearch or rebuild it from method signatures.
+   - The strongest reason: the text would be available to the plugin without Host registry ordering.
+   - Why rejected: the manual is provider/runtime/platform-config dependent and contains safety and disruption guidance. A copy can silently omit or stale those rules, so the plugin must reveal the Host's original section instead.
+3. Add a general Host tool-to-guidance association API.
+   - The strongest reason: a stable cross-plugin contract would avoid knowing the first-party section identity.
+   - Why rejected for this issue: no such API exists in the supported Host window and only one consumer is evidenced; the Agent-scoped named section mechanism already supplies exact ownership and disposal.
+
+## Consequences
+
+- Benefit: DSH 0.3 sessions that defer all CUA entry tools omit the long manual until the model has discovered CUA; the exact Host-generated text and permission behavior remain authoritative.
+- Benefit: a PTC program cannot use a freshly discovered CUA entry before a subsequent request has actually admitted the instructions. Policy changes made after request assembly cannot race the guard.
+- Cost: the integration is intentionally scoped to the first-party DSH 0.3 `dsh-cua` provider and its `computer-use:dsh-cua` section; other Computer Use providers retain their own behavior.
+- Cost: the internal projection state advances to version 4 and replays the Session log once to derive whether the current head has admitted CUA guidance. A Host prompt rebuild that omits CUA resets this admission fact. Previously committed prompt text remains in historical Session messages until normal Host compaction; this change does not erase it retroactively.

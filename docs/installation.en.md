@@ -25,14 +25,14 @@ The development baseline tracks the latest verified RC and mirrors every peer de
 Installing via npm is recommended: the `^2.x` range in the package lets a later `dsh plugin update` upgrade minor versions automatically.
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^2.0.3
+dsh plugin --profile web add dsh-toolbox-ui@^2.0.4
 ```
 
 You can also pin a GitHub release tag (useful when you need to lock a specific version):
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.3
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.4
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -69,6 +69,8 @@ name: dsh-toolbox-ui
 
 After opening DSH Web, the MCP management button should appear in the lower right corner. The panel can read the MCPs in the current profile and enable/disable, edit, reconnect, and delete the manageable entries.
 
+On DSH 0.3, setting built-in `cua_run_code` to "On demand" also delays the long Computer Use API guidance. After `tool_search` discovers CUA, the next top-level model request receives the Host's original instructions. Desktop authorization and approval are unchanged.
+
 Installing the plugin or starting the Web Host does not automatically install the bundled MCPs. When needed, open the panel, click "Bundled MCPs", select Exa, Tavily, Firecrawl, Chrome DevTools, or Playwright, and then confirm the install. Configurations of the same kind that already exist in the current profile, in another bundle, or in an Agent preset are shown as "configured" and skipped; they are not overwritten. The first three use the official no-key quota endpoints by default; Chrome DevTools and Playwright are launched via the local `npx` and require the corresponding Node.js/browser prerequisites.
 
 ## Upgrade
@@ -83,7 +85,7 @@ The behavior differs depending on the spec used at install time:
 
 | Install spec | Effect of `update` | How to cross versions |
 |---|---|---|
-| `dsh-toolbox-ui@^2.0.3` (npm, recommended) | Automatically upgrades to the latest minor version within `^2.x` | Already automatic |
+| `dsh-toolbox-ui@^2.0.4` (npm, recommended) | Automatically upgrades to the latest minor version within `^2.x` | Already automatic |
 | `github:...#v1.4.0` (tag) | Re-resolves the same tag, **does not move** | Switch to a new tag and `add` again: `... #<new tag>` |
 | `github:...#<commit>` | Same as above, pinned to the commit | `add` again with a new commit/tag |
 | `github:...#main` (branch) | Pulls the latest main | Already automatic; but not recommended for production (no release gate) |

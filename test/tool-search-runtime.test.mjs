@@ -650,9 +650,11 @@ test('install: 注册搜索工具、守卫、引导 section，并订阅 assemble
   assert.ok(fixture.registered.has('tool_search'))
   assert.equal(fixture.guards.length, 1)
   assert.ok(fixture.sections.some((section) => section.name === 'tool-search:guidance'))
-  // 视图本身仍按 revision 自愈，不订阅 agent/created 或 agent/disposed；
-  // 但装配期预热工具目录会订阅一次 tools/change（工具目录用它推进 revision）。
-  assert.deepEqual([...fixture.handlers.keys()].sort(), ['system-prompt/assemble', 'tools/change'])
+  // Agent-owned CUA provider watch 跟随其 scope effect 安装/卸载；管理器还订阅创建、销毁与 Host 的提示词变化。
+  // 目录仍只订阅一次 tools/change（用它推进 revision）。
+  assert.deepEqual([...fixture.handlers.keys()].sort(), [
+    'agent/created', 'agent/disposed', 'agent/pre-step', 'system-prompt/assemble', 'system-prompt/change', 'tools/change',
+  ])
   fixture.cleanup()
   assert.equal(fixture.registered.size, 0)
   assert.equal(fixture.guards.length, 0)

@@ -523,6 +523,16 @@ configuration, not a collapsed section at the end of the list.
 Why non-MCP tools default to resident: the host exposes no tool provenance API, so hiding anything
 by default could hide a user's everyday tool. Users opt tools in explicitly.
 
+**Built-in Computer Use instructions follow deferred entry tools.** On DSH 0.3, the
+`computer-use:dsh-cua` section and `cua_run_code` are registered through separate Host surfaces.
+When CUA is on demand, the plugin hides the long API manual only while every CUA entry for that
+Agent is deferred and undiscovered, using DSH's same-Agent named-section override. Discovery
+disposes that override so the Host's original, current instructions return; the plugin does not
+copy or rewrite safety/permission text or change authorization and approval behavior. In PTC, a
+same-program search followed by a CUA call is denied until the next top-level request has actually
+admitted the section. Once the Session log confirms admission, LRU eviction never re-injects the
+manual. Live policy writes reconcile the scoped override through `resyncAllLiveAgents`.
+
 **No search entry point when there is nothing to search**: with an empty deferred set (no deferred
 MCP at all, or everything already discovered), `tool_search` disappears from the model-visible
 tools together with the catalog section. It stays registered in the host, but "searching would find

@@ -62,6 +62,7 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 - **Move servers between workspaces**: copy this project's MCP servers into another registered workspace (done inside the Host, so credentials never pass through the browser), or export the whole project config as JSON
 - **Tool groups and bulk changes**: the Tools page supports selection across built-in, MCP and other tools; the action bar applies resident / on-demand / follow to the selection (or to the current filter result when nothing is selected) with a one-step undo. "Save as group" turns that batch into a named group with its own default plus per-tool exceptions, and new members inherit it. Groups live in `config.customGroups` in the profile patch and are global; project scopes are read-only
 - **Deferred tool loading (ToolSearch)**: a server's tools no longer have to stay resident in context every turn — the model first sees a **name-only** catalog and, once `tool_search` finds a tool (by keyword or `select:<exact name>`), its full parameter schema enters the tool list and becomes directly callable. Off by default: the "Deferred / Resident" chip on a row changes the **server default** (a group policy), while per-tool overrides on the Tools page can still keep individual tools elsewhere; set `DSH_MCP_TOOL_SEARCH=off` to fall back to full injection everywhere. A tool marked "On demand" must be found via `tool_search` before it can be called; when there is nothing to search the search entry point itself disappears. Its three limits live under "Search settings" at the **top** of the Tools page and are stored as `config.toolSearch` in the profile patch. For unfamiliar names, the model can use `mode: "browse"` to page through current source purposes and declared argument names, then load by exact name; browsing metadata alone neither loads nor executes tools. This requires only the plugin, with no embedding model download or separate service
+- **DSH 0.3 Computer Use guidance loads on demand**: set built-in `cua_run_code` to "On demand" and the initial request no longer carries the full desktop API manual. After discovery, the next top-level model request receives the Host's original complete guidance before desktop calls are allowed. This changes context timing only, not desktop access, approval or sandbox behavior.
 
 **Tools**
 
@@ -99,10 +100,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.0.3
+dsh plugin --profile web add dsh-toolbox-ui@^2.0.4
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.3
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.4
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -121,7 +122,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.0.3`. This release supports `>=0.2.2-rc.4 <0.4.0`; `0.2.1` and earlier hosts are no longer supported — those users stay on `1.16.4` from npm.
+> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.0.4`. This release supports `>=0.2.2-rc.4 <0.4.0`; `0.2.1` and earlier hosts are no longer supported — those users stay on `1.16.4` from npm.
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
