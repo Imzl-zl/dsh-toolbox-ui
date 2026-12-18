@@ -14,7 +14,7 @@ const clientSource = await readFile(new URL('../lib/client.js', import.meta.url)
 const exportMarker = 'exports.inject = pluginInject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
-  `${exportMarker}\nexports.__settingsPanel = { HintMarker, Toggle, Btn, ToolLoadingModal, BUILTIN_LABELS, BUILTIN_CATEGORY };`,
+  `${exportMarker}\nexports.__settingsPanel = { HintMarker, Toggle, Btn, ToolLoadingModal, BUILTIN_LABELS, BUILTIN_CATEGORY, BUILTIN_CATEGORY_ORDER, BUILTIN_TOOL_GROUPS, buildBuiltinToolTables };`,
 )
 assert.notEqual(instrumentedClient, clientSource, 'client test export marker must stay current')
 
@@ -440,6 +440,27 @@ test('内置分类表：每个已知内置都有且只有一个分类，MCP 工�
   assert.equal(internals.BUILTIN_CATEGORY.subagent, 'agents')
   assert.equal(internals.BUILTIN_CATEGORY.lsp, 'code')
   assert.equal(internals.BUILTIN_CATEGORY.schedule_view, 'schedule')
+  // 新增的窗口内已知工具：分类与短名由同一张用途表派生。
+  for (const [name, category] of [
+    ['cua', 'desktop'], ['cua_run_code', 'desktop'],
+    ['document_render', 'files'], ['document_convert', 'files'], ['document_recalculate', 'files'],
+    ['change_host', 'host'], ['list_host', 'host'],
+    ['session_send_message', 'messages'], ['im_history', 'messages'], ['im_read_image', 'messages'],
+    ['timeline_tree', 'tasks'], ['timeline_reply', 'tasks'],
+  ]) {
+    assert.equal(internals.BUILTIN_CATEGORY[name], category, `${name} 应归入 ${category}`)
+    assert.equal(typeof internals.BUILTIN_LABELS[name], 'string', `${name} 必须有中文短名`)
+  }
+  const categoryOrder = internals.BUILTIN_CATEGORY_ORDER
+  assert.equal(categoryOrder.indexOf('desktop'), categoryOrder.indexOf('shell') + 1, '桌面操作排在命令与终端之后')
+  assert.ok(categoryOrder.includes('messages'), '消息是独立分类')
+  // 一次性子代理输出协议不在已知表里；它不能被当成普通可延迟内置项。
+  assert.equal(Object.hasOwn(internals.BUILTIN_LABELS, 'structured_output'), false)
+  // 原始分组重复/空名必须在建表时直接报错，不允许静默去重或落到 misc。
+  assert.throws(() => internals.buildBuiltinToolTables([{ id: 'a', label: 'A', tools: [['x', 'X'], ['x', 'Y']] }]), /重复/)
+  assert.throws(() => internals.buildBuiltinToolTables([{ id: 'a', label: 'A', tools: [['x', '']] }]), /短名/)
+  assert.equal(Object.keys(internals.BUILTIN_LABELS).length,
+    internals.BUILTIN_TOOL_GROUPS.reduce((sum, group) => sum + group.tools.length, 0), '短名与分类必须由同一张原始表派生')
 })
 
 // ── R13a：目录体检（面板侧）────────────────────────────────────────────────

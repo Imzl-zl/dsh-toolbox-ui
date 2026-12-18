@@ -7,7 +7,7 @@ This document distinguishes between a regular install and a local development in
 
 ## Requirements
 
-- DeepSeek Harness `>=0.2.2-rc.4 <0.4.0`; verified `0.2.2-rc.4` (Cordis 4.1.0 / Loader 1.1.0), `0.2.2-rc.5` (Cordis 4.1.0 / Loader 1.1.0) and `0.3.0-rc.1` (Cordis 4.2.0 / Loader 1.2.0). One plugin version covers all three host versions — no choosing a plugin line per host.
+- DeepSeek Harness `>=0.2.2-rc.4 <0.4.0`; verified `0.2.2-rc.4` (Cordis 4.1.0 / Loader 1.1.0), `0.2.2-rc.5` (Cordis 4.1.0 / Loader 1.1.0) and `0.3.0-rc.4` (Cordis 4.2.1 / Loader 1.2.1). One plugin version covers all three host versions — no choosing a plugin line per host.
 - An initialized `web` profile
 - Node.js and pnpm callable normally by DSH's plugin commands
 
@@ -25,14 +25,14 @@ The development baseline tracks the latest verified RC and mirrors every peer de
 Installing via npm is recommended: the `^2.x` range in the package lets a later `dsh plugin update` upgrade minor versions automatically.
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^2.0.4
+dsh plugin --profile web add dsh-toolbox-ui@^2.0.5
 ```
 
 You can also pin a GitHub release tag (useful when you need to lock a specific version):
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.4
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.5
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -85,7 +85,7 @@ The behavior differs depending on the spec used at install time:
 
 | Install spec | Effect of `update` | How to cross versions |
 |---|---|---|
-| `dsh-toolbox-ui@^2.0.4` (npm, recommended) | Automatically upgrades to the latest minor version within `^2.x` | Already automatic |
+| `dsh-toolbox-ui@^2.0.5` (npm, recommended) | Automatically upgrades to the latest minor version within `^2.x` | Already automatic |
 | `github:...#v1.4.0` (tag) | Re-resolves the same tag, **does not move** | Switch to a new tag and `add` again: `... #<new tag>` |
 | `github:...#<commit>` | Same as above, pinned to the commit | `add` again with a new commit/tag |
 | `github:...#main` (branch) | Pulls the latest main | Already automatic; but not recommended for production (no release gate) |
@@ -97,7 +97,7 @@ The panel has a built-in update notice and one-click upgrade (it checks the **la
 
 ## Release process (maintainers)
 
-npm and GitHub Releases must be **updated in the same release**: users upgrade from npm, and the panel's update notice asks precisely for the latest of this package on npm. If the two versions disagree, you get "the notice says there is a new version, but `update` does not fetch it". Both are handled by `.github/workflows/release.yml` on a tag push. Publishing requires CI to pass on that exact commit, including all supported hosts, and the tag to match the `package.json` version.
+npm and GitHub Releases must be **updated in the same release**: users upgrade from npm, and the panel's update notice asks precisely for the latest of this package on npm. If the two versions disagree, you get "the notice says there is a new version, but `update` does not fetch it". Both are handled by `.github/workflows/release.yml` on a tag push. Publishing requires CI to pass on that exact commit, including all supported hosts, and the tag to match the `package.json` version. A manual `workflow_dispatch` only validates the workflow; there is no publish switch that bypasses the tag check.
 
 ### One-time setup (do this once)
 
@@ -133,9 +133,11 @@ git switch main && git pull --ff-only
 git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 ```
 
-After the tag is pushed, the release workflow reuses the CI checks for generated files, the development baseline, and the supported host matrix. If any check fails, publishing does not start. Once those pass, it verifies the version and runs `npm publish` (trusted publishing, no token needed) and `gh release create`.
+After the tag is pushed, the release workflow reuses CI: its `pack` job builds one tgz, and generated-file checks, development-baseline tests, and the supported host matrix all consume that artifact. If any check fails, publishing does not start. Only `refs/tags/v*` can enter the publishing job; once CI passes, it verifies that the tag matches `package.json`, then runs `npm publish` (trusted publishing, no token needed) against that same downloaded tgz and creates the GitHub Release. Manually running the same workflow only validates it and never publishes.
 
-The release channel is decided by the tag version, in exactly one place: a version containing `-` (such as `2.0.0`) publishes to npm's `next` and creates a GitHub pre-release; only a stable version without `-` goes to `latest`. `latest` must stay at `1.16.4` for users still on 0.2.1 and earlier hosts, so an RC must never overwrite it.
+Candidate verification packs one tgz once, records its SHA-256, and passes that **same file** to all three host legs (`node scripts/host-matrix.mjs --host <version> --artifact <tgz>`). Each leg checks the digest, loads the entry from that archive, and exercises real session search and tool calls; it never rewrites `package.json` per leg and packs again.
+
+The release channel is decided by the tag version, in exactly one place: a prerelease containing `-` (such as `2.0.0-rc.1`) publishes to npm's `next` and creates a GitHub pre-release; only a stable version without `-` goes to `latest` and creates a normal Release. `latest` previously served users still on 0.2.1 and earlier hosts through `1.16.4`, so a prerelease must never overwrite it.
 
 **When the real-machine check in step 2 is mandatory**: the client half is tested against a stand-in — the component cannot be rendered in node (see [Design and Limitations](design.en.md#how-the-version-range-is-chosen-and-what-it-does-not-cover)), so an all-green CI still does not prove that the panel displays. Therefore **whenever the change touches `lib/client.js` or advances the DSH baseline, you must do it**: start `dsh web`, confirm that the sidebar entry opens the panel and that the floating button is in place, then click through import / preview / enable-disable once each.
 
@@ -145,16 +147,9 @@ Why this cannot be delegated to CI: the symptom of this class of failure is a **
 
 **The in-app "Update to vX" notice is a separate matter**: its source of truth is `lib/whats-new.js` (published with the package; the host's `whatsNew` RPC forwards it directly), and before releasing you must write the entry for the current version into it — `test/whats-new.test.mjs` catches "version bumped but no update content written". One entry is enough; it need not match the GitHub Release notes word for word.
 
-### Manual path without CI (alternative)
+### Do not bypass CI locally
 
-`npm publish` does not run a build (the package already contains `lib/`, and there is no `prepare`/`prepublishOnly`), so what is published is the files in the commit; therefore **commit first, then publish**, otherwise the package on npm will not match the tag's contents. Before publishing, use `npm pack --dry-run` to check the contents and size.
-
-```sh
-npm publish          # 会弹 2FA 挑战；若用 bypass-2FA 的 granular token 则非交互
-gh release create v2.0.0 --title "dsh-toolbox-ui v2.0.0" --notes-file <notes>
-```
-
-The session token from `npm login` lasts only 2 hours; once it expires you must log in again. Classic tokens have been permanently revoked by npm, so the only remaining way to publish non-interactively is a granular access token with **Bypass 2FA** checked — but npm is narrowing that (it can no longer perform account/package management operations, and from 2027-01 it will lose the ability to publish directly), so the long-term solution is trusted publishing as described above.
+There is one standard release path: after the protected PR is merged into main, push a `vX.Y.Z` tag and let `release.yml` reuse CI on that commit, verify the version, and publish. `npm publish` does not run a build (the package already contains `lib/`, and there is no `prepare`/`prepublishOnly`), so a local publish can easily upload uncommitted input, code that did not pass the matrix, or files that do not match the tag. Even temporary maintainer credentials do not permit bypassing the required PR checks, the three-leg host matrix, and the tag/version match.
 
 ## Uninstall
 

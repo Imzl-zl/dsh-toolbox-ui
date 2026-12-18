@@ -25,12 +25,14 @@ test('the newest whats-new entry matches the package version', () => {
   assert.equal(WHATS_NEW[WHATS_NEW.length - 1].version, packageJson.version)
 })
 
-test('the latest update notice announces deferred Computer Use guidance', () => {
-  const newest = WHATS_NEW[WHATS_NEW.length - 1]
-  const cuaEntry = newest.items.find(({ text }) => typeof text === 'object'
+test('v2.0.4 keeps the deferred Computer Use guidance notice', () => {
+  // 后续补丁新增自己的更新条目，但已发布版本的历史承诺必须固定在原版本下。
+  const cuaRelease = WHATS_NEW.find((entry) => entry.version === '2.0.4')
+  assert.ok(cuaRelease, 'missing the v2.0.4 update notice')
+  const cuaEntry = cuaRelease.items.find(({ text }) => typeof text === 'object'
     && /Computer Use.*按需|CUA.*按需/.test(text.zh)
     && /Computer Use.*on demand/i.test(text.en))
-  assert.ok(cuaEntry, 'the current release notice must describe deferred CUA guidance')
+  assert.ok(cuaEntry, 'the v2.0.4 notice must retain its deferred CUA guidance entry')
 })
 
 test('newest whats-new entry and its release notes describe the same things', async () => {

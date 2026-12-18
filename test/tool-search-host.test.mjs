@@ -50,6 +50,24 @@ test('chooseToolName: 宿主没有 get（无法预检）→ 保留首选并记�
   assert.equal(ctx.logged.length, 1)
 })
 
+test('chooseToolName: names() 注册目录是占用真值，PTC root 下 get 看不到同名也要换名', () => {
+  const tools = {
+    names: () => ({ known: new Set(['tool_search', 'run_code', 'Read']) }),
+    get: () => undefined,
+  }
+  assert.deepEqual(chooseToolName(tools, 'tool_search', ['deferred_tool_search', 'mcp_tool_search']),
+    { name: 'deferred_tool_search', renamed: true })
+  assert.deepEqual(chooseToolName(tools, 'free_tool', ['deferred_tool_search']), { name: 'free_tool', renamed: false })
+})
+
+test('chooseToolName: names() 全部占用时明确抛错，不回退到会撞名的首选', () => {
+  const tools = {
+    names: () => ({ known: ['tool_search', 'deferred_tool_search', 'mcp_tool_search'] }),
+    get: () => undefined,
+  }
+  assert.throws(() => chooseToolName(tools, 'tool_search', ['deferred_tool_search', 'mcp_tool_search']), /无可用的工具名/)
+})
+
 test('modeOfStep: 声明里没有 run_code ⇒ native；只有 run_code ⇒ ptc', () => {
   // 0.3 的事实：一个步骤的声明集合由它选中的 root 决定。标准 native root 声明全部可见工具，
   // 标准 PTC root 只声明 run_code（绑定在 SDK 段里，不是声明）。所以这是确定事实，不用猜形状。

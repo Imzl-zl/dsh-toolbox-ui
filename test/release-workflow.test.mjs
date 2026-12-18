@@ -62,9 +62,11 @@ test('publish and the GitHub Release consume the single channel decision', () =>
   const release = steps.find((step) => /\bgh release create\b/.test(step.run || ''))
   assert.ok(publish?.run, '找不到真正执行 npm publish 的步骤')
   assert.ok(release?.run, '找不到真正执行 gh release create 的步骤')
-  // 两道闸保留：试跑（workflow_dispatch 的 dry_run）不得发布、也不得建 Release。
-  assert.match(publish.if || '', /!inputs\.dry_run/, 'publish 必须仍然受 dry_run 闸门约束')
-  assert.match(release.if || '', /!inputs\.dry_run/, 'Release 必须仍然受 dry_run 闸门约束')
+  // 手动触发只验证：不存在可绕过 tag 校验的发布开关；发布 job 只接受 v* tag 的 push。
+  assert.equal(workflow.on?.workflow_dispatch?.inputs, undefined, '手动触发不再暴露 dry_run 等发布开关')
+  assert.match(publishingJob.if || '', /github\.event_name == 'push'/, '手动触发不得进入发布 job')
+  assert.match(publishingJob.if || '', /startsWith\(github\.ref, 'refs\/tags\/v'\)/, '发布 job 只接受 v* tag')
+  assert.doesNotMatch(runTexts, /inputs\.dry_run/, '不得保留可绕过 tag 校验的 dry_run 分支')
 
   assert.equal(publish.env?.DIST_TAG, '${{ steps.channel.outputs.dist_tag }}', 'publish 必须消费渠道判定的 dist-tag')
   assert.equal(release.env?.RELEASE_FLAGS, '${{ steps.channel.outputs.release_flags }}', 'Release 必须消费同一处判定')
@@ -76,8 +78,8 @@ test('publish and the GitHub Release consume the single channel decision', () =>
   const effectivePublish = (arm) => publish.run.replace(/"\$\{DIST_TAG\}"/g, `"${arm.distTag}"`)
   const effectiveCreate = (arm) => createCommand.replace(/\$\{RELEASE_FLAGS\}/g, arm.flags)
 
-  assert.match(effectivePublish(prerelease), /npm publish --tag "next"/)
-  assert.match(effectivePublish(stable), /npm publish --tag "latest"/)
+  assert.match(effectivePublish(prerelease), /npm publish "\$\{artifact\}" --tag "next"/)
+  assert.match(effectivePublish(stable), /npm publish "\$\{artifact\}" --tag "latest"/)
   assert.match(effectiveCreate(prerelease), /--prerelease/)
   assert.doesNotMatch(effectiveCreate(stable), /--prerelease/)
 })

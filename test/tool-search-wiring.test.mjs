@@ -34,6 +34,7 @@ async function mountPlugin(deferEntries, { toolsMode, patchBody = '[]\n', occupi
   const patch = join(root, 'cordis.patch.yml')
   await writeFile(patch, patchBody)
   const registered = []
+  const registeredDefinitions = new Map()
   const guards = []
   const sections = []
   // 稳定引用的 entry 对象：真实 loader 的 entries 是持久对象，每次调用返回同一批引用。
@@ -90,11 +91,17 @@ async function mountPlugin(deferEntries, { toolsMode, patchBody = '[]\n', occupi
           if (agentView && toolsMode === 'ptc') return [{ name: 'run_code' }]
           return MCP_TOOLS
         },
-        register: (definition) => { registered.push(definition.name); return () => {} },
+        register: (definition) => {
+          registered.push(definition.name)
+          registeredDefinitions.set(definition.name, definition)
+          return () => { registeredDefinitions.delete(definition.name) }
+        },
+        registered: (name) => registeredDefinitions.get(name),
+        names: () => [...registeredDefinitions.keys()],
         guard: (fn) => { guards.push(fn); return () => {} },
         // 公开的重名预检入口（G4）：宿主 NamedEntries.insert 对重名直接抛错，所以注册前
-        // 必须先用 get() 问一次。
-        get: (name) => (occupied.includes(name) ? { name } : undefined),
+        // 必须先用 get() 问一次。已注册的工具按宿主语义返回原定义对象（身份比较用）。
+        get: (name) => registeredDefinitions.get(name) ?? (occupied.includes(name) ? { name } : undefined),
       })
       // dsh-base 组合里的会话投影服务：发现集恢复靠它（PTC 下唯一可行的路径）。
       // 契约照 dsh-session-projection：register(definition) 返回 disposer、stateOf(session, key)。
@@ -261,6 +268,8 @@ test('装配：tool_search 名字被占时换名注册，且指引文案跟着�
   try {
     assert.equal(mounted.registered.includes('tool_search'), false, '被占用的名字不得再注册')
     assert.ok(mounted.registered.includes('deferred_tool_search'), '必须换成确定性备选名注册')
+    const manager = mounted.ctx.get('toolboxMcp')
+    assert.equal(manager.toolSearchRuntime.toolName, 'deferred_tool_search', '网关必须暴露实际注册名供保护名单与面板消费')
     const denial = mounted.guards[0]({ name: 'mcp__deferme__tool_1', agent: createAgent() })
     assert.equal(typeof denial, 'string')
     assert.ok(denial.includes('deferred_tool_search'), '守卫指引必须指向真正注册的名字')

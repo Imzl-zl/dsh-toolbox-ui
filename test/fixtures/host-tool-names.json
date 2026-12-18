@@ -1,0 +1,3933 @@
+{
+  "schema": 1,
+  "sourceRepository": "deepseek-ai/deepseek-harness",
+  "generatedBy": "scripts/update-host-tool-manifest.mjs",
+  "releases": [
+    {
+      "version": "0.2.2-rc.4",
+      "tag": "dsh-v0.2.2-rc.4",
+      "commit": "3f321d32bfe382212a8ed8785c1d47a5a300aa23",
+      "catalogFile": "docs/tool-catalog.md",
+      "packages": [
+        {
+          "package": "@deepseek-ai/dsh-action-cards",
+          "names": [
+            "propose_action"
+          ],
+          "aliases": [],
+          "schemas": {
+            "propose_action": "cc515e579bb38d82b7a0607e13493111f1956a26ba2d10e6962e7dd7a6d6638e"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-browser-use-stagehand-native",
+          "names": [
+            "stagehand_act",
+            "stagehand_extract",
+            "stagehand_navigate",
+            "stagehand_observe",
+            "stagehand_screenshot",
+            "stagehand_tabs"
+          ],
+          "aliases": [],
+          "schemas": {
+            "stagehand_act": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_extract": "363e316ad900e5b259b973d49473380432a4a47979a4ff68f0a19c6c5775b0c9",
+            "stagehand_navigate": "469d1ed766afbb392fab1e058ea01cf2eabda4da546b7ace59cf2f19be1bad4c",
+            "stagehand_observe": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_screenshot": "2b48937ecdd01639629c2e95fb49e8a094cfd88107133583683caf0446c010ca",
+            "stagehand_tabs": "3ef6382fee3308ba44b99d2b2aaa82742f0c47dfbec9ee389155dae43b5e4a30"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-subagent-oar",
+          "names": [
+            "subagent_oar"
+          ],
+          "aliases": [],
+          "schemas": {
+            "subagent_oar": "305d9ef22ae819ff2e53201de767eb7ea23814324156b36a07e95ea6f9e91f80"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-worktree",
+          "names": [
+            "create_worktree"
+          ],
+          "aliases": [],
+          "schemas": {
+            "create_worktree": "1d07500158bf16efb4d2fe39c579dca88677904e06fb60466673b44035a39256"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-mcp-resources",
+          "names": [
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "read_mcp_resource"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_mcp_resource_templates": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "list_mcp_resources": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "read_mcp_resource": "e3d13ceab174becd065099df033d994fb7feff52b85c146010b9033b5850065d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "names": [
+            "exit_plan_mode"
+          ],
+          "aliases": [],
+          "schemas": {
+            "exit_plan_mode": "7fa0d9224336b8413f187b477aea42a1d9123cfb5b70d02bf69e55bbdf07cba8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-manager",
+          "names": [
+            "plugin_manager"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_manager": "5cede44969cb335e262036e41800d85f2211ef7f06bc66e8357bfc43719c73d8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-market",
+          "names": [
+            "plugin_market"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_market": "6f11c0518ffe38fa1cf7fc3a43999aa032f5d10bcdec0c5f754db13ddf63c0f7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-terminal-panel",
+          "names": [
+            "user_terminal_list",
+            "user_terminal_read"
+          ],
+          "aliases": [],
+          "schemas": {
+            "user_terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "user_terminal_read": "622d45c57959f9f022efea3586a9ebf24ca2805a2dd0a09bd38ab1519eed4be1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-agent-team",
+          "names": [
+            "team_task_create",
+            "team_task_get",
+            "team_task_list",
+            "team_task_update"
+          ],
+          "aliases": [],
+          "schemas": {
+            "team_task_create": "28a20250ac672d22fae6ceb1a8c784c75765f94467819eef0a0e0aaf2022a17f",
+            "team_task_get": "21a04aec41832e0081ca5aa5764ba6f0076fe0fa3ef6be483a6b4ab49f828dd3",
+            "team_task_list": "642d14d408ef90891bf0107ca77a5ae3ee8e38c07eb7addcf521d3307edc5ddd",
+            "team_task_update": "3c22ca660350c07ee7c4e5f7be748eda4cb6038d4c270e94044e4cc7e02d8111"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "names": [
+            "ask_user_question"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ask_user_question": "ccb791d54709118ade3adb9606613e32ea414a4b193878cba8f7d6dbe5777d61"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "6ec6df11e52eaea4f136d2d4305685df142ac8aaa0b51a3c2d58ef30d0d38b87"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash-persistent",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "3921a30417dd97b77f2655e3b6066fcc9ae2514655a3dc93d70be5972d3e4c02"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-cordis",
+          "names": [
+            "cordis_inspect_list",
+            "cordis_inspect_query"
+          ],
+          "aliases": [],
+          "schemas": {
+            "cordis_inspect_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "cordis_inspect_query": "2c861285acf3a8809e5949422b197482b556b5ac4e148380ae8ba70906b4925f"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-executor-ptc",
+          "names": [
+            "run_code"
+          ],
+          "aliases": [],
+          "schemas": {
+            "run_code": "45a8158e529d2a216abf1d02697b419ca0d72fd1a7b48826a1a608b917482504"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "names": [
+            "apply_patch",
+            "edit",
+            "read",
+            "read_image",
+            "write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "apply_patch": "28a208b0a999bf5f427122871b7597c122794e52378408c133155c01a5c9836b",
+            "edit": "4053ccf880dda6293bf695415d449dd5bad7e16880c7973030b98d2c673d21d8",
+            "read": "9cabe85832433696b8f7cd8d5c78ef4ad8f3c695f8933b93512e10b1ee8d9c95",
+            "read_image": "d044cc739c128ab039ff6f762d70232af7645cb9978e08a6d6e0749c0185a7c5",
+            "write": "7b57c90b518a53262a886265f6f86076a64ec5885152e333aaed88a19fc0d519"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "names": [
+            "glob",
+            "grep"
+          ],
+          "aliases": [],
+          "schemas": {
+            "glob": "6fc211b136b27b6efaa34530822a8bee9b57727d52088354e8a7a4c72a6f9a2a",
+            "grep": "804115a2c3219c3e7aa44122ce2107a494a4d7e40634b4f0a378dda68ef8b766"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "names": [
+            "create_goal",
+            "get_goal",
+            "update_goal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "create_goal": "05a0a626e43fbcaf07e33155396d844563f3ee88cd9958df840527267509c301",
+            "get_goal": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "update_goal": "2a558a36778f7df8c124ab9dec529d64d99363e1f44739d6672690cdca5417ba"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "names": [
+            "job_kill",
+            "job_list",
+            "job_output"
+          ],
+          "aliases": [],
+          "schemas": {
+            "job_kill": "b4a840be75957d6ebb97272d1dfd0556d8f4f8bcc83c632063dab347be6306c2",
+            "job_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "job_output": "9588354d52a4e2ac1bcc554afd0c200aac8fc371ac575f03851eeb6533b83032"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-lsp",
+          "names": [
+            "lsp"
+          ],
+          "aliases": [],
+          "schemas": {
+            "lsp": "088f89ddef3e4642d79cbcd63e573be4a0a727594da82b1b6e79e2d9b1414de7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-office",
+          "names": [
+            "office_convert",
+            "office_recalculate",
+            "office_render"
+          ],
+          "aliases": [],
+          "schemas": {
+            "office_convert": "ca54cb9deb3f99ca858e6bf0110af98367aadad699ce5b0d55d93f5c0488030f",
+            "office_recalculate": "d647623435ff3f23aa12b9f58e78eeaebfaec38c3a80b921f83c33dd41019e5b",
+            "office_render": "b0e9ee76b6f265623d21643d5be031abea249ade9a1ce99bba85b4760d2c257d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-present",
+          "names": [
+            "present"
+          ],
+          "aliases": [],
+          "schemas": {
+            "present": "37f18373c49b11af6039ae88fae93713a02a7dde7477aa03a9c5c5a2c9629fdd"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "148773cfcb3b060678b9c089d47bffd11bee5d791d75032a692aa5e2b55b7cad"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh-persistent",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "79eeb937c63f0fbeb4e40e4cb74f558b5e5e892fda3c087de3c03c2d05a7ad1b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ralph",
+          "names": [
+            "ralph"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ralph": "b315f57b9695e70456e703f89ef108104260fcf556713a3e31c2c47db7dace1c"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "names": [
+            "schedule_create",
+            "schedule_edit",
+            "schedule_list",
+            "schedule_view"
+          ],
+          "aliases": [],
+          "schemas": {
+            "schedule_create": "f0fee2ea325d6a3a3cf9dd510023f42e1ab9916583c2940b02b21616c71c16d1",
+            "schedule_edit": "9f5c4cc740ff475daedeb6ac94e6e07ab1303e8fc26b3b5b738234544399a692",
+            "schedule_list": "836f4af848230ed79dd1cb73cbf3ab81538463deb8c531673ed6b4a5f0de2765",
+            "schedule_view": "71b6a7f52a10b3b2e706d35d793aa375798cf0cc0ca69ea74b8cfd766ecd0461"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-query",
+          "names": [
+            "session_event_read",
+            "session_event_search",
+            "session_event_trace",
+            "session_search",
+            "session_trace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_event_read": "792c057f9e838a5da789fad3b58ec3dcc7df8ef7143f57e6a8d161cc1a8eb68a",
+            "session_event_search": "5423439d08cc0b92204e7f2cdd127663319e57239bc4fc49f140c095a7ded229",
+            "session_event_trace": "17261487fdc7c5f49ecc4bc49d1e9a46db2d4a8cd23eb3707073f84d1c26b3bf",
+            "session_search": "4fdff6d6b2f88a010c311746df1b4da7cf2edb400045e2ddc65183faf609363c",
+            "session_trace": "37e77b5068d7738c911e0205b646f4232bd34d8d8e7448dd0651f787a1bcb646"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "names": [
+            "skill"
+          ],
+          "aliases": [],
+          "schemas": {
+            "skill": "a3bd9d437c3651c83c990905cbb0ba484338ff08630000245b04c4edfbd0b462"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-str-replace-editor",
+          "names": [
+            "str_replace_editor"
+          ],
+          "aliases": [],
+          "schemas": {
+            "str_replace_editor": "0b4683653f6a5669eb0b58be7f432afabaaaf7a72b8649c2a5baeb3943f815b2"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "names": [
+            "list_subagent_models",
+            "subagent"
+          ],
+          "aliases": [
+            "subagent",
+            "subagent_fork"
+          ],
+          "schemas": {
+            "list_subagent_models": "21751d3a147bf73863ff5e2e29f39b89a6d3c6c9ba7772e7a4caf7365b034a0c",
+            "subagent": "49ab53e793f022acd5793914676459a1c096f8157ff5f7a9e28d1910b6feeec8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "names": [
+            "interrupt_agent",
+            "list_agents",
+            "send_message",
+            "wait_agent"
+          ],
+          "aliases": [],
+          "schemas": {
+            "interrupt_agent": "f2e4810168dd36d7263d89cd70bda54c03ffd95cdbbdc455422bea715a078225",
+            "list_agents": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "send_message": "b48c78f96b00c4449c0b74bab448726a3b60603d10fa629a1d3d1352ee5852c5",
+            "wait_agent": "5313b29a7de392144f36481a4322db461f61a380e56df247c270c34724fd1297"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-terminal",
+          "names": [
+            "terminal_close",
+            "terminal_list",
+            "terminal_open",
+            "terminal_read",
+            "terminal_send",
+            "terminal_signal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "terminal_close": "91d014acef5761d4a3fb083c824c36e40a92086221dd710591c83906e7dee1f7",
+            "terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "terminal_open": "21294a32529215cfc7b5867eb6658fec8945afe533eeab2e066f823242741b28",
+            "terminal_read": "fde02ee357d97ea5e093c52cc4ad68fe9f89fc11ea134691c806bffa5d32c1cf",
+            "terminal_send": "97d3ba82aa1ca7f48159846d265d2befd232d119e8462a4f3716ae11af88588b",
+            "terminal_signal": "3a3be2961f3810cc8cbd6eea6250d0fb043c04b7d0142b3ab0a7c03f7b2b1c2e"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "names": [
+            "todo_write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "todo_write": "822cf26d74189368fbbedfc4a4a131c07776e2fedeb0cc1e5f7154a16428b1f1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-web",
+          "names": [
+            "web_fetch",
+            "web_search"
+          ],
+          "aliases": [],
+          "schemas": {
+            "web_fetch": "86eeab91f0aea56a3b6f32eb3d42627d424777557d6de10ffa026019ffaa715d",
+            "web_search": "1c6e4128943e379672ac814f7d6ad42fb49580b97f21b699c11714a7a4f2d286"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "names": [
+            "workflow"
+          ],
+          "aliases": [],
+          "schemas": {
+            "workflow": "29c6f9f3ba45aab0744f412abd09ea2c3a7a671e71212f21f54308ec34de3879"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-working-directory",
+          "names": [
+            "working_directory"
+          ],
+          "aliases": [],
+          "schemas": {
+            "working_directory": "740d5b289d998dbf8feb0094f6c514b08be3d048c2ff8445f474ede26a58266d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workspace-dependencies",
+          "names": [
+            "load_workspace_dependencies"
+          ],
+          "aliases": [],
+          "schemas": {
+            "load_workspace_dependencies": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "package": "@deepseek-ai/dsh-cua",
+          "role": "tool",
+          "names": [
+            "cua"
+          ],
+          "sources": [
+            "packages/experimental/cua/src/index.ts"
+          ]
+        },
+        {
+          "package": "@deepseek-ai/dsh-subagent",
+          "role": "reviewed-exclusion",
+          "names": [
+            "structured_output"
+          ],
+          "sources": [
+            "packages/subagent/subagent/src/structured.ts"
+          ],
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        }
+      ],
+      "names": [
+        "apply_patch",
+        "ask_user_question",
+        "bash",
+        "cordis_inspect_list",
+        "cordis_inspect_query",
+        "create_goal",
+        "create_worktree",
+        "cua",
+        "edit",
+        "exit_plan_mode",
+        "get_goal",
+        "glob",
+        "grep",
+        "interrupt_agent",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "list_agents",
+        "list_mcp_resource_templates",
+        "list_mcp_resources",
+        "list_subagent_models",
+        "load_workspace_dependencies",
+        "lsp",
+        "office_convert",
+        "office_recalculate",
+        "office_render",
+        "plugin_manager",
+        "plugin_market",
+        "present",
+        "propose_action",
+        "pwsh",
+        "ralph",
+        "read",
+        "read_image",
+        "read_mcp_resource",
+        "run_code",
+        "schedule_create",
+        "schedule_edit",
+        "schedule_list",
+        "schedule_view",
+        "send_message",
+        "session_event_read",
+        "session_event_search",
+        "session_event_trace",
+        "session_search",
+        "session_trace",
+        "skill",
+        "stagehand_act",
+        "stagehand_extract",
+        "stagehand_navigate",
+        "stagehand_observe",
+        "stagehand_screenshot",
+        "stagehand_tabs",
+        "str_replace_editor",
+        "subagent",
+        "subagent_fork",
+        "subagent_oar",
+        "team_task_create",
+        "team_task_get",
+        "team_task_list",
+        "team_task_update",
+        "terminal_close",
+        "terminal_list",
+        "terminal_open",
+        "terminal_read",
+        "terminal_send",
+        "terminal_signal",
+        "todo_write",
+        "update_goal",
+        "user_terminal_list",
+        "user_terminal_read",
+        "wait_agent",
+        "web_fetch",
+        "web_search",
+        "workflow",
+        "working_directory",
+        "write"
+      ],
+      "reviewedExclusions": [
+        {
+          "name": "structured_output",
+          "package": "@deepseek-ai/dsh-subagent",
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        }
+      ]
+    },
+    {
+      "version": "0.2.2-rc.5",
+      "tag": "dsh-v0.2.2-rc.5",
+      "commit": "9c2670d3bce5275e0d1610272958121af87787bb",
+      "catalogFile": "docs/tool-catalog.md",
+      "packages": [
+        {
+          "package": "@deepseek-ai/dsh-action-cards",
+          "names": [
+            "propose_action"
+          ],
+          "aliases": [],
+          "schemas": {
+            "propose_action": "cc515e579bb38d82b7a0607e13493111f1956a26ba2d10e6962e7dd7a6d6638e"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-browser-use-stagehand-native",
+          "names": [
+            "stagehand_act",
+            "stagehand_extract",
+            "stagehand_navigate",
+            "stagehand_observe",
+            "stagehand_screenshot",
+            "stagehand_tabs"
+          ],
+          "aliases": [],
+          "schemas": {
+            "stagehand_act": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_extract": "363e316ad900e5b259b973d49473380432a4a47979a4ff68f0a19c6c5775b0c9",
+            "stagehand_navigate": "469d1ed766afbb392fab1e058ea01cf2eabda4da546b7ace59cf2f19be1bad4c",
+            "stagehand_observe": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_screenshot": "2b48937ecdd01639629c2e95fb49e8a094cfd88107133583683caf0446c010ca",
+            "stagehand_tabs": "3ef6382fee3308ba44b99d2b2aaa82742f0c47dfbec9ee389155dae43b5e4a30"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-subagent-oar",
+          "names": [
+            "subagent_oar"
+          ],
+          "aliases": [],
+          "schemas": {
+            "subagent_oar": "305d9ef22ae819ff2e53201de767eb7ea23814324156b36a07e95ea6f9e91f80"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-worktree",
+          "names": [
+            "create_worktree"
+          ],
+          "aliases": [],
+          "schemas": {
+            "create_worktree": "1d07500158bf16efb4d2fe39c579dca88677904e06fb60466673b44035a39256"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-mcp-resources",
+          "names": [
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "read_mcp_resource"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_mcp_resource_templates": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "list_mcp_resources": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "read_mcp_resource": "e3d13ceab174becd065099df033d994fb7feff52b85c146010b9033b5850065d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "names": [
+            "exit_plan_mode"
+          ],
+          "aliases": [],
+          "schemas": {
+            "exit_plan_mode": "7fa0d9224336b8413f187b477aea42a1d9123cfb5b70d02bf69e55bbdf07cba8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-manager",
+          "names": [
+            "plugin_manager"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_manager": "5cede44969cb335e262036e41800d85f2211ef7f06bc66e8357bfc43719c73d8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-market",
+          "names": [
+            "plugin_market"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_market": "6f11c0518ffe38fa1cf7fc3a43999aa032f5d10bcdec0c5f754db13ddf63c0f7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-terminal-panel",
+          "names": [
+            "user_terminal_list",
+            "user_terminal_read"
+          ],
+          "aliases": [],
+          "schemas": {
+            "user_terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "user_terminal_read": "622d45c57959f9f022efea3586a9ebf24ca2805a2dd0a09bd38ab1519eed4be1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-agent-team",
+          "names": [
+            "team_task_create",
+            "team_task_get",
+            "team_task_list",
+            "team_task_update"
+          ],
+          "aliases": [],
+          "schemas": {
+            "team_task_create": "28a20250ac672d22fae6ceb1a8c784c75765f94467819eef0a0e0aaf2022a17f",
+            "team_task_get": "21a04aec41832e0081ca5aa5764ba6f0076fe0fa3ef6be483a6b4ab49f828dd3",
+            "team_task_list": "642d14d408ef90891bf0107ca77a5ae3ee8e38c07eb7addcf521d3307edc5ddd",
+            "team_task_update": "3c22ca660350c07ee7c4e5f7be748eda4cb6038d4c270e94044e4cc7e02d8111"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "names": [
+            "ask_user_question"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ask_user_question": "ccb791d54709118ade3adb9606613e32ea414a4b193878cba8f7d6dbe5777d61"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "6ec6df11e52eaea4f136d2d4305685df142ac8aaa0b51a3c2d58ef30d0d38b87"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash-persistent",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "3921a30417dd97b77f2655e3b6066fcc9ae2514655a3dc93d70be5972d3e4c02"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-cordis",
+          "names": [
+            "cordis_inspect_list",
+            "cordis_inspect_query"
+          ],
+          "aliases": [],
+          "schemas": {
+            "cordis_inspect_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "cordis_inspect_query": "2c861285acf3a8809e5949422b197482b556b5ac4e148380ae8ba70906b4925f"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-executor-ptc",
+          "names": [
+            "run_code"
+          ],
+          "aliases": [],
+          "schemas": {
+            "run_code": "45a8158e529d2a216abf1d02697b419ca0d72fd1a7b48826a1a608b917482504"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "names": [
+            "apply_patch",
+            "edit",
+            "read",
+            "read_image",
+            "write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "apply_patch": "28a208b0a999bf5f427122871b7597c122794e52378408c133155c01a5c9836b",
+            "edit": "4053ccf880dda6293bf695415d449dd5bad7e16880c7973030b98d2c673d21d8",
+            "read": "9cabe85832433696b8f7cd8d5c78ef4ad8f3c695f8933b93512e10b1ee8d9c95",
+            "read_image": "d044cc739c128ab039ff6f762d70232af7645cb9978e08a6d6e0749c0185a7c5",
+            "write": "7b57c90b518a53262a886265f6f86076a64ec5885152e333aaed88a19fc0d519"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "names": [
+            "glob",
+            "grep"
+          ],
+          "aliases": [],
+          "schemas": {
+            "glob": "6fc211b136b27b6efaa34530822a8bee9b57727d52088354e8a7a4c72a6f9a2a",
+            "grep": "804115a2c3219c3e7aa44122ce2107a494a4d7e40634b4f0a378dda68ef8b766"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "names": [
+            "create_goal",
+            "get_goal",
+            "update_goal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "create_goal": "05a0a626e43fbcaf07e33155396d844563f3ee88cd9958df840527267509c301",
+            "get_goal": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "update_goal": "2a558a36778f7df8c124ab9dec529d64d99363e1f44739d6672690cdca5417ba"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "names": [
+            "job_kill",
+            "job_list",
+            "job_output"
+          ],
+          "aliases": [],
+          "schemas": {
+            "job_kill": "b4a840be75957d6ebb97272d1dfd0556d8f4f8bcc83c632063dab347be6306c2",
+            "job_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "job_output": "9588354d52a4e2ac1bcc554afd0c200aac8fc371ac575f03851eeb6533b83032"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-lsp",
+          "names": [
+            "lsp"
+          ],
+          "aliases": [],
+          "schemas": {
+            "lsp": "088f89ddef3e4642d79cbcd63e573be4a0a727594da82b1b6e79e2d9b1414de7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-office",
+          "names": [
+            "office_convert",
+            "office_recalculate",
+            "office_render"
+          ],
+          "aliases": [],
+          "schemas": {
+            "office_convert": "ca54cb9deb3f99ca858e6bf0110af98367aadad699ce5b0d55d93f5c0488030f",
+            "office_recalculate": "d647623435ff3f23aa12b9f58e78eeaebfaec38c3a80b921f83c33dd41019e5b",
+            "office_render": "b0e9ee76b6f265623d21643d5be031abea249ade9a1ce99bba85b4760d2c257d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-present",
+          "names": [
+            "present"
+          ],
+          "aliases": [],
+          "schemas": {
+            "present": "37f18373c49b11af6039ae88fae93713a02a7dde7477aa03a9c5c5a2c9629fdd"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "148773cfcb3b060678b9c089d47bffd11bee5d791d75032a692aa5e2b55b7cad"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh-persistent",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "79eeb937c63f0fbeb4e40e4cb74f558b5e5e892fda3c087de3c03c2d05a7ad1b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ralph",
+          "names": [
+            "ralph"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ralph": "b315f57b9695e70456e703f89ef108104260fcf556713a3e31c2c47db7dace1c"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "names": [
+            "schedule_create",
+            "schedule_edit",
+            "schedule_list",
+            "schedule_view"
+          ],
+          "aliases": [],
+          "schemas": {
+            "schedule_create": "f0fee2ea325d6a3a3cf9dd510023f42e1ab9916583c2940b02b21616c71c16d1",
+            "schedule_edit": "9f5c4cc740ff475daedeb6ac94e6e07ab1303e8fc26b3b5b738234544399a692",
+            "schedule_list": "836f4af848230ed79dd1cb73cbf3ab81538463deb8c531673ed6b4a5f0de2765",
+            "schedule_view": "71b6a7f52a10b3b2e706d35d793aa375798cf0cc0ca69ea74b8cfd766ecd0461"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-query",
+          "names": [
+            "session_event_read",
+            "session_event_search",
+            "session_event_trace",
+            "session_search",
+            "session_trace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_event_read": "792c057f9e838a5da789fad3b58ec3dcc7df8ef7143f57e6a8d161cc1a8eb68a",
+            "session_event_search": "5423439d08cc0b92204e7f2cdd127663319e57239bc4fc49f140c095a7ded229",
+            "session_event_trace": "17261487fdc7c5f49ecc4bc49d1e9a46db2d4a8cd23eb3707073f84d1c26b3bf",
+            "session_search": "4fdff6d6b2f88a010c311746df1b4da7cf2edb400045e2ddc65183faf609363c",
+            "session_trace": "37e77b5068d7738c911e0205b646f4232bd34d8d8e7448dd0651f787a1bcb646"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "names": [
+            "skill"
+          ],
+          "aliases": [],
+          "schemas": {
+            "skill": "a3bd9d437c3651c83c990905cbb0ba484338ff08630000245b04c4edfbd0b462"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-str-replace-editor",
+          "names": [
+            "str_replace_editor"
+          ],
+          "aliases": [],
+          "schemas": {
+            "str_replace_editor": "0b4683653f6a5669eb0b58be7f432afabaaaf7a72b8649c2a5baeb3943f815b2"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "names": [
+            "list_subagent_models",
+            "subagent"
+          ],
+          "aliases": [
+            "subagent",
+            "subagent_fork"
+          ],
+          "schemas": {
+            "list_subagent_models": "21751d3a147bf73863ff5e2e29f39b89a6d3c6c9ba7772e7a4caf7365b034a0c",
+            "subagent": "49ab53e793f022acd5793914676459a1c096f8157ff5f7a9e28d1910b6feeec8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "names": [
+            "interrupt_agent",
+            "list_agents",
+            "send_message",
+            "wait_agent"
+          ],
+          "aliases": [],
+          "schemas": {
+            "interrupt_agent": "f2e4810168dd36d7263d89cd70bda54c03ffd95cdbbdc455422bea715a078225",
+            "list_agents": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "send_message": "b48c78f96b00c4449c0b74bab448726a3b60603d10fa629a1d3d1352ee5852c5",
+            "wait_agent": "5313b29a7de392144f36481a4322db461f61a380e56df247c270c34724fd1297"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-terminal",
+          "names": [
+            "terminal_close",
+            "terminal_list",
+            "terminal_open",
+            "terminal_read",
+            "terminal_send",
+            "terminal_signal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "terminal_close": "91d014acef5761d4a3fb083c824c36e40a92086221dd710591c83906e7dee1f7",
+            "terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "terminal_open": "21294a32529215cfc7b5867eb6658fec8945afe533eeab2e066f823242741b28",
+            "terminal_read": "fde02ee357d97ea5e093c52cc4ad68fe9f89fc11ea134691c806bffa5d32c1cf",
+            "terminal_send": "97d3ba82aa1ca7f48159846d265d2befd232d119e8462a4f3716ae11af88588b",
+            "terminal_signal": "3a3be2961f3810cc8cbd6eea6250d0fb043c04b7d0142b3ab0a7c03f7b2b1c2e"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "names": [
+            "todo_write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "todo_write": "822cf26d74189368fbbedfc4a4a131c07776e2fedeb0cc1e5f7154a16428b1f1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-web",
+          "names": [
+            "web_fetch",
+            "web_search"
+          ],
+          "aliases": [],
+          "schemas": {
+            "web_fetch": "86eeab91f0aea56a3b6f32eb3d42627d424777557d6de10ffa026019ffaa715d",
+            "web_search": "1c6e4128943e379672ac814f7d6ad42fb49580b97f21b699c11714a7a4f2d286"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "names": [
+            "workflow"
+          ],
+          "aliases": [],
+          "schemas": {
+            "workflow": "29c6f9f3ba45aab0744f412abd09ea2c3a7a671e71212f21f54308ec34de3879"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-working-directory",
+          "names": [
+            "working_directory"
+          ],
+          "aliases": [],
+          "schemas": {
+            "working_directory": "740d5b289d998dbf8feb0094f6c514b08be3d048c2ff8445f474ede26a58266d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workspace-dependencies",
+          "names": [
+            "load_workspace_dependencies"
+          ],
+          "aliases": [],
+          "schemas": {
+            "load_workspace_dependencies": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "package": "@deepseek-ai/dsh-cua",
+          "role": "tool",
+          "names": [
+            "cua"
+          ],
+          "sources": [
+            "packages/experimental/cua/src/index.ts"
+          ]
+        },
+        {
+          "package": "@deepseek-ai/dsh-subagent",
+          "role": "reviewed-exclusion",
+          "names": [
+            "structured_output"
+          ],
+          "sources": [
+            "packages/subagent/subagent/src/structured.ts"
+          ],
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        }
+      ],
+      "names": [
+        "apply_patch",
+        "ask_user_question",
+        "bash",
+        "cordis_inspect_list",
+        "cordis_inspect_query",
+        "create_goal",
+        "create_worktree",
+        "cua",
+        "edit",
+        "exit_plan_mode",
+        "get_goal",
+        "glob",
+        "grep",
+        "interrupt_agent",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "list_agents",
+        "list_mcp_resource_templates",
+        "list_mcp_resources",
+        "list_subagent_models",
+        "load_workspace_dependencies",
+        "lsp",
+        "office_convert",
+        "office_recalculate",
+        "office_render",
+        "plugin_manager",
+        "plugin_market",
+        "present",
+        "propose_action",
+        "pwsh",
+        "ralph",
+        "read",
+        "read_image",
+        "read_mcp_resource",
+        "run_code",
+        "schedule_create",
+        "schedule_edit",
+        "schedule_list",
+        "schedule_view",
+        "send_message",
+        "session_event_read",
+        "session_event_search",
+        "session_event_trace",
+        "session_search",
+        "session_trace",
+        "skill",
+        "stagehand_act",
+        "stagehand_extract",
+        "stagehand_navigate",
+        "stagehand_observe",
+        "stagehand_screenshot",
+        "stagehand_tabs",
+        "str_replace_editor",
+        "subagent",
+        "subagent_fork",
+        "subagent_oar",
+        "team_task_create",
+        "team_task_get",
+        "team_task_list",
+        "team_task_update",
+        "terminal_close",
+        "terminal_list",
+        "terminal_open",
+        "terminal_read",
+        "terminal_send",
+        "terminal_signal",
+        "todo_write",
+        "update_goal",
+        "user_terminal_list",
+        "user_terminal_read",
+        "wait_agent",
+        "web_fetch",
+        "web_search",
+        "workflow",
+        "working_directory",
+        "write"
+      ],
+      "reviewedExclusions": [
+        {
+          "name": "structured_output",
+          "package": "@deepseek-ai/dsh-subagent",
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        }
+      ]
+    },
+    {
+      "version": "0.3.0-rc.1",
+      "tag": "dsh-v0.3.0-rc.1",
+      "commit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
+      "catalogFile": "docs/tool-catalog.md",
+      "packages": [
+        {
+          "package": "@deepseek-ai/dsh-experimental-browser-use-stagehand-native",
+          "names": [
+            "stagehand_act",
+            "stagehand_extract",
+            "stagehand_navigate",
+            "stagehand_observe",
+            "stagehand_screenshot",
+            "stagehand_tabs"
+          ],
+          "aliases": [],
+          "schemas": {
+            "stagehand_act": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_extract": "363e316ad900e5b259b973d49473380432a4a47979a4ff68f0a19c6c5775b0c9",
+            "stagehand_navigate": "469d1ed766afbb392fab1e058ea01cf2eabda4da546b7ace59cf2f19be1bad4c",
+            "stagehand_observe": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_screenshot": "2b48937ecdd01639629c2e95fb49e8a094cfd88107133583683caf0446c010ca",
+            "stagehand_tabs": "3ef6382fee3308ba44b99d2b2aaa82742f0c47dfbec9ee389155dae43b5e4a30"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-subagent-oar",
+          "names": [
+            "subagent_oar"
+          ],
+          "aliases": [],
+          "schemas": {
+            "subagent_oar": "a86c4c3f750d2675e49ad097faac6e8aa608c62552e99161949d6193fcb5f485"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-worktree",
+          "names": [
+            "enter_worktree",
+            "exit_worktree"
+          ],
+          "aliases": [],
+          "schemas": {
+            "enter_worktree": "59e26d8fa41e72d76d3a48c96453572fd8a0b2fc394c621ecfb7865ca4b7914c",
+            "exit_worktree": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-im",
+          "names": [
+            "im_history",
+            "im_members",
+            "im_read",
+            "im_read_file",
+            "im_read_image",
+            "im_reply",
+            "im_send",
+            "im_send_file"
+          ],
+          "aliases": [],
+          "schemas": {
+            "im_history": "9b7e71b86f9d7076a8a76464566ef5deef512087551ba57d60283c0cdfa288ee",
+            "im_members": "55784abe21671e31de4684692b6da2f953027f77d050e27cd8afd7a84fe88b66",
+            "im_read": "921ba13b3a655fb51c7e8e439f5fdc665d9653b74f36424f0cd59136e4831af2",
+            "im_read_file": "88648cf761e6b853c97565538162125acd5c7a8996f9dbd6eb9f91939d574131",
+            "im_read_image": "a74e81aa67e124370c9786ddd8b2d7b714b45b54cf94374a728d0ab0d52cad9c",
+            "im_reply": "089efec3ca48081d2e299560783ad345f7c2d72269f35cc152961c7d9e5e505d",
+            "im_send": "e505f8bf535c0dd6a59e31cce09bf96d5d564405d7840ef0d8748db925d48216",
+            "im_send_file": "ffbea9ba2ec94cb0dc7c0d0c95dac1bd896f51ddd7da418a14aadc5f6c1228ea"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-mcp-resources",
+          "names": [
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "read_mcp_resource"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_mcp_resource_templates": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "list_mcp_resources": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "read_mcp_resource": "e3d13ceab174becd065099df033d994fb7feff52b85c146010b9033b5850065d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "names": [
+            "exit_plan_mode"
+          ],
+          "aliases": [],
+          "schemas": {
+            "exit_plan_mode": "7fa0d9224336b8413f187b477aea42a1d9123cfb5b70d02bf69e55bbdf07cba8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-manager",
+          "names": [
+            "plugin_manager"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_manager": "5cede44969cb335e262036e41800d85f2211ef7f06bc66e8357bfc43719c73d8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-market",
+          "names": [
+            "plugin_market"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_market": "6f11c0518ffe38fa1cf7fc3a43999aa032f5d10bcdec0c5f754db13ddf63c0f7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-terminal-panel",
+          "names": [
+            "user_terminal_list",
+            "user_terminal_read"
+          ],
+          "aliases": [],
+          "schemas": {
+            "user_terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "user_terminal_read": "622d45c57959f9f022efea3586a9ebf24ca2805a2dd0a09bd38ab1519eed4be1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-agent-team",
+          "names": [
+            "team_task_create",
+            "team_task_get",
+            "team_task_list",
+            "team_task_update"
+          ],
+          "aliases": [],
+          "schemas": {
+            "team_task_create": "259fd30e4f8ca19cfa133a1fe93f5274458a9e2d17086fb23ecd289c0a7e8e56",
+            "team_task_get": "21a04aec41832e0081ca5aa5764ba6f0076fe0fa3ef6be483a6b4ab49f828dd3",
+            "team_task_list": "642d14d408ef90891bf0107ca77a5ae3ee8e38c07eb7addcf521d3307edc5ddd",
+            "team_task_update": "c26601576a291691d39cf711ca23508c3554502b77dab85b209fc2caac287212"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "names": [
+            "ask_user_question"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ask_user_question": "ccb791d54709118ade3adb9606613e32ea414a4b193878cba8f7d6dbe5777d61"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "6ec6df11e52eaea4f136d2d4305685df142ac8aaa0b51a3c2d58ef30d0d38b87"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash-persistent",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "3921a30417dd97b77f2655e3b6066fcc9ae2514655a3dc93d70be5972d3e4c02"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-cordis",
+          "names": [
+            "cordis_inspect"
+          ],
+          "aliases": [],
+          "schemas": {
+            "cordis_inspect": "46b55905d0e8cfac7a526135c9e516b0836366cc53b5b7f07a4f8e35e82a5227"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-document",
+          "names": [
+            "document_convert",
+            "document_recalculate",
+            "document_render"
+          ],
+          "aliases": [],
+          "schemas": {
+            "document_convert": "ca54cb9deb3f99ca858e6bf0110af98367aadad699ce5b0d55d93f5c0488030f",
+            "document_recalculate": "d647623435ff3f23aa12b9f58e78eeaebfaec38c3a80b921f83c33dd41019e5b",
+            "document_render": "ab09029e7696fd30c48ba46ba9aaa695828ae86c00aa28f4c7ee8f462da3d57b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-exec-host",
+          "names": [
+            "change_host",
+            "list_host"
+          ],
+          "aliases": [],
+          "schemas": {
+            "change_host": "1dff7a0d5a94b61014a4c2e35353c7d22081f6d4ce7e04caf5ff32587a12f16b",
+            "list_host": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "names": [
+            "apply_patch",
+            "edit",
+            "read",
+            "read_image",
+            "write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "apply_patch": "28a208b0a999bf5f427122871b7597c122794e52378408c133155c01a5c9836b",
+            "edit": "4053ccf880dda6293bf695415d449dd5bad7e16880c7973030b98d2c673d21d8",
+            "read": "9cabe85832433696b8f7cd8d5c78ef4ad8f3c695f8933b93512e10b1ee8d9c95",
+            "read_image": "d044cc739c128ab039ff6f762d70232af7645cb9978e08a6d6e0749c0185a7c5",
+            "write": "7b57c90b518a53262a886265f6f86076a64ec5885152e333aaed88a19fc0d519"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "names": [
+            "glob",
+            "grep"
+          ],
+          "aliases": [],
+          "schemas": {
+            "glob": "6fc211b136b27b6efaa34530822a8bee9b57727d52088354e8a7a4c72a6f9a2a",
+            "grep": "804115a2c3219c3e7aa44122ce2107a494a4d7e40634b4f0a378dda68ef8b766"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "names": [
+            "create_goal",
+            "get_goal",
+            "update_goal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "create_goal": "05a0a626e43fbcaf07e33155396d844563f3ee88cd9958df840527267509c301",
+            "get_goal": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "update_goal": "2a558a36778f7df8c124ab9dec529d64d99363e1f44739d6672690cdca5417ba"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "names": [
+            "job_kill",
+            "job_list",
+            "job_output"
+          ],
+          "aliases": [],
+          "schemas": {
+            "job_kill": "b4a840be75957d6ebb97272d1dfd0556d8f4f8bcc83c632063dab347be6306c2",
+            "job_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "job_output": "9588354d52a4e2ac1bcc554afd0c200aac8fc371ac575f03851eeb6533b83032"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-lsp",
+          "names": [
+            "lsp"
+          ],
+          "aliases": [],
+          "schemas": {
+            "lsp": "088f89ddef3e4642d79cbcd63e573be4a0a727594da82b1b6e79e2d9b1414de7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-present",
+          "names": [
+            "present"
+          ],
+          "aliases": [],
+          "schemas": {
+            "present": "37f18373c49b11af6039ae88fae93713a02a7dde7477aa03a9c5c5a2c9629fdd"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "148773cfcb3b060678b9c089d47bffd11bee5d791d75032a692aa5e2b55b7cad"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh-persistent",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "79eeb937c63f0fbeb4e40e4cb74f558b5e5e892fda3c087de3c03c2d05a7ad1b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ralph",
+          "names": [
+            "ralph"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ralph": "b315f57b9695e70456e703f89ef108104260fcf556713a3e31c2c47db7dace1c"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-registry-ptc",
+          "names": [
+            "run_code"
+          ],
+          "aliases": [],
+          "schemas": {
+            "run_code": "2ff54a531d0386e837bf59587d70e551a1cac96e8400c1bdcfd4018d35706f7f"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "names": [
+            "schedule_create",
+            "schedule_edit",
+            "schedule_list",
+            "schedule_view"
+          ],
+          "aliases": [],
+          "schemas": {
+            "schedule_create": "f0fee2ea325d6a3a3cf9dd510023f42e1ab9916583c2940b02b21616c71c16d1",
+            "schedule_edit": "9f5c4cc740ff475daedeb6ac94e6e07ab1303e8fc26b3b5b738234544399a692",
+            "schedule_list": "836f4af848230ed79dd1cb73cbf3ab81538463deb8c531673ed6b4a5f0de2765",
+            "schedule_view": "71b6a7f52a10b3b2e706d35d793aa375798cf0cc0ca69ea74b8cfd766ecd0461"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-control",
+          "names": [
+            "session_send_message"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_send_message": "9cdfa9afd14b76ea9ab33dba83abf53189895e78d0f97cf4db9812b4eb3895cc"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-list",
+          "names": [
+            "list_session",
+            "list_workspace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_session": "157447732b883f99d9896db438dda1c7dcd63d2c7f147c721f156cd4f96321cc",
+            "list_workspace": "39ea718a177e8cd2df0c35815270b93b49b0301efba501b14807045dc7457993"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-query",
+          "names": [
+            "session_event_read",
+            "session_event_search",
+            "session_event_trace",
+            "session_search",
+            "session_trace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_event_read": "792c057f9e838a5da789fad3b58ec3dcc7df8ef7143f57e6a8d161cc1a8eb68a",
+            "session_event_search": "5423439d08cc0b92204e7f2cdd127663319e57239bc4fc49f140c095a7ded229",
+            "session_event_trace": "17261487fdc7c5f49ecc4bc49d1e9a46db2d4a8cd23eb3707073f84d1c26b3bf",
+            "session_search": "4fdff6d6b2f88a010c311746df1b4da7cf2edb400045e2ddc65183faf609363c",
+            "session_trace": "37e77b5068d7738c911e0205b646f4232bd34d8d8e7448dd0651f787a1bcb646"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "names": [
+            "skill"
+          ],
+          "aliases": [],
+          "schemas": {
+            "skill": "a3bd9d437c3651c83c990905cbb0ba484338ff08630000245b04c4edfbd0b462"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-str-replace-editor",
+          "names": [
+            "str_replace_editor"
+          ],
+          "aliases": [],
+          "schemas": {
+            "str_replace_editor": "0b4683653f6a5669eb0b58be7f432afabaaaf7a72b8649c2a5baeb3943f815b2"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "names": [
+            "list_subagent_models",
+            "subagent"
+          ],
+          "aliases": [
+            "subagent",
+            "subagent_fork"
+          ],
+          "schemas": {
+            "list_subagent_models": "c5fc382f65ff605e44e7cc7272f05153f6982710af62c622d07a8683c63f3f8c",
+            "subagent": "efec25088bd9548f576fe350082c1142e3b0fff22e26efbd368eb8fa84bb23ec"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "names": [
+            "interrupt_agent",
+            "list_agents",
+            "send_message",
+            "wait_agent"
+          ],
+          "aliases": [],
+          "schemas": {
+            "interrupt_agent": "f2e4810168dd36d7263d89cd70bda54c03ffd95cdbbdc455422bea715a078225",
+            "list_agents": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "send_message": "b48c78f96b00c4449c0b74bab448726a3b60603d10fa629a1d3d1352ee5852c5",
+            "wait_agent": "5313b29a7de392144f36481a4322db461f61a380e56df247c270c34724fd1297"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-terminal",
+          "names": [
+            "terminal_close",
+            "terminal_list",
+            "terminal_open",
+            "terminal_read",
+            "terminal_send",
+            "terminal_signal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "terminal_close": "91d014acef5761d4a3fb083c824c36e40a92086221dd710591c83906e7dee1f7",
+            "terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "terminal_open": "21294a32529215cfc7b5867eb6658fec8945afe533eeab2e066f823242741b28",
+            "terminal_read": "fde02ee357d97ea5e093c52cc4ad68fe9f89fc11ea134691c806bffa5d32c1cf",
+            "terminal_send": "97d3ba82aa1ca7f48159846d265d2befd232d119e8462a4f3716ae11af88588b",
+            "terminal_signal": "3a3be2961f3810cc8cbd6eea6250d0fb043c04b7d0142b3ab0a7c03f7b2b1c2e"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "names": [
+            "todo_write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "todo_write": "822cf26d74189368fbbedfc4a4a131c07776e2fedeb0cc1e5f7154a16428b1f1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-web",
+          "names": [
+            "web_fetch",
+            "web_search"
+          ],
+          "aliases": [],
+          "schemas": {
+            "web_fetch": "86eeab91f0aea56a3b6f32eb3d42627d424777557d6de10ffa026019ffaa715d",
+            "web_search": "1c6e4128943e379672ac814f7d6ad42fb49580b97f21b699c11714a7a4f2d286"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "names": [
+            "workflow"
+          ],
+          "aliases": [],
+          "schemas": {
+            "workflow": "29c6f9f3ba45aab0744f412abd09ea2c3a7a671e71212f21f54308ec34de3879"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workspace-dependencies",
+          "names": [
+            "load_workspace_dependencies"
+          ],
+          "aliases": [],
+          "schemas": {
+            "load_workspace_dependencies": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "package": "@deepseek-ai/dsh-cua",
+          "role": "tool",
+          "names": [
+            "cua",
+            "cua_run_code"
+          ],
+          "sources": [
+            "packages/experimental/cua/src/index.ts",
+            "packages/experimental/cua/src/tool-registration.ts"
+          ]
+        },
+        {
+          "package": "@deepseek-ai/dsh-subagent",
+          "role": "reviewed-exclusion",
+          "names": [
+            "structured_output"
+          ],
+          "sources": [
+            "packages/subagent/subagent/src/structured.ts"
+          ],
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        },
+        {
+          "package": "@deepseek-ai/dsh-timeline",
+          "role": "tool",
+          "names": [
+            "timeline_pull",
+            "timeline_read",
+            "timeline_reply",
+            "timeline_tasks",
+            "timeline_tree"
+          ],
+          "sources": [
+            "packages/experimental/timeline/src/tools.ts"
+          ]
+        }
+      ],
+      "names": [
+        "apply_patch",
+        "ask_user_question",
+        "bash",
+        "change_host",
+        "cordis_inspect",
+        "create_goal",
+        "cua",
+        "cua_run_code",
+        "document_convert",
+        "document_recalculate",
+        "document_render",
+        "edit",
+        "enter_worktree",
+        "exit_plan_mode",
+        "exit_worktree",
+        "get_goal",
+        "glob",
+        "grep",
+        "im_history",
+        "im_members",
+        "im_read",
+        "im_read_file",
+        "im_read_image",
+        "im_reply",
+        "im_send",
+        "im_send_file",
+        "interrupt_agent",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "list_agents",
+        "list_host",
+        "list_mcp_resource_templates",
+        "list_mcp_resources",
+        "list_session",
+        "list_subagent_models",
+        "list_workspace",
+        "load_workspace_dependencies",
+        "lsp",
+        "plugin_manager",
+        "plugin_market",
+        "present",
+        "pwsh",
+        "ralph",
+        "read",
+        "read_image",
+        "read_mcp_resource",
+        "run_code",
+        "schedule_create",
+        "schedule_edit",
+        "schedule_list",
+        "schedule_view",
+        "send_message",
+        "session_event_read",
+        "session_event_search",
+        "session_event_trace",
+        "session_search",
+        "session_send_message",
+        "session_trace",
+        "skill",
+        "stagehand_act",
+        "stagehand_extract",
+        "stagehand_navigate",
+        "stagehand_observe",
+        "stagehand_screenshot",
+        "stagehand_tabs",
+        "str_replace_editor",
+        "subagent",
+        "subagent_fork",
+        "subagent_oar",
+        "team_task_create",
+        "team_task_get",
+        "team_task_list",
+        "team_task_update",
+        "terminal_close",
+        "terminal_list",
+        "terminal_open",
+        "terminal_read",
+        "terminal_send",
+        "terminal_signal",
+        "timeline_pull",
+        "timeline_read",
+        "timeline_reply",
+        "timeline_tasks",
+        "timeline_tree",
+        "todo_write",
+        "update_goal",
+        "user_terminal_list",
+        "user_terminal_read",
+        "wait_agent",
+        "web_fetch",
+        "web_search",
+        "workflow",
+        "write"
+      ],
+      "reviewedExclusions": [
+        {
+          "name": "structured_output",
+          "package": "@deepseek-ai/dsh-subagent",
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        }
+      ]
+    },
+    {
+      "version": "0.3.0-rc.2",
+      "tag": "dsh-v0.3.0-rc.2",
+      "commit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+      "catalogFile": "docs/tool-catalog.md",
+      "packages": [
+        {
+          "package": "@deepseek-ai/dsh-experimental-browser-use-stagehand-native",
+          "names": [
+            "stagehand_act",
+            "stagehand_extract",
+            "stagehand_navigate",
+            "stagehand_observe",
+            "stagehand_screenshot",
+            "stagehand_tabs"
+          ],
+          "aliases": [],
+          "schemas": {
+            "stagehand_act": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_extract": "363e316ad900e5b259b973d49473380432a4a47979a4ff68f0a19c6c5775b0c9",
+            "stagehand_navigate": "469d1ed766afbb392fab1e058ea01cf2eabda4da546b7ace59cf2f19be1bad4c",
+            "stagehand_observe": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_screenshot": "2b48937ecdd01639629c2e95fb49e8a094cfd88107133583683caf0446c010ca",
+            "stagehand_tabs": "3ef6382fee3308ba44b99d2b2aaa82742f0c47dfbec9ee389155dae43b5e4a30"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-subagent-oar",
+          "names": [
+            "subagent_oar"
+          ],
+          "aliases": [],
+          "schemas": {
+            "subagent_oar": "a86c4c3f750d2675e49ad097faac6e8aa608c62552e99161949d6193fcb5f485"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-worktree",
+          "names": [
+            "enter_worktree",
+            "exit_worktree"
+          ],
+          "aliases": [],
+          "schemas": {
+            "enter_worktree": "59e26d8fa41e72d76d3a48c96453572fd8a0b2fc394c621ecfb7865ca4b7914c",
+            "exit_worktree": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-im",
+          "names": [
+            "im_history",
+            "im_members",
+            "im_read",
+            "im_read_file",
+            "im_read_image",
+            "im_reply",
+            "im_send",
+            "im_send_file"
+          ],
+          "aliases": [],
+          "schemas": {
+            "im_history": "9b7e71b86f9d7076a8a76464566ef5deef512087551ba57d60283c0cdfa288ee",
+            "im_members": "55784abe21671e31de4684692b6da2f953027f77d050e27cd8afd7a84fe88b66",
+            "im_read": "921ba13b3a655fb51c7e8e439f5fdc665d9653b74f36424f0cd59136e4831af2",
+            "im_read_file": "88648cf761e6b853c97565538162125acd5c7a8996f9dbd6eb9f91939d574131",
+            "im_read_image": "a74e81aa67e124370c9786ddd8b2d7b714b45b54cf94374a728d0ab0d52cad9c",
+            "im_reply": "089efec3ca48081d2e299560783ad345f7c2d72269f35cc152961c7d9e5e505d",
+            "im_send": "e505f8bf535c0dd6a59e31cce09bf96d5d564405d7840ef0d8748db925d48216",
+            "im_send_file": "ffbea9ba2ec94cb0dc7c0d0c95dac1bd896f51ddd7da418a14aadc5f6c1228ea"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-mcp-resources",
+          "names": [
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "read_mcp_resource"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_mcp_resource_templates": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "list_mcp_resources": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "read_mcp_resource": "e3d13ceab174becd065099df033d994fb7feff52b85c146010b9033b5850065d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "names": [
+            "exit_plan_mode"
+          ],
+          "aliases": [],
+          "schemas": {
+            "exit_plan_mode": "7fa0d9224336b8413f187b477aea42a1d9123cfb5b70d02bf69e55bbdf07cba8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-manager",
+          "names": [
+            "plugin_manager"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_manager": "5cede44969cb335e262036e41800d85f2211ef7f06bc66e8357bfc43719c73d8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-market",
+          "names": [
+            "plugin_market"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_market": "6f11c0518ffe38fa1cf7fc3a43999aa032f5d10bcdec0c5f754db13ddf63c0f7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-terminal-panel",
+          "names": [
+            "user_terminal_list",
+            "user_terminal_read"
+          ],
+          "aliases": [],
+          "schemas": {
+            "user_terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "user_terminal_read": "622d45c57959f9f022efea3586a9ebf24ca2805a2dd0a09bd38ab1519eed4be1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-agent-team",
+          "names": [
+            "team_task_create",
+            "team_task_get",
+            "team_task_list",
+            "team_task_update"
+          ],
+          "aliases": [],
+          "schemas": {
+            "team_task_create": "259fd30e4f8ca19cfa133a1fe93f5274458a9e2d17086fb23ecd289c0a7e8e56",
+            "team_task_get": "21a04aec41832e0081ca5aa5764ba6f0076fe0fa3ef6be483a6b4ab49f828dd3",
+            "team_task_list": "642d14d408ef90891bf0107ca77a5ae3ee8e38c07eb7addcf521d3307edc5ddd",
+            "team_task_update": "c26601576a291691d39cf711ca23508c3554502b77dab85b209fc2caac287212"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "names": [
+            "ask_user_question"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ask_user_question": "ccb791d54709118ade3adb9606613e32ea414a4b193878cba8f7d6dbe5777d61"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "6ec6df11e52eaea4f136d2d4305685df142ac8aaa0b51a3c2d58ef30d0d38b87"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash-persistent",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "3921a30417dd97b77f2655e3b6066fcc9ae2514655a3dc93d70be5972d3e4c02"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-cordis",
+          "names": [
+            "cordis_inspect"
+          ],
+          "aliases": [],
+          "schemas": {
+            "cordis_inspect": "46b55905d0e8cfac7a526135c9e516b0836366cc53b5b7f07a4f8e35e82a5227"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-document",
+          "names": [
+            "document_convert",
+            "document_recalculate",
+            "document_render"
+          ],
+          "aliases": [],
+          "schemas": {
+            "document_convert": "ca54cb9deb3f99ca858e6bf0110af98367aadad699ce5b0d55d93f5c0488030f",
+            "document_recalculate": "d647623435ff3f23aa12b9f58e78eeaebfaec38c3a80b921f83c33dd41019e5b",
+            "document_render": "ab09029e7696fd30c48ba46ba9aaa695828ae86c00aa28f4c7ee8f462da3d57b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-exec-host",
+          "names": [
+            "change_host",
+            "list_host"
+          ],
+          "aliases": [],
+          "schemas": {
+            "change_host": "1dff7a0d5a94b61014a4c2e35353c7d22081f6d4ce7e04caf5ff32587a12f16b",
+            "list_host": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "names": [
+            "apply_patch",
+            "edit",
+            "read",
+            "read_image",
+            "write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "apply_patch": "28a208b0a999bf5f427122871b7597c122794e52378408c133155c01a5c9836b",
+            "edit": "4053ccf880dda6293bf695415d449dd5bad7e16880c7973030b98d2c673d21d8",
+            "read": "9cabe85832433696b8f7cd8d5c78ef4ad8f3c695f8933b93512e10b1ee8d9c95",
+            "read_image": "d044cc739c128ab039ff6f762d70232af7645cb9978e08a6d6e0749c0185a7c5",
+            "write": "7b57c90b518a53262a886265f6f86076a64ec5885152e333aaed88a19fc0d519"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "names": [
+            "glob",
+            "grep"
+          ],
+          "aliases": [],
+          "schemas": {
+            "glob": "6fc211b136b27b6efaa34530822a8bee9b57727d52088354e8a7a4c72a6f9a2a",
+            "grep": "804115a2c3219c3e7aa44122ce2107a494a4d7e40634b4f0a378dda68ef8b766"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "names": [
+            "create_goal",
+            "get_goal",
+            "update_goal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "create_goal": "05a0a626e43fbcaf07e33155396d844563f3ee88cd9958df840527267509c301",
+            "get_goal": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "update_goal": "2a558a36778f7df8c124ab9dec529d64d99363e1f44739d6672690cdca5417ba"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "names": [
+            "job_kill",
+            "job_list",
+            "job_output"
+          ],
+          "aliases": [],
+          "schemas": {
+            "job_kill": "b4a840be75957d6ebb97272d1dfd0556d8f4f8bcc83c632063dab347be6306c2",
+            "job_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "job_output": "9588354d52a4e2ac1bcc554afd0c200aac8fc371ac575f03851eeb6533b83032"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-lsp",
+          "names": [
+            "lsp"
+          ],
+          "aliases": [],
+          "schemas": {
+            "lsp": "088f89ddef3e4642d79cbcd63e573be4a0a727594da82b1b6e79e2d9b1414de7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-present",
+          "names": [
+            "present"
+          ],
+          "aliases": [],
+          "schemas": {
+            "present": "37f18373c49b11af6039ae88fae93713a02a7dde7477aa03a9c5c5a2c9629fdd"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "148773cfcb3b060678b9c089d47bffd11bee5d791d75032a692aa5e2b55b7cad"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh-persistent",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "79eeb937c63f0fbeb4e40e4cb74f558b5e5e892fda3c087de3c03c2d05a7ad1b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ralph",
+          "names": [
+            "ralph"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ralph": "b315f57b9695e70456e703f89ef108104260fcf556713a3e31c2c47db7dace1c"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-registry-ptc",
+          "names": [
+            "run_code"
+          ],
+          "aliases": [],
+          "schemas": {
+            "run_code": "2ff54a531d0386e837bf59587d70e551a1cac96e8400c1bdcfd4018d35706f7f"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "names": [
+            "schedule_create",
+            "schedule_edit",
+            "schedule_list",
+            "schedule_view"
+          ],
+          "aliases": [],
+          "schemas": {
+            "schedule_create": "f0fee2ea325d6a3a3cf9dd510023f42e1ab9916583c2940b02b21616c71c16d1",
+            "schedule_edit": "9f5c4cc740ff475daedeb6ac94e6e07ab1303e8fc26b3b5b738234544399a692",
+            "schedule_list": "836f4af848230ed79dd1cb73cbf3ab81538463deb8c531673ed6b4a5f0de2765",
+            "schedule_view": "71b6a7f52a10b3b2e706d35d793aa375798cf0cc0ca69ea74b8cfd766ecd0461"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-control",
+          "names": [
+            "session_send_message"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_send_message": "9cdfa9afd14b76ea9ab33dba83abf53189895e78d0f97cf4db9812b4eb3895cc"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-list",
+          "names": [
+            "list_session",
+            "list_workspace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_session": "157447732b883f99d9896db438dda1c7dcd63d2c7f147c721f156cd4f96321cc",
+            "list_workspace": "39ea718a177e8cd2df0c35815270b93b49b0301efba501b14807045dc7457993"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-query",
+          "names": [
+            "session_event_read",
+            "session_event_search",
+            "session_event_trace",
+            "session_search",
+            "session_trace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_event_read": "792c057f9e838a5da789fad3b58ec3dcc7df8ef7143f57e6a8d161cc1a8eb68a",
+            "session_event_search": "5423439d08cc0b92204e7f2cdd127663319e57239bc4fc49f140c095a7ded229",
+            "session_event_trace": "17261487fdc7c5f49ecc4bc49d1e9a46db2d4a8cd23eb3707073f84d1c26b3bf",
+            "session_search": "4fdff6d6b2f88a010c311746df1b4da7cf2edb400045e2ddc65183faf609363c",
+            "session_trace": "37e77b5068d7738c911e0205b646f4232bd34d8d8e7448dd0651f787a1bcb646"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "names": [
+            "skill"
+          ],
+          "aliases": [],
+          "schemas": {
+            "skill": "a3bd9d437c3651c83c990905cbb0ba484338ff08630000245b04c4edfbd0b462"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-str-replace-editor",
+          "names": [
+            "str_replace_editor"
+          ],
+          "aliases": [],
+          "schemas": {
+            "str_replace_editor": "0b4683653f6a5669eb0b58be7f432afabaaaf7a72b8649c2a5baeb3943f815b2"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "names": [
+            "list_subagent_models",
+            "subagent"
+          ],
+          "aliases": [
+            "subagent",
+            "subagent_fork"
+          ],
+          "schemas": {
+            "list_subagent_models": "c5fc382f65ff605e44e7cc7272f05153f6982710af62c622d07a8683c63f3f8c",
+            "subagent": "efec25088bd9548f576fe350082c1142e3b0fff22e26efbd368eb8fa84bb23ec"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "names": [
+            "interrupt_agent",
+            "list_agents",
+            "send_message",
+            "wait_agent"
+          ],
+          "aliases": [],
+          "schemas": {
+            "interrupt_agent": "f2e4810168dd36d7263d89cd70bda54c03ffd95cdbbdc455422bea715a078225",
+            "list_agents": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "send_message": "b48c78f96b00c4449c0b74bab448726a3b60603d10fa629a1d3d1352ee5852c5",
+            "wait_agent": "5313b29a7de392144f36481a4322db461f61a380e56df247c270c34724fd1297"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-terminal",
+          "names": [
+            "terminal_close",
+            "terminal_list",
+            "terminal_open",
+            "terminal_read",
+            "terminal_send",
+            "terminal_signal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "terminal_close": "91d014acef5761d4a3fb083c824c36e40a92086221dd710591c83906e7dee1f7",
+            "terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "terminal_open": "21294a32529215cfc7b5867eb6658fec8945afe533eeab2e066f823242741b28",
+            "terminal_read": "fde02ee357d97ea5e093c52cc4ad68fe9f89fc11ea134691c806bffa5d32c1cf",
+            "terminal_send": "97d3ba82aa1ca7f48159846d265d2befd232d119e8462a4f3716ae11af88588b",
+            "terminal_signal": "3a3be2961f3810cc8cbd6eea6250d0fb043c04b7d0142b3ab0a7c03f7b2b1c2e"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "names": [
+            "todo_write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "todo_write": "822cf26d74189368fbbedfc4a4a131c07776e2fedeb0cc1e5f7154a16428b1f1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-web",
+          "names": [
+            "web_fetch",
+            "web_search"
+          ],
+          "aliases": [],
+          "schemas": {
+            "web_fetch": "86eeab91f0aea56a3b6f32eb3d42627d424777557d6de10ffa026019ffaa715d",
+            "web_search": "1c6e4128943e379672ac814f7d6ad42fb49580b97f21b699c11714a7a4f2d286"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "names": [
+            "workflow"
+          ],
+          "aliases": [],
+          "schemas": {
+            "workflow": "29c6f9f3ba45aab0744f412abd09ea2c3a7a671e71212f21f54308ec34de3879"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workspace-dependencies",
+          "names": [
+            "load_workspace_dependencies"
+          ],
+          "aliases": [],
+          "schemas": {
+            "load_workspace_dependencies": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "package": "@deepseek-ai/dsh-cua",
+          "role": "tool",
+          "names": [
+            "cua",
+            "cua_run_code"
+          ],
+          "sources": [
+            "packages/computer-use/cua/src/index.ts",
+            "packages/computer-use/cua/src/tool-registration.ts"
+          ]
+        },
+        {
+          "package": "@deepseek-ai/dsh-subagent",
+          "role": "reviewed-exclusion",
+          "names": [
+            "structured_output"
+          ],
+          "sources": [
+            "packages/subagent/subagent/src/structured.ts"
+          ],
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        },
+        {
+          "package": "@deepseek-ai/dsh-timeline",
+          "role": "tool",
+          "names": [
+            "timeline_pull",
+            "timeline_read",
+            "timeline_reply",
+            "timeline_tasks",
+            "timeline_tree"
+          ],
+          "sources": [
+            "packages/experimental/timeline/src/tools.ts"
+          ]
+        }
+      ],
+      "names": [
+        "apply_patch",
+        "ask_user_question",
+        "bash",
+        "change_host",
+        "cordis_inspect",
+        "create_goal",
+        "cua",
+        "cua_run_code",
+        "document_convert",
+        "document_recalculate",
+        "document_render",
+        "edit",
+        "enter_worktree",
+        "exit_plan_mode",
+        "exit_worktree",
+        "get_goal",
+        "glob",
+        "grep",
+        "im_history",
+        "im_members",
+        "im_read",
+        "im_read_file",
+        "im_read_image",
+        "im_reply",
+        "im_send",
+        "im_send_file",
+        "interrupt_agent",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "list_agents",
+        "list_host",
+        "list_mcp_resource_templates",
+        "list_mcp_resources",
+        "list_session",
+        "list_subagent_models",
+        "list_workspace",
+        "load_workspace_dependencies",
+        "lsp",
+        "plugin_manager",
+        "plugin_market",
+        "present",
+        "pwsh",
+        "ralph",
+        "read",
+        "read_image",
+        "read_mcp_resource",
+        "run_code",
+        "schedule_create",
+        "schedule_edit",
+        "schedule_list",
+        "schedule_view",
+        "send_message",
+        "session_event_read",
+        "session_event_search",
+        "session_event_trace",
+        "session_search",
+        "session_send_message",
+        "session_trace",
+        "skill",
+        "stagehand_act",
+        "stagehand_extract",
+        "stagehand_navigate",
+        "stagehand_observe",
+        "stagehand_screenshot",
+        "stagehand_tabs",
+        "str_replace_editor",
+        "subagent",
+        "subagent_fork",
+        "subagent_oar",
+        "team_task_create",
+        "team_task_get",
+        "team_task_list",
+        "team_task_update",
+        "terminal_close",
+        "terminal_list",
+        "terminal_open",
+        "terminal_read",
+        "terminal_send",
+        "terminal_signal",
+        "timeline_pull",
+        "timeline_read",
+        "timeline_reply",
+        "timeline_tasks",
+        "timeline_tree",
+        "todo_write",
+        "update_goal",
+        "user_terminal_list",
+        "user_terminal_read",
+        "wait_agent",
+        "web_fetch",
+        "web_search",
+        "workflow",
+        "write"
+      ],
+      "reviewedExclusions": [
+        {
+          "name": "structured_output",
+          "package": "@deepseek-ai/dsh-subagent",
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        }
+      ]
+    },
+    {
+      "version": "0.3.0-rc.3",
+      "tag": "dsh-v0.3.0-rc.3",
+      "commit": "181d6850adc0aee018af2e4d66def7f42f23e3be",
+      "catalogFile": "docs/tool-catalog.md",
+      "packages": [
+        {
+          "package": "@deepseek-ai/dsh-experimental-browser-use-stagehand-native",
+          "names": [
+            "stagehand_act",
+            "stagehand_extract",
+            "stagehand_navigate",
+            "stagehand_observe",
+            "stagehand_screenshot",
+            "stagehand_tabs"
+          ],
+          "aliases": [],
+          "schemas": {
+            "stagehand_act": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_extract": "363e316ad900e5b259b973d49473380432a4a47979a4ff68f0a19c6c5775b0c9",
+            "stagehand_navigate": "469d1ed766afbb392fab1e058ea01cf2eabda4da546b7ace59cf2f19be1bad4c",
+            "stagehand_observe": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_screenshot": "2b48937ecdd01639629c2e95fb49e8a094cfd88107133583683caf0446c010ca",
+            "stagehand_tabs": "3ef6382fee3308ba44b99d2b2aaa82742f0c47dfbec9ee389155dae43b5e4a30"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-subagent-oar",
+          "names": [
+            "subagent_oar"
+          ],
+          "aliases": [],
+          "schemas": {
+            "subagent_oar": "a86c4c3f750d2675e49ad097faac6e8aa608c62552e99161949d6193fcb5f485"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-worktree",
+          "names": [
+            "enter_worktree",
+            "exit_worktree"
+          ],
+          "aliases": [],
+          "schemas": {
+            "enter_worktree": "59e26d8fa41e72d76d3a48c96453572fd8a0b2fc394c621ecfb7865ca4b7914c",
+            "exit_worktree": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-im",
+          "names": [
+            "im_history",
+            "im_members",
+            "im_read",
+            "im_read_file",
+            "im_read_image",
+            "im_reply",
+            "im_send",
+            "im_send_file"
+          ],
+          "aliases": [],
+          "schemas": {
+            "im_history": "9b7e71b86f9d7076a8a76464566ef5deef512087551ba57d60283c0cdfa288ee",
+            "im_members": "55784abe21671e31de4684692b6da2f953027f77d050e27cd8afd7a84fe88b66",
+            "im_read": "921ba13b3a655fb51c7e8e439f5fdc665d9653b74f36424f0cd59136e4831af2",
+            "im_read_file": "88648cf761e6b853c97565538162125acd5c7a8996f9dbd6eb9f91939d574131",
+            "im_read_image": "a74e81aa67e124370c9786ddd8b2d7b714b45b54cf94374a728d0ab0d52cad9c",
+            "im_reply": "089efec3ca48081d2e299560783ad345f7c2d72269f35cc152961c7d9e5e505d",
+            "im_send": "e505f8bf535c0dd6a59e31cce09bf96d5d564405d7840ef0d8748db925d48216",
+            "im_send_file": "ffbea9ba2ec94cb0dc7c0d0c95dac1bd896f51ddd7da418a14aadc5f6c1228ea"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-mcp-resources",
+          "names": [
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "read_mcp_resource"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_mcp_resource_templates": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "list_mcp_resources": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "read_mcp_resource": "e3d13ceab174becd065099df033d994fb7feff52b85c146010b9033b5850065d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "names": [
+            "exit_plan_mode"
+          ],
+          "aliases": [],
+          "schemas": {
+            "exit_plan_mode": "7fa0d9224336b8413f187b477aea42a1d9123cfb5b70d02bf69e55bbdf07cba8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-manager",
+          "names": [
+            "plugin_manager"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_manager": "5cede44969cb335e262036e41800d85f2211ef7f06bc66e8357bfc43719c73d8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-market",
+          "names": [
+            "plugin_market"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_market": "6f11c0518ffe38fa1cf7fc3a43999aa032f5d10bcdec0c5f754db13ddf63c0f7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-terminal-panel",
+          "names": [
+            "user_terminal_list",
+            "user_terminal_read"
+          ],
+          "aliases": [],
+          "schemas": {
+            "user_terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "user_terminal_read": "622d45c57959f9f022efea3586a9ebf24ca2805a2dd0a09bd38ab1519eed4be1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-agent-team",
+          "names": [
+            "team_task_create",
+            "team_task_get",
+            "team_task_list",
+            "team_task_update"
+          ],
+          "aliases": [],
+          "schemas": {
+            "team_task_create": "259fd30e4f8ca19cfa133a1fe93f5274458a9e2d17086fb23ecd289c0a7e8e56",
+            "team_task_get": "21a04aec41832e0081ca5aa5764ba6f0076fe0fa3ef6be483a6b4ab49f828dd3",
+            "team_task_list": "642d14d408ef90891bf0107ca77a5ae3ee8e38c07eb7addcf521d3307edc5ddd",
+            "team_task_update": "c26601576a291691d39cf711ca23508c3554502b77dab85b209fc2caac287212"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "names": [
+            "ask_user_question"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ask_user_question": "ccb791d54709118ade3adb9606613e32ea414a4b193878cba8f7d6dbe5777d61"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "6ec6df11e52eaea4f136d2d4305685df142ac8aaa0b51a3c2d58ef30d0d38b87"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash-persistent",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "3921a30417dd97b77f2655e3b6066fcc9ae2514655a3dc93d70be5972d3e4c02"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-cordis",
+          "names": [
+            "cordis_inspect"
+          ],
+          "aliases": [],
+          "schemas": {
+            "cordis_inspect": "46b55905d0e8cfac7a526135c9e516b0836366cc53b5b7f07a4f8e35e82a5227"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-document",
+          "names": [
+            "document_convert",
+            "document_recalculate",
+            "document_render"
+          ],
+          "aliases": [],
+          "schemas": {
+            "document_convert": "ca54cb9deb3f99ca858e6bf0110af98367aadad699ce5b0d55d93f5c0488030f",
+            "document_recalculate": "d647623435ff3f23aa12b9f58e78eeaebfaec38c3a80b921f83c33dd41019e5b",
+            "document_render": "ab09029e7696fd30c48ba46ba9aaa695828ae86c00aa28f4c7ee8f462da3d57b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-exec-host",
+          "names": [
+            "change_host",
+            "list_host"
+          ],
+          "aliases": [],
+          "schemas": {
+            "change_host": "1dff7a0d5a94b61014a4c2e35353c7d22081f6d4ce7e04caf5ff32587a12f16b",
+            "list_host": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "names": [
+            "apply_patch",
+            "edit",
+            "read",
+            "read_image",
+            "write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "apply_patch": "28a208b0a999bf5f427122871b7597c122794e52378408c133155c01a5c9836b",
+            "edit": "4053ccf880dda6293bf695415d449dd5bad7e16880c7973030b98d2c673d21d8",
+            "read": "9cabe85832433696b8f7cd8d5c78ef4ad8f3c695f8933b93512e10b1ee8d9c95",
+            "read_image": "d044cc739c128ab039ff6f762d70232af7645cb9978e08a6d6e0749c0185a7c5",
+            "write": "7b57c90b518a53262a886265f6f86076a64ec5885152e333aaed88a19fc0d519"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "names": [
+            "glob",
+            "grep"
+          ],
+          "aliases": [],
+          "schemas": {
+            "glob": "6fc211b136b27b6efaa34530822a8bee9b57727d52088354e8a7a4c72a6f9a2a",
+            "grep": "804115a2c3219c3e7aa44122ce2107a494a4d7e40634b4f0a378dda68ef8b766"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "names": [
+            "create_goal",
+            "get_goal",
+            "update_goal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "create_goal": "05a0a626e43fbcaf07e33155396d844563f3ee88cd9958df840527267509c301",
+            "get_goal": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "update_goal": "2a558a36778f7df8c124ab9dec529d64d99363e1f44739d6672690cdca5417ba"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "names": [
+            "job_kill",
+            "job_list",
+            "job_output"
+          ],
+          "aliases": [],
+          "schemas": {
+            "job_kill": "b4a840be75957d6ebb97272d1dfd0556d8f4f8bcc83c632063dab347be6306c2",
+            "job_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "job_output": "9588354d52a4e2ac1bcc554afd0c200aac8fc371ac575f03851eeb6533b83032"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-lsp",
+          "names": [
+            "lsp"
+          ],
+          "aliases": [],
+          "schemas": {
+            "lsp": "088f89ddef3e4642d79cbcd63e573be4a0a727594da82b1b6e79e2d9b1414de7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-present",
+          "names": [
+            "present"
+          ],
+          "aliases": [],
+          "schemas": {
+            "present": "37f18373c49b11af6039ae88fae93713a02a7dde7477aa03a9c5c5a2c9629fdd"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "148773cfcb3b060678b9c089d47bffd11bee5d791d75032a692aa5e2b55b7cad"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh-persistent",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "79eeb937c63f0fbeb4e40e4cb74f558b5e5e892fda3c087de3c03c2d05a7ad1b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ralph",
+          "names": [
+            "ralph"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ralph": "b315f57b9695e70456e703f89ef108104260fcf556713a3e31c2c47db7dace1c"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-registry-ptc",
+          "names": [
+            "run_code"
+          ],
+          "aliases": [],
+          "schemas": {
+            "run_code": "2ff54a531d0386e837bf59587d70e551a1cac96e8400c1bdcfd4018d35706f7f"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "names": [
+            "schedule_create",
+            "schedule_edit",
+            "schedule_list",
+            "schedule_view"
+          ],
+          "aliases": [],
+          "schemas": {
+            "schedule_create": "f0fee2ea325d6a3a3cf9dd510023f42e1ab9916583c2940b02b21616c71c16d1",
+            "schedule_edit": "9f5c4cc740ff475daedeb6ac94e6e07ab1303e8fc26b3b5b738234544399a692",
+            "schedule_list": "836f4af848230ed79dd1cb73cbf3ab81538463deb8c531673ed6b4a5f0de2765",
+            "schedule_view": "71b6a7f52a10b3b2e706d35d793aa375798cf0cc0ca69ea74b8cfd766ecd0461"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-control",
+          "names": [
+            "session_send_message"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_send_message": "9cdfa9afd14b76ea9ab33dba83abf53189895e78d0f97cf4db9812b4eb3895cc"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-list",
+          "names": [
+            "list_session",
+            "list_workspace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_session": "157447732b883f99d9896db438dda1c7dcd63d2c7f147c721f156cd4f96321cc",
+            "list_workspace": "39ea718a177e8cd2df0c35815270b93b49b0301efba501b14807045dc7457993"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-query",
+          "names": [
+            "session_event_read",
+            "session_event_search",
+            "session_event_trace",
+            "session_search",
+            "session_trace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_event_read": "792c057f9e838a5da789fad3b58ec3dcc7df8ef7143f57e6a8d161cc1a8eb68a",
+            "session_event_search": "5423439d08cc0b92204e7f2cdd127663319e57239bc4fc49f140c095a7ded229",
+            "session_event_trace": "17261487fdc7c5f49ecc4bc49d1e9a46db2d4a8cd23eb3707073f84d1c26b3bf",
+            "session_search": "4fdff6d6b2f88a010c311746df1b4da7cf2edb400045e2ddc65183faf609363c",
+            "session_trace": "37e77b5068d7738c911e0205b646f4232bd34d8d8e7448dd0651f787a1bcb646"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "names": [
+            "skill"
+          ],
+          "aliases": [],
+          "schemas": {
+            "skill": "a3bd9d437c3651c83c990905cbb0ba484338ff08630000245b04c4edfbd0b462"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-str-replace-editor",
+          "names": [
+            "str_replace_editor"
+          ],
+          "aliases": [],
+          "schemas": {
+            "str_replace_editor": "0b4683653f6a5669eb0b58be7f432afabaaaf7a72b8649c2a5baeb3943f815b2"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "names": [
+            "list_subagent_models",
+            "subagent"
+          ],
+          "aliases": [
+            "subagent",
+            "subagent_fork"
+          ],
+          "schemas": {
+            "list_subagent_models": "c5fc382f65ff605e44e7cc7272f05153f6982710af62c622d07a8683c63f3f8c",
+            "subagent": "efec25088bd9548f576fe350082c1142e3b0fff22e26efbd368eb8fa84bb23ec"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "names": [
+            "interrupt_agent",
+            "list_agents",
+            "send_message",
+            "wait_agent"
+          ],
+          "aliases": [],
+          "schemas": {
+            "interrupt_agent": "f2e4810168dd36d7263d89cd70bda54c03ffd95cdbbdc455422bea715a078225",
+            "list_agents": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "send_message": "b48c78f96b00c4449c0b74bab448726a3b60603d10fa629a1d3d1352ee5852c5",
+            "wait_agent": "5313b29a7de392144f36481a4322db461f61a380e56df247c270c34724fd1297"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-terminal",
+          "names": [
+            "terminal_close",
+            "terminal_list",
+            "terminal_open",
+            "terminal_read",
+            "terminal_send",
+            "terminal_signal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "terminal_close": "91d014acef5761d4a3fb083c824c36e40a92086221dd710591c83906e7dee1f7",
+            "terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "terminal_open": "21294a32529215cfc7b5867eb6658fec8945afe533eeab2e066f823242741b28",
+            "terminal_read": "fde02ee357d97ea5e093c52cc4ad68fe9f89fc11ea134691c806bffa5d32c1cf",
+            "terminal_send": "97d3ba82aa1ca7f48159846d265d2befd232d119e8462a4f3716ae11af88588b",
+            "terminal_signal": "3a3be2961f3810cc8cbd6eea6250d0fb043c04b7d0142b3ab0a7c03f7b2b1c2e"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "names": [
+            "todo_write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "todo_write": "822cf26d74189368fbbedfc4a4a131c07776e2fedeb0cc1e5f7154a16428b1f1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-web",
+          "names": [
+            "web_fetch",
+            "web_search"
+          ],
+          "aliases": [],
+          "schemas": {
+            "web_fetch": "86eeab91f0aea56a3b6f32eb3d42627d424777557d6de10ffa026019ffaa715d",
+            "web_search": "1c6e4128943e379672ac814f7d6ad42fb49580b97f21b699c11714a7a4f2d286"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "names": [
+            "workflow"
+          ],
+          "aliases": [],
+          "schemas": {
+            "workflow": "29c6f9f3ba45aab0744f412abd09ea2c3a7a671e71212f21f54308ec34de3879"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workspace-dependencies",
+          "names": [
+            "load_workspace_dependencies"
+          ],
+          "aliases": [],
+          "schemas": {
+            "load_workspace_dependencies": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "package": "@deepseek-ai/dsh-cua",
+          "role": "tool",
+          "names": [
+            "cua",
+            "cua_run_code"
+          ],
+          "sources": [
+            "packages/computer-use/cua/src/index.ts",
+            "packages/computer-use/cua/src/tool-registration.ts"
+          ]
+        },
+        {
+          "package": "@deepseek-ai/dsh-subagent",
+          "role": "reviewed-exclusion",
+          "names": [
+            "structured_output"
+          ],
+          "sources": [
+            "packages/subagent/subagent/src/structured.ts"
+          ],
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        },
+        {
+          "package": "@deepseek-ai/dsh-timeline",
+          "role": "tool",
+          "names": [
+            "timeline_pull",
+            "timeline_read",
+            "timeline_reply",
+            "timeline_tasks",
+            "timeline_tree"
+          ],
+          "sources": [
+            "packages/experimental/timeline/src/tools.ts"
+          ]
+        }
+      ],
+      "names": [
+        "apply_patch",
+        "ask_user_question",
+        "bash",
+        "change_host",
+        "cordis_inspect",
+        "create_goal",
+        "cua",
+        "cua_run_code",
+        "document_convert",
+        "document_recalculate",
+        "document_render",
+        "edit",
+        "enter_worktree",
+        "exit_plan_mode",
+        "exit_worktree",
+        "get_goal",
+        "glob",
+        "grep",
+        "im_history",
+        "im_members",
+        "im_read",
+        "im_read_file",
+        "im_read_image",
+        "im_reply",
+        "im_send",
+        "im_send_file",
+        "interrupt_agent",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "list_agents",
+        "list_host",
+        "list_mcp_resource_templates",
+        "list_mcp_resources",
+        "list_session",
+        "list_subagent_models",
+        "list_workspace",
+        "load_workspace_dependencies",
+        "lsp",
+        "plugin_manager",
+        "plugin_market",
+        "present",
+        "pwsh",
+        "ralph",
+        "read",
+        "read_image",
+        "read_mcp_resource",
+        "run_code",
+        "schedule_create",
+        "schedule_edit",
+        "schedule_list",
+        "schedule_view",
+        "send_message",
+        "session_event_read",
+        "session_event_search",
+        "session_event_trace",
+        "session_search",
+        "session_send_message",
+        "session_trace",
+        "skill",
+        "stagehand_act",
+        "stagehand_extract",
+        "stagehand_navigate",
+        "stagehand_observe",
+        "stagehand_screenshot",
+        "stagehand_tabs",
+        "str_replace_editor",
+        "subagent",
+        "subagent_fork",
+        "subagent_oar",
+        "team_task_create",
+        "team_task_get",
+        "team_task_list",
+        "team_task_update",
+        "terminal_close",
+        "terminal_list",
+        "terminal_open",
+        "terminal_read",
+        "terminal_send",
+        "terminal_signal",
+        "timeline_pull",
+        "timeline_read",
+        "timeline_reply",
+        "timeline_tasks",
+        "timeline_tree",
+        "todo_write",
+        "update_goal",
+        "user_terminal_list",
+        "user_terminal_read",
+        "wait_agent",
+        "web_fetch",
+        "web_search",
+        "workflow",
+        "write"
+      ],
+      "reviewedExclusions": [
+        {
+          "name": "structured_output",
+          "package": "@deepseek-ai/dsh-subagent",
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        }
+      ]
+    },
+    {
+      "version": "0.3.0-rc.4",
+      "tag": "dsh-v0.3.0-rc.4",
+      "commit": "22a53e17f6b4c38096bfa655da76c46f2f9887b3",
+      "catalogFile": "docs/tool-catalog.md",
+      "packages": [
+        {
+          "package": "@deepseek-ai/dsh-experimental-browser-use-stagehand-native",
+          "names": [
+            "stagehand_act",
+            "stagehand_extract",
+            "stagehand_navigate",
+            "stagehand_observe",
+            "stagehand_screenshot",
+            "stagehand_tabs"
+          ],
+          "aliases": [],
+          "schemas": {
+            "stagehand_act": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_extract": "363e316ad900e5b259b973d49473380432a4a47979a4ff68f0a19c6c5775b0c9",
+            "stagehand_navigate": "469d1ed766afbb392fab1e058ea01cf2eabda4da546b7ace59cf2f19be1bad4c",
+            "stagehand_observe": "925f6fa0ac6e358346ac605214d32e78ea2a4b409b449a448675770a903b1f45",
+            "stagehand_screenshot": "2b48937ecdd01639629c2e95fb49e8a094cfd88107133583683caf0446c010ca",
+            "stagehand_tabs": "3ef6382fee3308ba44b99d2b2aaa82742f0c47dfbec9ee389155dae43b5e4a30"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-subagent-oar",
+          "names": [
+            "subagent_oar"
+          ],
+          "aliases": [],
+          "schemas": {
+            "subagent_oar": "a86c4c3f750d2675e49ad097faac6e8aa608c62552e99161949d6193fcb5f485"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-experimental-tool-worktree",
+          "names": [
+            "enter_worktree",
+            "exit_worktree"
+          ],
+          "aliases": [],
+          "schemas": {
+            "enter_worktree": "59e26d8fa41e72d76d3a48c96453572fd8a0b2fc394c621ecfb7865ca4b7914c",
+            "exit_worktree": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-im",
+          "names": [
+            "im_history",
+            "im_members",
+            "im_read",
+            "im_read_file",
+            "im_read_image",
+            "im_reply",
+            "im_send",
+            "im_send_file"
+          ],
+          "aliases": [],
+          "schemas": {
+            "im_history": "9b7e71b86f9d7076a8a76464566ef5deef512087551ba57d60283c0cdfa288ee",
+            "im_members": "55784abe21671e31de4684692b6da2f953027f77d050e27cd8afd7a84fe88b66",
+            "im_read": "921ba13b3a655fb51c7e8e439f5fdc665d9653b74f36424f0cd59136e4831af2",
+            "im_read_file": "88648cf761e6b853c97565538162125acd5c7a8996f9dbd6eb9f91939d574131",
+            "im_read_image": "a74e81aa67e124370c9786ddd8b2d7b714b45b54cf94374a728d0ab0d52cad9c",
+            "im_reply": "089efec3ca48081d2e299560783ad345f7c2d72269f35cc152961c7d9e5e505d",
+            "im_send": "e505f8bf535c0dd6a59e31cce09bf96d5d564405d7840ef0d8748db925d48216",
+            "im_send_file": "ffbea9ba2ec94cb0dc7c0d0c95dac1bd896f51ddd7da418a14aadc5f6c1228ea"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-mcp-resources",
+          "names": [
+            "list_mcp_resource_templates",
+            "list_mcp_resources",
+            "read_mcp_resource"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_mcp_resource_templates": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "list_mcp_resources": "13d12c6c47e494a3c2e9badaaea0131ba05468f9928c4e7c0d74c325e71b2117",
+            "read_mcp_resource": "e3d13ceab174becd065099df033d994fb7feff52b85c146010b9033b5850065d"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "names": [
+            "exit_plan_mode"
+          ],
+          "aliases": [],
+          "schemas": {
+            "exit_plan_mode": "7fa0d9224336b8413f187b477aea42a1d9123cfb5b70d02bf69e55bbdf07cba8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-manager",
+          "names": [
+            "plugin_manager"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_manager": "5cede44969cb335e262036e41800d85f2211ef7f06bc66e8357bfc43719c73d8"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-plugin-market",
+          "names": [
+            "plugin_market"
+          ],
+          "aliases": [],
+          "schemas": {
+            "plugin_market": "6f11c0518ffe38fa1cf7fc3a43999aa032f5d10bcdec0c5f754db13ddf63c0f7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-terminal-panel",
+          "names": [
+            "user_terminal_list",
+            "user_terminal_read"
+          ],
+          "aliases": [],
+          "schemas": {
+            "user_terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "user_terminal_read": "622d45c57959f9f022efea3586a9ebf24ca2805a2dd0a09bd38ab1519eed4be1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-agent-team",
+          "names": [
+            "team_task_create",
+            "team_task_get",
+            "team_task_list",
+            "team_task_update"
+          ],
+          "aliases": [],
+          "schemas": {
+            "team_task_create": "259fd30e4f8ca19cfa133a1fe93f5274458a9e2d17086fb23ecd289c0a7e8e56",
+            "team_task_get": "21a04aec41832e0081ca5aa5764ba6f0076fe0fa3ef6be483a6b4ab49f828dd3",
+            "team_task_list": "642d14d408ef90891bf0107ca77a5ae3ee8e38c07eb7addcf521d3307edc5ddd",
+            "team_task_update": "c26601576a291691d39cf711ca23508c3554502b77dab85b209fc2caac287212"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "names": [
+            "ask_user_question"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ask_user_question": "ccb791d54709118ade3adb9606613e32ea414a4b193878cba8f7d6dbe5777d61"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "6ec6df11e52eaea4f136d2d4305685df142ac8aaa0b51a3c2d58ef30d0d38b87"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-bash-persistent",
+          "names": [
+            "bash"
+          ],
+          "aliases": [],
+          "schemas": {
+            "bash": "3921a30417dd97b77f2655e3b6066fcc9ae2514655a3dc93d70be5972d3e4c02"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-cordis",
+          "names": [
+            "cordis_inspect"
+          ],
+          "aliases": [],
+          "schemas": {
+            "cordis_inspect": "46b55905d0e8cfac7a526135c9e516b0836366cc53b5b7f07a4f8e35e82a5227"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-document",
+          "names": [
+            "document_convert",
+            "document_recalculate",
+            "document_render"
+          ],
+          "aliases": [],
+          "schemas": {
+            "document_convert": "ca54cb9deb3f99ca858e6bf0110af98367aadad699ce5b0d55d93f5c0488030f",
+            "document_recalculate": "d647623435ff3f23aa12b9f58e78eeaebfaec38c3a80b921f83c33dd41019e5b",
+            "document_render": "ab09029e7696fd30c48ba46ba9aaa695828ae86c00aa28f4c7ee8f462da3d57b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-exec-host",
+          "names": [
+            "change_host",
+            "list_host"
+          ],
+          "aliases": [],
+          "schemas": {
+            "change_host": "1dff7a0d5a94b61014a4c2e35353c7d22081f6d4ce7e04caf5ff32587a12f16b",
+            "list_host": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "names": [
+            "apply_patch",
+            "edit",
+            "read",
+            "read_image",
+            "write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "apply_patch": "28a208b0a999bf5f427122871b7597c122794e52378408c133155c01a5c9836b",
+            "edit": "4053ccf880dda6293bf695415d449dd5bad7e16880c7973030b98d2c673d21d8",
+            "read": "9cabe85832433696b8f7cd8d5c78ef4ad8f3c695f8933b93512e10b1ee8d9c95",
+            "read_image": "d044cc739c128ab039ff6f762d70232af7645cb9978e08a6d6e0749c0185a7c5",
+            "write": "7b57c90b518a53262a886265f6f86076a64ec5885152e333aaed88a19fc0d519"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "names": [
+            "glob",
+            "grep"
+          ],
+          "aliases": [],
+          "schemas": {
+            "glob": "6fc211b136b27b6efaa34530822a8bee9b57727d52088354e8a7a4c72a6f9a2a",
+            "grep": "804115a2c3219c3e7aa44122ce2107a494a4d7e40634b4f0a378dda68ef8b766"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "names": [
+            "create_goal",
+            "get_goal",
+            "update_goal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "create_goal": "05a0a626e43fbcaf07e33155396d844563f3ee88cd9958df840527267509c301",
+            "get_goal": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "update_goal": "2a558a36778f7df8c124ab9dec529d64d99363e1f44739d6672690cdca5417ba"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "names": [
+            "job_kill",
+            "job_list",
+            "job_output"
+          ],
+          "aliases": [],
+          "schemas": {
+            "job_kill": "b4a840be75957d6ebb97272d1dfd0556d8f4f8bcc83c632063dab347be6306c2",
+            "job_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "job_output": "9588354d52a4e2ac1bcc554afd0c200aac8fc371ac575f03851eeb6533b83032"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-lsp",
+          "names": [
+            "lsp"
+          ],
+          "aliases": [],
+          "schemas": {
+            "lsp": "088f89ddef3e4642d79cbcd63e573be4a0a727594da82b1b6e79e2d9b1414de7"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-present",
+          "names": [
+            "present"
+          ],
+          "aliases": [],
+          "schemas": {
+            "present": "37f18373c49b11af6039ae88fae93713a02a7dde7477aa03a9c5c5a2c9629fdd"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "148773cfcb3b060678b9c089d47bffd11bee5d791d75032a692aa5e2b55b7cad"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-pwsh-persistent",
+          "names": [
+            "pwsh"
+          ],
+          "aliases": [],
+          "schemas": {
+            "pwsh": "79eeb937c63f0fbeb4e40e4cb74f558b5e5e892fda3c087de3c03c2d05a7ad1b"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-ralph",
+          "names": [
+            "ralph"
+          ],
+          "aliases": [],
+          "schemas": {
+            "ralph": "b315f57b9695e70456e703f89ef108104260fcf556713a3e31c2c47db7dace1c"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-registry-ptc",
+          "names": [
+            "run_code"
+          ],
+          "aliases": [],
+          "schemas": {
+            "run_code": "2ff54a531d0386e837bf59587d70e551a1cac96e8400c1bdcfd4018d35706f7f"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "names": [
+            "schedule_create",
+            "schedule_edit",
+            "schedule_list",
+            "schedule_view"
+          ],
+          "aliases": [],
+          "schemas": {
+            "schedule_create": "f0fee2ea325d6a3a3cf9dd510023f42e1ab9916583c2940b02b21616c71c16d1",
+            "schedule_edit": "9f5c4cc740ff475daedeb6ac94e6e07ab1303e8fc26b3b5b738234544399a692",
+            "schedule_list": "836f4af848230ed79dd1cb73cbf3ab81538463deb8c531673ed6b4a5f0de2765",
+            "schedule_view": "71b6a7f52a10b3b2e706d35d793aa375798cf0cc0ca69ea74b8cfd766ecd0461"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-control",
+          "names": [
+            "session_send_message"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_send_message": "9cdfa9afd14b76ea9ab33dba83abf53189895e78d0f97cf4db9812b4eb3895cc"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-list",
+          "names": [
+            "list_session",
+            "list_workspace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "list_session": "157447732b883f99d9896db438dda1c7dcd63d2c7f147c721f156cd4f96321cc",
+            "list_workspace": "39ea718a177e8cd2df0c35815270b93b49b0301efba501b14807045dc7457993"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-session-query",
+          "names": [
+            "session_event_read",
+            "session_event_search",
+            "session_event_trace",
+            "session_search",
+            "session_trace"
+          ],
+          "aliases": [],
+          "schemas": {
+            "session_event_read": "792c057f9e838a5da789fad3b58ec3dcc7df8ef7143f57e6a8d161cc1a8eb68a",
+            "session_event_search": "5423439d08cc0b92204e7f2cdd127663319e57239bc4fc49f140c095a7ded229",
+            "session_event_trace": "17261487fdc7c5f49ecc4bc49d1e9a46db2d4a8cd23eb3707073f84d1c26b3bf",
+            "session_search": "4fdff6d6b2f88a010c311746df1b4da7cf2edb400045e2ddc65183faf609363c",
+            "session_trace": "37e77b5068d7738c911e0205b646f4232bd34d8d8e7448dd0651f787a1bcb646"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "names": [
+            "skill"
+          ],
+          "aliases": [],
+          "schemas": {
+            "skill": "a3bd9d437c3651c83c990905cbb0ba484338ff08630000245b04c4edfbd0b462"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-str-replace-editor",
+          "names": [
+            "str_replace_editor"
+          ],
+          "aliases": [],
+          "schemas": {
+            "str_replace_editor": "0b4683653f6a5669eb0b58be7f432afabaaaf7a72b8649c2a5baeb3943f815b2"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "names": [
+            "list_subagent_models",
+            "subagent"
+          ],
+          "aliases": [
+            "subagent",
+            "subagent_fork"
+          ],
+          "schemas": {
+            "list_subagent_models": "c5fc382f65ff605e44e7cc7272f05153f6982710af62c622d07a8683c63f3f8c",
+            "subagent": "efec25088bd9548f576fe350082c1142e3b0fff22e26efbd368eb8fa84bb23ec"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "names": [
+            "interrupt_agent",
+            "list_agents",
+            "send_message",
+            "wait_agent"
+          ],
+          "aliases": [],
+          "schemas": {
+            "interrupt_agent": "f2e4810168dd36d7263d89cd70bda54c03ffd95cdbbdc455422bea715a078225",
+            "list_agents": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "send_message": "b48c78f96b00c4449c0b74bab448726a3b60603d10fa629a1d3d1352ee5852c5",
+            "wait_agent": "5313b29a7de392144f36481a4322db461f61a380e56df247c270c34724fd1297"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-terminal",
+          "names": [
+            "terminal_close",
+            "terminal_list",
+            "terminal_open",
+            "terminal_read",
+            "terminal_send",
+            "terminal_signal"
+          ],
+          "aliases": [],
+          "schemas": {
+            "terminal_close": "91d014acef5761d4a3fb083c824c36e40a92086221dd710591c83906e7dee1f7",
+            "terminal_list": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+            "terminal_open": "21294a32529215cfc7b5867eb6658fec8945afe533eeab2e066f823242741b28",
+            "terminal_read": "fde02ee357d97ea5e093c52cc4ad68fe9f89fc11ea134691c806bffa5d32c1cf",
+            "terminal_send": "97d3ba82aa1ca7f48159846d265d2befd232d119e8462a4f3716ae11af88588b",
+            "terminal_signal": "3a3be2961f3810cc8cbd6eea6250d0fb043c04b7d0142b3ab0a7c03f7b2b1c2e"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "names": [
+            "todo_write"
+          ],
+          "aliases": [],
+          "schemas": {
+            "todo_write": "822cf26d74189368fbbedfc4a4a131c07776e2fedeb0cc1e5f7154a16428b1f1"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-web",
+          "names": [
+            "web_fetch",
+            "web_search"
+          ],
+          "aliases": [],
+          "schemas": {
+            "web_fetch": "86eeab91f0aea56a3b6f32eb3d42627d424777557d6de10ffa026019ffaa715d",
+            "web_search": "1c6e4128943e379672ac814f7d6ad42fb49580b97f21b699c11714a7a4f2d286"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "names": [
+            "workflow"
+          ],
+          "aliases": [],
+          "schemas": {
+            "workflow": "29c6f9f3ba45aab0744f412abd09ea2c3a7a671e71212f21f54308ec34de3879"
+          }
+        },
+        {
+          "package": "@deepseek-ai/dsh-tool-workspace-dependencies",
+          "names": [
+            "load_workspace_dependencies"
+          ],
+          "aliases": [],
+          "schemas": {
+            "load_workspace_dependencies": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49"
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "package": "@deepseek-ai/dsh-cua",
+          "role": "tool",
+          "names": [
+            "cua",
+            "cua_run_code"
+          ],
+          "sources": [
+            "packages/computer-use/cua/src/index.ts",
+            "packages/computer-use/cua/src/tool-registration.ts"
+          ]
+        },
+        {
+          "package": "@deepseek-ai/dsh-subagent",
+          "role": "reviewed-exclusion",
+          "names": [
+            "structured_output"
+          ],
+          "sources": [
+            "packages/subagent/subagent/src/structured.ts"
+          ],
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        },
+        {
+          "package": "@deepseek-ai/dsh-timeline",
+          "role": "tool",
+          "names": [
+            "timeline_pull",
+            "timeline_read",
+            "timeline_reply",
+            "timeline_tasks",
+            "timeline_tree"
+          ],
+          "sources": [
+            "packages/experimental/timeline/src/tools.ts"
+          ]
+        }
+      ],
+      "names": [
+        "apply_patch",
+        "ask_user_question",
+        "bash",
+        "change_host",
+        "cordis_inspect",
+        "create_goal",
+        "cua",
+        "cua_run_code",
+        "document_convert",
+        "document_recalculate",
+        "document_render",
+        "edit",
+        "enter_worktree",
+        "exit_plan_mode",
+        "exit_worktree",
+        "get_goal",
+        "glob",
+        "grep",
+        "im_history",
+        "im_members",
+        "im_read",
+        "im_read_file",
+        "im_read_image",
+        "im_reply",
+        "im_send",
+        "im_send_file",
+        "interrupt_agent",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "list_agents",
+        "list_host",
+        "list_mcp_resource_templates",
+        "list_mcp_resources",
+        "list_session",
+        "list_subagent_models",
+        "list_workspace",
+        "load_workspace_dependencies",
+        "lsp",
+        "plugin_manager",
+        "plugin_market",
+        "present",
+        "pwsh",
+        "ralph",
+        "read",
+        "read_image",
+        "read_mcp_resource",
+        "run_code",
+        "schedule_create",
+        "schedule_edit",
+        "schedule_list",
+        "schedule_view",
+        "send_message",
+        "session_event_read",
+        "session_event_search",
+        "session_event_trace",
+        "session_search",
+        "session_send_message",
+        "session_trace",
+        "skill",
+        "stagehand_act",
+        "stagehand_extract",
+        "stagehand_navigate",
+        "stagehand_observe",
+        "stagehand_screenshot",
+        "stagehand_tabs",
+        "str_replace_editor",
+        "subagent",
+        "subagent_fork",
+        "subagent_oar",
+        "team_task_create",
+        "team_task_get",
+        "team_task_list",
+        "team_task_update",
+        "terminal_close",
+        "terminal_list",
+        "terminal_open",
+        "terminal_read",
+        "terminal_send",
+        "terminal_signal",
+        "timeline_pull",
+        "timeline_read",
+        "timeline_reply",
+        "timeline_tasks",
+        "timeline_tree",
+        "todo_write",
+        "update_goal",
+        "user_terminal_list",
+        "user_terminal_read",
+        "wait_agent",
+        "web_fetch",
+        "web_search",
+        "workflow",
+        "write"
+      ],
+      "reviewedExclusions": [
+        {
+          "name": "structured_output",
+          "package": "@deepseek-ai/dsh-subagent",
+          "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+        }
+      ]
+    }
+  ],
+  "supported": {
+    "names": [
+      "apply_patch",
+      "ask_user_question",
+      "bash",
+      "change_host",
+      "cordis_inspect",
+      "cordis_inspect_list",
+      "cordis_inspect_query",
+      "create_goal",
+      "create_worktree",
+      "cua",
+      "cua_run_code",
+      "document_convert",
+      "document_recalculate",
+      "document_render",
+      "edit",
+      "enter_worktree",
+      "exit_plan_mode",
+      "exit_worktree",
+      "get_goal",
+      "glob",
+      "grep",
+      "im_history",
+      "im_members",
+      "im_read",
+      "im_read_file",
+      "im_read_image",
+      "im_reply",
+      "im_send",
+      "im_send_file",
+      "interrupt_agent",
+      "job_kill",
+      "job_list",
+      "job_output",
+      "list_agents",
+      "list_host",
+      "list_mcp_resource_templates",
+      "list_mcp_resources",
+      "list_session",
+      "list_subagent_models",
+      "list_workspace",
+      "load_workspace_dependencies",
+      "lsp",
+      "office_convert",
+      "office_recalculate",
+      "office_render",
+      "plugin_manager",
+      "plugin_market",
+      "present",
+      "propose_action",
+      "pwsh",
+      "ralph",
+      "read",
+      "read_image",
+      "read_mcp_resource",
+      "run_code",
+      "schedule_create",
+      "schedule_edit",
+      "schedule_list",
+      "schedule_view",
+      "send_message",
+      "session_event_read",
+      "session_event_search",
+      "session_event_trace",
+      "session_search",
+      "session_send_message",
+      "session_trace",
+      "skill",
+      "stagehand_act",
+      "stagehand_extract",
+      "stagehand_navigate",
+      "stagehand_observe",
+      "stagehand_screenshot",
+      "stagehand_tabs",
+      "str_replace_editor",
+      "subagent",
+      "subagent_fork",
+      "subagent_oar",
+      "team_task_create",
+      "team_task_get",
+      "team_task_list",
+      "team_task_update",
+      "terminal_close",
+      "terminal_list",
+      "terminal_open",
+      "terminal_read",
+      "terminal_send",
+      "terminal_signal",
+      "timeline_pull",
+      "timeline_read",
+      "timeline_reply",
+      "timeline_tasks",
+      "timeline_tree",
+      "todo_write",
+      "update_goal",
+      "user_terminal_list",
+      "user_terminal_read",
+      "wait_agent",
+      "web_fetch",
+      "web_search",
+      "workflow",
+      "working_directory",
+      "write"
+    ],
+    "catalogNames": [
+      "apply_patch",
+      "ask_user_question",
+      "bash",
+      "change_host",
+      "cordis_inspect",
+      "cordis_inspect_list",
+      "cordis_inspect_query",
+      "create_goal",
+      "create_worktree",
+      "document_convert",
+      "document_recalculate",
+      "document_render",
+      "edit",
+      "enter_worktree",
+      "exit_plan_mode",
+      "exit_worktree",
+      "get_goal",
+      "glob",
+      "grep",
+      "im_history",
+      "im_members",
+      "im_read",
+      "im_read_file",
+      "im_read_image",
+      "im_reply",
+      "im_send",
+      "im_send_file",
+      "interrupt_agent",
+      "job_kill",
+      "job_list",
+      "job_output",
+      "list_agents",
+      "list_host",
+      "list_mcp_resource_templates",
+      "list_mcp_resources",
+      "list_session",
+      "list_subagent_models",
+      "list_workspace",
+      "load_workspace_dependencies",
+      "lsp",
+      "office_convert",
+      "office_recalculate",
+      "office_render",
+      "plugin_manager",
+      "plugin_market",
+      "present",
+      "propose_action",
+      "pwsh",
+      "ralph",
+      "read",
+      "read_image",
+      "read_mcp_resource",
+      "run_code",
+      "schedule_create",
+      "schedule_edit",
+      "schedule_list",
+      "schedule_view",
+      "send_message",
+      "session_event_read",
+      "session_event_search",
+      "session_event_trace",
+      "session_search",
+      "session_send_message",
+      "session_trace",
+      "skill",
+      "stagehand_act",
+      "stagehand_extract",
+      "stagehand_navigate",
+      "stagehand_observe",
+      "stagehand_screenshot",
+      "stagehand_tabs",
+      "str_replace_editor",
+      "subagent",
+      "subagent_oar",
+      "team_task_create",
+      "team_task_get",
+      "team_task_list",
+      "team_task_update",
+      "terminal_close",
+      "terminal_list",
+      "terminal_open",
+      "terminal_read",
+      "terminal_send",
+      "terminal_signal",
+      "todo_write",
+      "update_goal",
+      "user_terminal_list",
+      "user_terminal_read",
+      "wait_agent",
+      "web_fetch",
+      "web_search",
+      "workflow",
+      "working_directory",
+      "write"
+    ],
+    "aliases": [
+      "subagent",
+      "subagent_fork"
+    ],
+    "supplementalNames": [
+      "cua",
+      "cua_run_code",
+      "timeline_pull",
+      "timeline_read",
+      "timeline_reply",
+      "timeline_tasks",
+      "timeline_tree"
+    ],
+    "reviewedExclusions": [
+      {
+        "name": "structured_output",
+        "package": "@deepseek-ai/dsh-subagent",
+        "reason": "子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项"
+      }
+    ]
+  }
+}

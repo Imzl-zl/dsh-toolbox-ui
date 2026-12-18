@@ -100,10 +100,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.0.4
+dsh plugin --profile web add dsh-toolbox-ui@^2.0.5
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.4
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.5
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -122,7 +122,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.0.4`. This release supports `>=0.2.2-rc.4 <0.4.0`; `0.2.1` and earlier hosts are no longer supported — those users stay on `1.16.4` from npm.
+> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.0.5`. This release supports `>=0.2.2-rc.4 <0.4.0`; `0.2.1` and earlier hosts are no longer supported — those users stay on `1.16.4` from npm.
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
@@ -178,12 +178,12 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 | Item | Verified |
 |---|---|
-| DeepSeek Harness | **One plugin version** covers `>=0.2.2-rc.4 <0.4.0`: verified `0.2.2-rc.4` (Cordis 4.1.0 / Loader 1.1.0), `0.2.2-rc.5` (Cordis 4.1.0 / Loader 1.1.0) and `0.3.0-rc.1` (Cordis 4.2.0 / Loader 1.2.0). Users never choose which plugin line matches their host — the version differences are selected inside the plugin. `0.2.1-rc.5` and earlier are **no longer supported**; those users stay on `1.16.4`. |
-| Cordis / loader | `@deepseek-ai/cordis` `>=4.1.0 <4.3.0`, `@deepseek-ai/cordis-plugin-loader` `>=1.1.0 <1.3.0` (both ends exercised: 4.1.0 / 4.2.0 and 1.1.0 / 1.2.0) |
+| DeepSeek Harness | **One plugin version** covers `>=0.2.2-rc.4 <0.4.0`: verified `0.2.2-rc.4` (Cordis 4.1.0 / Loader 1.1.0), `0.2.2-rc.5` (Cordis 4.1.0 / Loader 1.1.0) and `0.3.0-rc.4` (Cordis 4.2.1 / Loader 1.2.1). Users never choose which plugin line matches their host — the version differences are selected inside the plugin. `0.2.1-rc.5` and earlier are **no longer supported**; those users stay on `1.16.4`. |
+| Cordis / loader | `@deepseek-ai/cordis` `>=4.1.0 <4.3.0`, `@deepseek-ai/cordis-plugin-loader` `>=1.1.0 <1.3.0` (both ends exercised: 4.1.0 / 4.2.1 and 1.1.0 / 1.2.1) |
 | Node.js | the runtime DSH ships with / supports |
 | Platform | Windows; Linux and macOS use the same DSH Web contract |
 
-One package name, one version, one artifact: **0.2.2-rc.4** through **0.3.0-rc.1** install the same package, and the plugin picks its adapter from the host's public capabilities (0.2.2 step-owned toolSet with a standalone executor, 0.3 registries and step snapshots). `0.2.1-rc.5` and earlier are outside the support window — those users stay on npm's `1.16.4` (this release publishes to `next` and never overwrites `latest`). The CI host matrix lists one leg per version (`0.2.2-rc.4`, `0.2.2-rc.5`, `0.3.0-rc.1`), each running the full suite in an isolated install tree with that host's declared Cordis/Loader set, and any red leg blocks publishing.
+One package name, one version, one artifact: **0.2.2-rc.4** through **0.3.0-rc.4** install the same package, and the plugin picks its adapter from the host's public capabilities (0.2.2 step-owned toolSet with a standalone executor, 0.3 registries and step snapshots). `0.2.1-rc.5` and earlier are outside the support window — those users stay on npm's `1.16.4`. Stable releases publish to `latest`; prereleases containing `-` publish to `next`, so a prerelease never overwrites `latest`. The CI host matrix lists one leg per version (`0.2.2-rc.4`, `0.2.2-rc.5`, `0.3.0-rc.4`), each running the full suite in an isolated install tree with that host's declared Cordis/Loader set, and any red leg blocks publishing.
 
 ## Development
 

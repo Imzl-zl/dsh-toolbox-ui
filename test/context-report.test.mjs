@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { MAX_ITEMS_PER_KIND, TURN_HISTORY_LIMIT, buildContextReport, foldRequestContext, foldRequestHeader, foldSessionMeta, foldSurfaceEvents, foldTurnUsage } from '../lib/context-report.js'
+import { MAX_ITEMS_PER_KIND, TURN_HISTORY_LIMIT, buildContextReport, foldRequestContext, foldRequestHeader, foldSessionMeta, foldSurfaceEvents, foldToolSearchStats, foldTurnUsage } from '../lib/context-report.js'
 
 /** 一段最小但形状真实的会话事件：一轮里一次系统消息 + 用户 + 一次工具调用与结果。 */
 function sampleEvents() {
@@ -48,6 +48,109 @@ function sampleMeasurement() {
     ],
   }
 }
+
+const searchMetaV2 = (orderedNames = []) => ({
+  protocol: 'dsh-tool-search/v2',
+  discoverySnapshot: { orderedNames },
+})
+
+const nativeToolCall = ({ turn = 1, step = 1, callId, name, args, seq }) => ({
+  type: 'tool/call',
+  seq,
+  time: seq,
+  data: { turn, step, callId, name, arguments: JSON.stringify(args) },
+})
+
+const nativeToolResult = ({ turn = 1, step = 1, callId, meta, text = '', isError = false, seq }) => ({
+  type: 'tool/result',
+  seq,
+  time: seq,
+  data: {
+    turn,
+    step,
+    ...(meta === undefined ? {} : { meta }),
+    message: {
+      role: 'tool',
+      toolCallId: callId,
+      isError,
+      source: { kind: 'tool', callId },
+      content: [{ type: 'text', text }],
+    },
+  },
+})
+
+const ptcDispatchEvent = ({ name, args, meta, text = '', isError = false, seq }) => ({
+  type: 'tool/ptc-dispatch',
+  seq,
+  time: seq,
+  data: {
+    parentCallId: 'top',
+    subCallId: `top:ptc:${seq}`,
+    name,
+    arguments: args,
+    ...(meta === undefined ? {} : { meta }),
+    isError,
+    content: [{ type: 'text', text }],
+  },
+})
+
+test('foldToolSearchStats: Native 只认结果协议归属，历史换名与第三方同名不靠当前名猜测', () => {
+  const ownText = 'o'.repeat(40)
+  const legacyText = JSON.stringify({ protocol: 'dsh-tool-search/v1', discoveredTools: ['web_fetch'] })
+  const events = [
+    nativeToolCall({ callId: 'third-party', name: 'tool_search', args: { query: 'unrelated' }, seq: 1 }),
+    nativeToolResult({ callId: 'third-party', meta: { protocol: 'someone-else/v1' }, text: 'third party result', seq: 2 }),
+    nativeToolCall({ callId: 'own', name: 'deferred_tool_search', args: { query: 'select:web_fetch' }, seq: 3 }),
+    nativeToolResult({ callId: 'own', meta: searchMetaV2(['web_fetch']), text: ownText, seq: 4 }),
+    nativeToolCall({ turn: 1, step: 2, callId: 'own', name: 'tool_search', args: { query: 'legacy keyword' }, seq: 5 }),
+    nativeToolResult({ turn: 1, step: 2, callId: 'own', text: legacyText, seq: 6 }),
+    nativeToolCall({ callId: 'failed', name: 'tool_search', args: { query: 'failed' }, seq: 7 }),
+    nativeToolResult({ callId: 'failed', isError: true, text: 'search rejected', seq: 8 }),
+    nativeToolCall({ callId: 'pending', name: 'tool_search', args: { query: 'no result yet' }, seq: 9 }),
+  ]
+  const stats = foldToolSearchStats(events)
+  assert.equal(stats.calls, 2, '第三方同名、失败与缺失结果均不计入')
+  assert.equal(stats.byName, 1)
+  assert.equal(stats.byKeyword, 1)
+  assert.equal(stats.withResult, 2)
+  assert.equal(stats.resultChars, ownText.length + legacyText.length)
+  assert.deepEqual(stats.recent.map((entry) => entry.query), ['select:web_fetch', 'legacy keyword'])
+})
+
+test('foldToolSearchStats: 同一 callId 重用按步骤与到达顺序配对，第三方结果不会顶替本插件结果', () => {
+  const ownText = 'x'.repeat(12)
+  const events = [
+    nativeToolCall({ turn: 2, step: 1, callId: 'c1', name: 'tool_search', args: { query: 'first is third party' }, seq: 1 }),
+    nativeToolResult({ turn: 2, step: 1, callId: 'c1', meta: { protocol: 'someone-else/v1' }, text: 'not ours', seq: 2 }),
+    nativeToolCall({ turn: 2, step: 1, callId: 'c1', name: 'deferred_tool_search', args: { query: 'second is ours' }, seq: 3 }),
+    nativeToolResult({ turn: 2, step: 1, callId: 'c1', meta: searchMetaV2([]), text: ownText, seq: 4 }),
+    nativeToolCall({ turn: 2, step: 2, callId: 'c1', name: 'tool_search', args: { query: 'next step third party' }, seq: 5 }),
+    nativeToolResult({ turn: 2, step: 2, callId: 'c1', text: 'still not ours', seq: 6 }),
+  ]
+  const stats = foldToolSearchStats(events)
+  assert.equal(stats.calls, 1)
+  assert.equal(stats.recent[0].query, 'second is ours')
+  assert.equal(stats.resultChars, ownText.length)
+})
+
+test('foldToolSearchStats: PTC dispatch 自带归属，browse 与旧正文协议计入、失败与第三方不计', () => {
+  const ownText = 'p'.repeat(25)
+  const browseText = 'b'.repeat(17)
+  const legacyText = JSON.stringify({ protocol: 'dsh-tool-search/v1', discoveredTools: ['alpha'] })
+  const events = [
+    ptcDispatchEvent({ name: 'deferred_tool_search', args: { query: 'select:cua' }, meta: searchMetaV2(['cua']), text: ownText, seq: 1 }),
+    ptcDispatchEvent({ name: 'tool_search', args: { query: 'unrelated' }, text: 'third-party tool_search', seq: 2 }),
+    ptcDispatchEvent({ name: 'deferred_tool_search', args: { mode: 'browse', query: 'browser' }, meta: { protocol: 'dsh-tool-browse/v1' }, text: browseText, seq: 3 }),
+    ptcDispatchEvent({ name: 'tool_search', args: { query: 'legacy ptc' }, text: legacyText, seq: 4 }),
+    ptcDispatchEvent({ name: 'tool_search', args: { query: 'failed' }, meta: searchMetaV2([]), isError: true, text: 'failed', seq: 5 }),
+  ]
+  const stats = foldToolSearchStats(events)
+  assert.equal(stats.calls, 3)
+  assert.equal(stats.byName, 1)
+  assert.equal(stats.byKeyword, 2)
+  assert.equal(stats.resultChars, ownText.length + browseText.length + legacyText.length)
+  assert.deepEqual(stats.recent.map((entry) => entry.query), ['select:cua', 'browser', 'legacy ptc'])
+})
 
 test('buildContextReport：工具结果按工具名合并，会话内容按轮合并', () => {
   const report = buildContextReport({

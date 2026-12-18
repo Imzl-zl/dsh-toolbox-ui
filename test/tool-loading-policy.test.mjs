@@ -6,7 +6,9 @@ import {
   groupPolicyOf,
   groupStatesOf,
   normalizePolicyConfig,
+  protectedToolNames,
   resolveToolLoadingPolicy,
+  runtimeSearchToolName,
   validatePolicyConfig,
   writablePolicy,
 } from '../lib/tool-loading-policy.js'
@@ -278,4 +280,15 @@ test('保护名与总开关仍然压过自定义分组', () => {
 test('手改坏的分组不影响决策：读侧归一化后忽略', () => {
   const resolution = resolveToolLoadingPolicy({ tools: TOOLS, customGroups: { A: { policy: 'bogus', tools: ['read'] } } })
   assert.equal(resolution.entries.get('read').policy, 'resident')
+})
+
+test('保护名单跟随实际注册入口名：安装失败/空名不误保护占名的第三方工具', () => {
+  assert.deepEqual(protectedToolNames('deferred_tool_search'), ['deferred_tool_search', 'run_code'])
+  assert.deepEqual(protectedToolNames(null), ['run_code'])
+  assert.deepEqual(protectedToolNames(''), ['run_code'])
+  // 真实运行时对象暴露 toolName getter（释放后为 null），不再回退到不含名字的 settings。
+  assert.equal(runtimeSearchToolName({ toolName: 'deferred_tool_search', settings: { maxResults: 10 } }), 'deferred_tool_search')
+  assert.equal(runtimeSearchToolName({ toolName: null, settings: { toolName: 'tool_search' } }), null)
+  assert.equal(runtimeSearchToolName({ settings: { toolName: 'tool_search' } }), null)
+  assert.equal(runtimeSearchToolName(undefined), null)
 })

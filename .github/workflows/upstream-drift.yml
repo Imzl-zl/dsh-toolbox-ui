@@ -198,7 +198,43 @@ jobs:
           const toolsRequire = createRequire(require.resolve('@deepseek-ai/dsh-tools'))
           assert.equal(toolsRequire.resolve('@deepseek-ai/cordis'), require.resolve('@deepseek-ai/cordis'), 'tools must use the same Cordis instance')
           NODE
-      - id: tests
+      - id: manifest-drift
+        name: Check host tool manifest drift for the release tag (advisory)
+        continue-on-error: true
+        env:
+          HOST_VERSION: ${{ matrix.version }}
+          HOST_LABEL: ${{ matrix.label }}
+        run: |
+          set +e
+          tag="dsh-v${HOST_VERSION}"
+          rm -rf upstream-manifest-check
+          git init -q upstream-manifest-check
+          git -C upstream-manifest-check remote add origin https://github.com/deepseek-ai/deepseek-harness.git
+          if git -C upstream-manifest-check fetch --depth 1 origin "refs/tags/${tag}:refs/tags/${tag}" >manifest-fetch.log 2>&1; then
+            node scripts/update-host-tool-manifest.mjs --source upstream-manifest-check --ref "$tag" --label "npm ${HOST_VERSION} (${HOST_LABEL})" --report host-tool-manifest-drift.md
+            status=$?
+          else
+            detail=$(tr '\n' ' ' < manifest-fetch.log)
+            {
+              echo "### Host tool manifest: npm ${HOST_VERSION} (${HOST_LABEL})"
+              echo ""
+              echo "- Status: \`error\`"
+              echo "- Error: Unable to fetch release tag \`${tag}\` from upstream: ${detail}"
+            } > host-tool-manifest-drift.md
+            status=2
+          fi
+          if [[ ! -f host-tool-manifest-drift.md ]]; then
+            {
+              echo "### Host tool manifest: npm ${HOST_VERSION} (${HOST_LABEL})"
+              echo ""
+              echo "- Status: \`error\`"
+              echo "- Error: Manifest drift command failed without writing a report."
+            } > host-tool-manifest-drift.md
+            status=2
+          fi
+          cat host-tool-manifest-drift.md
+          exit "$status"
+      - id: runtime-tests
         name: Run runtime contracts with a 60-second test timeout
         run: |
           mkdir -p "$DSH_HOME" "$DSH_AGENTS_HOME"
@@ -211,7 +247,8 @@ jobs:
         if: always()
         env:
           RESOLVE_OUTCOME: ${{ steps.resolve.outcome }}
-          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          TEST_OUTCOME: ${{ steps.runtime-tests.outcome }}
+          MANIFEST_OUTCOME: ${{ steps.manifest-drift.outcome }}
           TOOL_PACKAGE_KIND: ${{ steps.resolve.outputs.tool_package_kind || 'unknown' }}
         run: |
           role=$([[ "$HOST_ADVISORY" == "true" ]] && echo "advisory" || echo "blocking")
@@ -223,8 +260,20 @@ jobs:
             echo "| Role | \`$role\` |"
             echo "| Tool packages | \`$TOOL_PACKAGE_KIND\` |"
             echo "| Resolve | \`$RESOLVE_OUTCOME\` |"
+            echo "| Manifest drift | \`$MANIFEST_OUTCOME\` |"
             echo "| Runtime tests | \`$TEST_OUTCOME\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f host-tool-manifest-drift.md ]]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            cat host-tool-manifest-drift.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Manifest drift report is missing for npm $HOST_VERSION ($HOST_LABEL)."
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Manifest drift report is missing; inspect the manifest-drift step." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ "$MANIFEST_OUTCOME" != "success" ]]; then
+            echo "::warning::Upstream host manifest drift/error detected on npm $HOST_VERSION ($HOST_LABEL, manifest: $MANIFEST_OUTCOME)."
+          fi
           if [[ "$HOST_ADVISORY" == "true" && ( "$TEST_OUTCOME" != "success" || "$RESOLVE_OUTCOME" != "success" ) ]]; then
             echo "::warning::Advisory upstream drift detected on npm $HOST_VERSION ($HOST_LABEL, tool packages: $TOOL_PACKAGE_KIND, resolve: $RESOLVE_OUTCOME, tests: $TEST_OUTCOME)."
           fi
@@ -254,6 +303,27 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Install manifest checker dependencies
+        working-directory: plugin
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check host tool manifest drift against source HEAD (advisory)
+        id: manifest-drift
+        continue-on-error: true
+        run: |
+          set +e
+          node plugin/scripts/update-host-tool-manifest.mjs --source upstream --ref HEAD --label "source HEAD" --report host-tool-manifest-drift.md
+          status=$?
+          if [[ ! -f host-tool-manifest-drift.md ]]; then
+            {
+              echo "### Host tool manifest: source HEAD"
+              echo ""
+              echo "- Status: \`error\`"
+              echo "- Error: Manifest drift command failed without writing a report."
+            } > host-tool-manifest-drift.md
+            status=2
+          fi
+          cat host-tool-manifest-drift.md
+          exit "$status"
       - id: build
         name: Identify and build the source candidate
         working-directory: upstream
@@ -366,6 +436,7 @@ jobs:
         if: always()
         env:
           SOURCE_COMMIT: ${{ steps.build.outputs.commit || 'unknown' }}
+          MANIFEST_OUTCOME: ${{ steps.manifest-drift.outcome }}
           STAGE_OUTCOME: ${{ steps.stage.outcome }}
           TEST_OUTCOME: ${{ steps.tests.outcome }}
           TOOL_PACKAGE_KIND: ${{ steps.stage.outputs.tool_package_kind || 'unknown' }}
@@ -378,9 +449,21 @@ jobs:
             echo "| Role | \`advisory\` |"
             echo "| Commit | \`$SOURCE_COMMIT\` |"
             echo "| Tool packages | \`$TOOL_PACKAGE_KIND\` |"
+            echo "| Manifest drift | \`$MANIFEST_OUTCOME\` |"
             echo "| Stage | \`$STAGE_OUTCOME\` |"
             echo "| Runtime tests | \`$TEST_OUTCOME\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f host-tool-manifest-drift.md ]]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            cat host-tool-manifest-drift.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Manifest drift report is missing for source HEAD ($SOURCE_COMMIT)."
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Manifest drift report is missing; inspect the manifest-drift step." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ "$MANIFEST_OUTCOME" != "success" ]]; then
+            echo "::warning::Upstream host manifest drift/error detected on source HEAD ($SOURCE_COMMIT, manifest: $MANIFEST_OUTCOME)."
+          fi
           if [[ "$TEST_OUTCOME" != "success" || "$STAGE_OUTCOME" != "success" ]]; then
             echo "::warning::Advisory upstream drift detected on source HEAD ($SOURCE_COMMIT, tool packages: $TOOL_PACKAGE_KIND, stage: $STAGE_OUTCOME, tests: $TEST_OUTCOME)."
           fi

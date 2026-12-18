@@ -5,7 +5,9 @@ import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import * as dshTools from '@deepseek-ai/dsh-tools'
 import * as scopeMod from '@deepseek-ai/dsh-scope'
-import { installToolSearchRuntime, DEFAULTS } from '../lib/tool-search-runtime.js'
+import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
+
+const { installToolSearchRuntime, DEFAULTS } = await import(pluginModuleUrl('lib/tool-search-runtime.js'))
 
 const { default: ToolRuntime, renderToolsSdk } = dshTools
 const hasLegacyHost = typeof ToolRuntime.prototype.presentAs === 'function'
@@ -78,7 +80,7 @@ async function createHost({ descriptionOf, hyphenated = false, deferNothing = fa
   // 与旧行为一致（下面"库存不变则目录字节稳定"那条走的也是这条安全退路）。
   let toolsGeneration
   if (agentRuntime) {
-    const { installAgentRuntime, toolsGenerationOf } = await import('../lib/workspace-runtime.js')
+    const { installAgentRuntime, toolsGenerationOf } = await import(pluginModuleUrl('lib/workspace-runtime.js'))
     installAgentRuntime(ctx)
     toolsGeneration = () => toolsGenerationOf(ctx)
   }

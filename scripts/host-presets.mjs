@@ -32,7 +32,7 @@ export const DSH_PACKAGE_PREFIX = '@deepseek-ai/dsh-'
  *     夹具，所以要装；0.3 把它们换成了 `dsh-tool-registry-{native,ptc}`，`dsh-tool-executor-*`
  *     在 0.3 线上**根本没有发布版本**，混装就是 ERR_PNPM_NO_MATCHING_VERSION。
  *   · 0.3 侧的 `dsh-tool-registry-*` / `dsh-session-store` / `dsh-session-data-persisted`
- *     在 0.2.2 线上不存在。早先矩阵只重钉了 12 个宿主包，剩下 19 个 `0.3.0-rc.1` 的包原样
+ *     在 0.2.2 线上不存在。早先矩阵只重钉了 12 个宿主包，剩下 19 个 0.3 包的版本原样
  *     留在 0.2.2 的树里——那棵树既不是 0.2.2 也不是 0.3，测出来的绿灯不能代表任何一代。
  *
  * 两侧对称声明（而不是各写一份 only/absent）：这样同一条规则既能"删掉别的代的包"，也能
@@ -54,6 +54,9 @@ const GENERATION_ONLY = Object.freeze({
 /** 只在部分代次存在的执行器包全集：矩阵腿没声明装它，就必须从依赖面里删掉（不能混装）。 */
 export const EXECUTOR_PACKAGES = GENERATION_ONLY['0.2.2']
 
+/** 0.3 开发基线（与 package.json 的 devDependencies 与 CI 主腿一致）。 */
+export const DEVELOPMENT_BASELINE = '0.3.0-rc.4'
+
 export const HOSTS = {
   // 支持窗口的下限：0.2.2 的第一个 RC。与 rc.5 是同一套 cordis `~4.1.0` / loader `~1.1.0`，
   // 因此共用同一份适配实现与同一套包面。
@@ -63,9 +66,9 @@ export const HOSTS = {
   '0.2.2-rc.5': {
     generation: '0.2.2', cordis: '~4.1.0', loader: '~1.1.0', include: '~1.1.0', stepToolset: '1',
   },
-  // 0.3 是主验证目标：注册集合 + ToolStep 那一代。同一个包在这里也要整腿跑。
-  '0.3.0-rc.1': {
-    generation: '0.3', cordis: '4.2.0', loader: '1.2.0', include: '1.2.0', stepToolset: '1',
+  // 0.3 是主验证目标：注册集合 + ToolStep 那一代。宿主自身声明 cordis ~4.2.1 / loader·include ~1.2.1。
+  '0.3.0-rc.4': {
+    generation: '0.3', cordis: '4.2.1', loader: '1.2.1', include: '1.2.1', stepToolset: '1',
   },
 }
 

@@ -33,7 +33,9 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountRootInclude, readProfilePatches } from '@deepseek-ai/dsh-app-boot'
-import { McpManagerGateway } from '../lib/index.js'
+import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
+
+const { McpManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
 import { legSkipReason } from '../test-support/host-leg.mjs'
 
 const checkout = fileURLToPath(new URL('..', import.meta.url))

@@ -311,7 +311,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
   const globalSchemas = [{ name: 'mcp__github__a' }, { name: 'mcp__exa__b' }]
   // 读面调用账本：宿主里 `get(name, scope)` 就是 `view(scope).visible.get(name)`，所以逐工具
   // get() 等于把整张表重建 N 次。替身必须把这几种重建暴露出来，否则这类 N+1 在测试里不可见。
-  const toolReads = { views: [], schemas: 0, globalSchemas: 0, gets: 0 }
+  const toolReads = { views: [], schemas: 0, getAll: 0, globalSchemas: 0, gets: 0 }
   let failToolReads = false
   // 真宿主的 register() 会同步派发 tools/change；替身默认关掉（否则每个用例都要处理重入），
   // 需要验证这条时序的用例显式打开。
@@ -372,7 +372,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
       },
       // 0.3 的唯一公开读面：按 viewer 作用域返回**定义**（同一对象身份）。
       getAll(scope) {
-        toolReads.schemas += 1
+        toolReads.getAll += 1
         if (scope === undefined) toolReads.globalSchemas += 1
         if (failToolReads) throw new Error('host tool view unavailable')
         return [...this.view(scope).visible.values()]
@@ -427,7 +427,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
     resetRegisterCalls() { registerCalls.length = 0 },
     setGlobalTools(names) { globalSchemas.splice(0, globalSchemas.length, ...names.map((name) => ({ name }))) },
     failToolReads(on) { failToolReads = on === true },
-    resetToolReads() { toolReads.views.length = 0; toolReads.schemas = 0; toolReads.globalSchemas = 0; toolReads.gets = 0 },
+    resetToolReads() { toolReads.views.length = 0; toolReads.schemas = 0; toolReads.getAll = 0; toolReads.globalSchemas = 0; toolReads.gets = 0 },
     scopedViewReads() { return toolReads.views.filter((scope) => scope !== undefined) },
     globalViewReads() { return toolReads.views.filter((scope) => scope === undefined) },
     sessionDisposers,
@@ -1251,8 +1251,9 @@ test('tools/change 稳态重算只付一次哨兵 get()，不读 schemas', async
     await fixture.handlers['tools/change']()
     assert.deepEqual(fixture.ownToolNames(A), ['mcp__db__x', 'mcp__db__y'], '重算必须仍然幂等')
     assert.equal(fixture.toolReads.schemas, 0, '稳态不得读 schemas：那是对全部 parameters 的深拷贝')
-    assert.equal(fixture.toolReads.gets, 1, '稳态只付一次哨兵 get()，与工具数量无关')
-    assert.equal(fixture.toolReads.views.length, 1, '一次哨兵 get 就是一次读取')
+    assert.equal(fixture.toolReads.getAll, 1, '每个存活 Agent 只整读一次准入定义，不按工具数逐项 get')
+    assert.equal(fixture.toolReads.gets, 1, '每个 Agent 的连接代次哨兵仍只付一次 get()，与工具数量无关')
+    assert.equal(fixture.toolReads.views.length, 2, '1 个 Agent × (1 次准入快照 + 1 次连接哨兵)')
   } finally {
     await fixture.cleanup()
   }

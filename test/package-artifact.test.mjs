@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { gunzipSync } from 'node:zlib'
 import test from 'node:test'
+import { extractNpmTarball, readNpmTarballArchive } from '../scripts/npm-tarball.mjs'
 
 const execFileAsync = promisify(execFile)
 const projectRoot = new URL('..', import.meta.url)
@@ -27,30 +28,8 @@ const dshHostPackages = [
 ]
 // 与 package-contract 的兼容窗口一致：只支持 0.2.x（ToolSearch 依赖 per-agent 呈现模式、
 // `tools:sdk` 手册段与会话投影三样 0.2 才有的接口）。
-// 一个包覆盖 0.2.2-rc.4 到 0.3.0-rc.1（上限挡 0.4）：与 package-contract 的窗口常量同义。
+// 一个包覆盖 0.2.2-rc.4 到 0.3.0-rc.4（上限挡 0.4）：与 package-contract 的窗口常量同义。
 const COMPAT_WINDOW = '>=0.2.2-rc.4 <0.4.0'
-
-function tarString(buffer, offset, length) {
-  const end = buffer.indexOf(0, offset)
-  return buffer.subarray(offset, end < 0 || end > offset + length ? offset + length : end).toString('utf8')
-}
-
-function tarEntries(buffer) {
-  const entries = []
-  for (let offset = 0; offset + 512 <= buffer.length;) {
-    const header = buffer.subarray(offset, offset + 512)
-    const name = tarString(header, 0, 100)
-    if (!name) break
-    const prefix = tarString(header, 345, 155)
-    const path = prefix ? `${prefix}/${name}` : name
-    const size = Number.parseInt(tarString(header, 124, 12).trim() || '0', 8)
-    const type = String.fromCharCode(header[156] || 0)
-    const dataOffset = offset + 512
-    entries.push({ path, type, data: buffer.subarray(dataOffset, dataOffset + size) })
-    offset = dataOffset + Math.ceil(size / 512) * 512
-  }
-  return entries
-}
 
 async function npmPack(packDir) {
   const cwd = fileURLToPath(projectRoot)
@@ -69,23 +48,25 @@ async function linkPackage(nodeModules, name) {
 test('packed artifact resolves required DSH peers from the host fallback', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-artifact-'))
   try {
-    const packDir = join(root, 'pack')
-    await mkdir(packDir)
-    const { stdout } = await npmPack(packDir)
-    const [{ filename }] = JSON.parse(stdout)
-    const archive = gunzipSync(await readFile(join(packDir, filename)))
-    const entries = tarEntries(archive)
-    const packageRoot = join(root, 'profiles', 'web', 'node_modules', 'dsh-toolbox-ui')
-
-    for (const entry of entries) {
-      if (entry.type !== '0' && entry.type !== '\0') continue
-      assert.match(entry.path, /^package\//)
-      const relativePath = entry.path.slice('package/'.length)
-      assert.equal(isAbsolute(relativePath) || relativePath.split(/[\\/]/).includes('..'), false)
-      const target = join(packageRoot, relativePath)
-      await mkdir(dirname(target), { recursive: true })
-      await writeFile(target, entry.data)
+    let archivePath = process.env.DSH_RELEASE_ARTIFACT
+    if (archivePath) {
+      archivePath = await realpath(archivePath)
+      const expected = process.env.DSH_RELEASE_ARTIFACT_SHA256
+      if (expected) {
+        const actual = createHash('sha256').update(await readFile(archivePath)).digest('hex')
+        assert.equal(actual, expected, 'each host leg must consume the exact release artifact bytes')
+      }
+    } else {
+      const packDir = join(root, 'pack')
+      await mkdir(packDir)
+      const { stdout } = await npmPack(packDir)
+      const [{ filename }] = JSON.parse(stdout)
+      archivePath = join(packDir, filename)
     }
+    const entries = await readNpmTarballArchive(archivePath)
+    const profileModules = join(root, 'profiles', 'web', 'node_modules')
+    const packageRoot = join(profileModules, 'dsh-toolbox-ui')
+    await extractNpmTarball(archivePath, packageRoot)
 
     const packedManifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'))
     assert.equal(packedManifest.version, projectManifest.version)
@@ -128,7 +109,6 @@ test('packed artifact resolves required DSH peers from the host fallback', async
     assert.equal(paths.some((path) => path.startsWith('package/lib/client/')), false, 'lib/client/ 分片不得随包发布')
     assert.ok(paths.includes('package/lib/client.js'), '单文件客户端产物必须在包里')
 
-    const profileModules = join(root, 'profiles', 'web', 'node_modules')
     const hostModules = join(root, 'profiles', 'node_modules')
     await linkPackage(profileModules, 'yaml')
     await linkPackage(profileModules, 'zod')
