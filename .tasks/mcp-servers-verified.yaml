@@ -535,6 +535,16 @@
   args: ['arxiv-mcp-server']
   homepage: https://github.com/blazickjp/arxiv-mcp-server
 
+- id: health-vietnam
+  label: Health Vietnam
+  summary: 循证健康百科检索、检验参考范围、WHO 亚太临床计算器与越南医疗职业目录（11 个只读工具）
+  category: ai
+  vendor: Health Vietnam
+  access: 完全免费，无需认证、无需 API Key；只读信息查询，不替代临床诊疗
+  transport: streamable-http
+  url: https://healthvietnam.com/mcp
+  homepage: https://github.com/healthvietnam/healthvietnam.com
+
 # ============================== files 文件与本地系统 ==============================
 - id: filesystem
   label: Filesystem

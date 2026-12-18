@@ -537,6 +537,16 @@
   args: ['arxiv-mcp-server']
   homepage: https://github.com/blazickjp/arxiv-mcp-server
 
+- id: health-vietnam
+  label: Health Vietnam
+  summary: Evidence-based health encyclopedia, lab reference guides, WHO Asia-Pacific clinical calculators & VN healthcare directory (11 read-only tools)
+  category: ai
+  vendor: Health Vietnam
+  access: Completely free, no authentication or API key required; read-only educational queries, not medical advice
+  transport: streamable-http
+  url: https://healthvietnam.com/mcp
+  homepage: https://github.com/healthvietnam/healthvietnam.com
+
 # ============================== files 文件与本地系统 ==============================
 - id: filesystem
   label: Filesystem
