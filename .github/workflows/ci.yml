@@ -18,6 +18,29 @@ permissions:
   contents: read
 
 jobs:
+  # 发版制品只构建一次：宿主矩阵和 release job 都消费这一个 tgz，避免每腿重写 manifest 后再打包。
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Pack the candidate once
+        run: |
+          mkdir release-artifact
+          npm pack --pack-destination release-artifact
+          sha256sum release-artifact/*.tgz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-artifact
+          path: release-artifact/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -54,6 +77,7 @@ jobs:
   # 每一腿用 DSH_EXPECT_STEP_TOOLSET 在**加载期**断言"跑到的确实是目标那一代"，
   # 另一代的用例按能力跳过（理由写在 skip 文案里），不靠整腿跳过变绿。
   host-matrix:
+    needs: pack
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -61,7 +85,7 @@ jobs:
         include:
           - host: 0.2.2-rc.4
           - host: 0.2.2-rc.5
-          - host: 0.3.0-rc.1
+          - host: 0.3.0-rc.4
     steps:
       - uses: actions/checkout@v7
 
@@ -73,7 +97,14 @@ jobs:
         with:
           node-version: 24
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-artifact
+          path: release-artifact
+
       - name: Full suite on ${{ matrix.host }}
         run: >-
-          node scripts/host-matrix.mjs
-          --host ${{ matrix.host }}
+          artifact="$(find release-artifact -maxdepth 1 -name '*.tgz' -print -quit)"
+          && test -n "$artifact"
+          && node scripts/host-matrix.mjs
+          --host ${{ matrix.host }} --artifact "$artifact"

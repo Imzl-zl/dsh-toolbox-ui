@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { parse } from 'yaml'
-import { EXECUTOR_PACKAGES, DSH_PACKAGE_PREFIX, HOSTS, matrixDependencyViolations, matrixDevDependencies } from '../scripts/host-presets.mjs'
+import { DEVELOPMENT_BASELINE, EXECUTOR_PACKAGES, DSH_PACKAGE_PREFIX, HOSTS, matrixDependencyViolations, matrixDevDependencies } from '../scripts/host-presets.mjs'
 
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
@@ -28,7 +28,7 @@ const dshHostPackages = [
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-typert-protocol',
 ]
-// 支持窗口是**最近三个宿主版本**：0.2.2 的两个 RC 与 0.3 的第一个 RC。
+// 支持窗口是**最近三个宿主版本**：0.2.2 的两个 RC 与 0.3 的当前开发基线。
 // 0.2.1-rc.5 及更早不再支持——那一代的呈现面（presentAs/modeFor/sdkSchemas）在 0.2.2 已被
 // 删除，为一个已出窗口的代次保留整套适配只会让一个包里背三代互斥代码；停在 0.2.1 的用户
 // 继续用 npm 上的 1.16.4。
@@ -41,20 +41,41 @@ const DSH_ENGINE_WINDOW = '>=0.2.2-rc.4 <0.4.0'
 // 矩阵腿（`scripts/host-matrix.mjs`）会在**独立安装树**里把开发基线换成另一代宿主，
 // 并用 DSH_HOST_MATRIX_* 告诉这里"这一腿的目标是什么"。断言方向不变——仍然是"必须等于
 // 本腿的目标版本"，只是目标来自环境而不是写死：否则别的代的腿只能靠跳过它变绿。
+const EXPECTED_03_BASELINE = '0.3.0-rc.4'
 const MATRIX_BASELINE = process.env.DSH_HOST_MATRIX_BASELINE
-const DEV_BASELINE = MATRIX_BASELINE || '0.3.0-rc.1'
+const DEV_BASELINE = MATRIX_BASELINE || EXPECTED_03_BASELINE
 // 锁文件里解析出的具体版本。**从 DEV_BASELINE 推导**，不要另写一处：这里原本硬编码
 // /^0\.1\.5-rc\.2/，于是 bump 基线时就有了第二个真源。
 const DEV_BASELINE_VERSION = DEV_BASELINE.replace(/^[^0-9]*/, '')
-// Cordis 的已验窗口覆盖 0.2.2 的 4.1.0 与 0.3.0-rc.1 的 4.2.0；上界明确挡住下一代未验证的 4.3。
+// Cordis 的已验窗口覆盖 0.2.2 的 4.1.0 与 0.3.0-rc.4 的 4.2.1；上界明确挡住下一代未验证的 4.3。
 const CORDIS_PEER = '>=4.1.0 <4.3.0'
-// dev 基线跟随已验证宿主（0.3.0-rc.1）自带的那一代（4.2.0）：peer 窗口说的是"能装哪些"，
+const EXPECTED_CORDIS_DEV_BASELINE = '4.2.1'
+// dev 基线跟随已验证宿主（0.3.0-rc.4）自带的那一代：peer 窗口说的是"能装哪些"，
 // devDependencies 说的是"本地这套用例跑在哪个真实组合上"。两者不是一回事。
-const CORDIS_DEV_BASELINE = process.env.DSH_HOST_MATRIX_CORDIS || '4.2.0'
+const CORDIS_DEV_BASELINE = process.env.DSH_HOST_MATRIX_CORDIS || EXPECTED_CORDIS_DEV_BASELINE
 // reveal 用 loader 的 interpolate 求值 `!!js` 节点；范围跟随 dsh 自身对它的要求。
 const CORDIS_LOADER_PEER = '>=1.1.0 <1.3.0'
-// 1.1.0（0.2.2 线）与 1.2.0（0.3 线）都在当前支持窗口内；更早 loader 已不在承诺里。
-const CORDIS_LOADER_DEV_BASELINE = process.env.DSH_HOST_MATRIX_LOADER || '1.2.0'
+// 1.1.0（0.2.2 线）与 1.2.1（0.3 线）都在当前支持窗口内；更早 loader 已不在承诺里。
+const EXPECTED_CORDIS_LOADER_DEV_BASELINE = '1.2.1'
+const CORDIS_LOADER_DEV_BASELINE = process.env.DSH_HOST_MATRIX_LOADER || EXPECTED_CORDIS_LOADER_DEV_BASELINE
+// include 随宿主同一代一起换；矩阵腿只从预设里读它。
+const EXPECTED_CORDIS_INCLUDE_DEV_BASELINE = '1.2.1'
+const CORDIS_INCLUDE_DEV_BASELINE = process.env.DSH_HOST_MATRIX_INCLUDE || EXPECTED_CORDIS_INCLUDE_DEV_BASELINE
+
+test('the explicit 0.3 development baseline and host presets agree with the verified toolchain', () => {
+  assert.equal(DEVELOPMENT_BASELINE, EXPECTED_03_BASELINE, '开发基线标记必须与预期一致')
+  assert.ok(Object.hasOwn(HOSTS, DEVELOPMENT_BASELINE), '开发基线必须是宿主预设里的一条腿')
+  const baseline = HOSTS[DEVELOPMENT_BASELINE]
+  assert.deepEqual(baseline, {
+    generation: '0.3',
+    cordis: EXPECTED_CORDIS_DEV_BASELINE,
+    loader: EXPECTED_CORDIS_LOADER_DEV_BASELINE,
+    include: EXPECTED_CORDIS_INCLUDE_DEV_BASELINE,
+    stepToolset: '1',
+  }, '开发基线的 Cordis / Loader / Include 必须从同一预设读取并与已验证组合一致')
+  assert.equal(HOSTS['0.2.2-rc.4'].generation, '0.2.2')
+  assert.equal(HOSTS['0.2.2-rc.5'].generation, '0.2.2')
+})
 
 test('package exposes one Web bundle entry', () => {
   assert.equal(packageJson.dsh?.bundle?.patch, './cordis.patch.yml')
@@ -113,9 +134,10 @@ test('package declares the DSH compatibility window and pins development to a ve
   assert.equal(upper, '<0.4.0', '上限必须挡住 0.4（粗上限：只回答"这个大版本没验证过"）')
   assert.equal(packageJson.engines?.dsh, DSH_ENGINE_WINDOW, 'engines.dsh 必须与 peer 支持窗口一致')
   // devDependencies 必须落在 peer 窗口内：否则开发/测试跑的是一个用户装不上的版本组合。
-  // 主验证目标是 0.3.0-rc.1；0.2.2 腿在隔离安装树里用矩阵环境变量覆盖——断言方向不变，
+  // 主验证目标是 0.3.0-rc.4；0.2.2 腿在隔离安装树里用矩阵环境变量覆盖——断言方向不变，
   // 仍然要求"等于本腿的目标版本"，只是目标来自环境，而不是硬编成 0.3 才叫绿。
   if (MATRIX_BASELINE === undefined) {
+    assert.equal(DEV_BASELINE_VERSION, EXPECTED_03_BASELINE)
     assert.equal(DEV_BASELINE_VERSION.startsWith('0.3.'), true, `开发基线 ${DEV_BASELINE_VERSION} 必须在 0.3.x`)
   } else {
     assert.ok(Object.hasOwn(HOSTS, MATRIX_BASELINE),
@@ -150,10 +172,12 @@ test('every host contract this plugin actually depends on is declared as a peer'
   assert.equal(packageJson.peerDependencies?.['@deepseek-ai/cordis'], CORDIS_PEER)
   // 官方 scope 包名是 @deepseek-ai/cordis；无 scope 的 `cordis` 是另一个包，写错就是假兼容声明。
   assert.equal(packageJson.peerDependencies?.cordis, undefined)
+  assert.equal(packageJson.devDependencies?.['@deepseek-ai/cordis'], CORDIS_DEV_BASELINE)
   // cordis-plugin-loader 不在 dsh-* 命名空间，peer 范围跟随 dsh 自身的要求：
   // reveal 用它把 `!!js` 节点求值成有效运行值。
   assert.equal(packageJson.peerDependencies?.['@deepseek-ai/cordis-plugin-loader'], CORDIS_LOADER_PEER)
   assert.equal(packageJson.devDependencies?.['@deepseek-ai/cordis-plugin-loader'], CORDIS_LOADER_DEV_BASELINE)
+  assert.equal(packageJson.devDependencies?.['@deepseek-ai/cordis-plugin-include'], CORDIS_INCLUDE_DEV_BASELINE)
 })
 
 test('lockfile resolves DSH host packages only as a development baseline on the latest RC', () => {
@@ -169,6 +193,20 @@ test('lockfile resolves DSH host packages only as a development baseline on the 
   }
   assert.equal(importer.dependencies?.['@deepseek-ai/cordis'], undefined)
   assert.equal(importer.devDependencies?.['@deepseek-ai/cordis']?.specifier, CORDIS_DEV_BASELINE)
+  assert.equal(importer.devDependencies?.['@deepseek-ai/cordis-plugin-loader']?.specifier, CORDIS_LOADER_DEV_BASELINE)
+  assert.equal(importer.devDependencies?.['@deepseek-ai/cordis-plugin-include']?.specifier, CORDIS_INCLUDE_DEV_BASELINE)
+  for (const [name, expected] of [
+    ['@deepseek-ai/cordis', CORDIS_DEV_BASELINE],
+    ['@deepseek-ai/cordis-plugin-loader', CORDIS_LOADER_DEV_BASELINE],
+    ['@deepseek-ai/cordis-plugin-include', CORDIS_INCLUDE_DEV_BASELINE],
+  ]) {
+    const resolved = importer.devDependencies?.[name]?.version ?? ''
+    const base = expected.replace(/^[~^]/, '')
+    const majorMinor = base.split('.').slice(0, 2).join('.')
+    const accepted = resolved === base || resolved.startsWith(`${base}(`)
+      || (/^[~^]/.test(expected) && resolved.startsWith(`${majorMinor}.`))
+    assert.ok(accepted, `${name} 的锁文件版本应解析到 ${expected}，实际 ${resolved}`)
+  }
 })
 
 // 宿主腿清单只有一份（`scripts/host-presets.mjs`），但 CI 的 matrix 仍是手写 YAML：
@@ -197,7 +235,7 @@ test('every host leg pins its whole dsh-* surface to its own version and drops w
   // 两条真红灯都出自"依赖面只重钉一部分包"：
   //   · 0.3 腿早先按 `stepToolset === '1'` 推导执行器，把 0.2.2 的 `dsh-tool-executor-*` 装进
   //     0.3 的树 → `ERR_PNPM_NO_MATCHING_VERSION`（这一代没发布过它们）；
-  //   · 反过来，0.2.2 腿只重钉了 12 个宿主包，剩下 19 个 `0.3.0-rc.1` 的包原样留在树里
+  //   · 反过来，0.2.2 腿只重钉了 12 个宿主包，剩下 19 个 `0.3.0-rc.4` 的包原样留在树里
   //     ——那棵树既不是 0.2.2 也不是 0.3，测出来的绿不代表任何一代。
   // 所以规则只写一条，并且**对所有 `@deepseek-ai/dsh-*` 生效**：等于本腿 host，或按代次删除。
   for (const [host, preset] of Object.entries(HOSTS)) {
@@ -227,9 +265,9 @@ test('every host leg pins its whole dsh-* surface to its own version and drops w
   // 0.3 用 `dsh-tool-registry-*`，装了就是上面那条 install 红灯。
   const on022 = matrixDevDependencies(packageJson.devDependencies, '0.2.2-rc.4')
   for (const name of EXECUTOR_PACKAGES) assert.equal(on022[name], '0.2.2-rc.4')
-  const on03 = matrixDevDependencies(packageJson.devDependencies, '0.3.0-rc.1')
+  const on03 = matrixDevDependencies(packageJson.devDependencies, '0.3.0-rc.4')
   for (const name of EXECUTOR_PACKAGES) assert.equal(on03[name], undefined, '0.3 腿必须把执行器从依赖面里删掉')
-  assert.equal(on03['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.1')
+  assert.equal(on03['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.4')
   assert.equal(on022['@deepseek-ai/dsh-tool-registry-native'], undefined, '0.2.2 线上没有这个包')
   // 幂等 + 可逆：矩阵腿会用**已经收敛过的** package.json 再算一次（host-matrix 在同一棵树上
   // 迭代时会这样），以及在 0.2.2 的基线上算 0.3 腿（矩阵树里两个合约用例互相参照时）。
@@ -238,7 +276,7 @@ test('every host leg pins its whole dsh-* surface to its own version and drops w
     const once = matrixDevDependencies(packageJson.devDependencies, host)
     assert.deepEqual(matrixDevDependencies(once, host), once, `${host} 腿的依赖面必须幂等`)
   }
-  assert.equal(matrixDevDependencies(on022, '0.3.0-rc.1')['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.1',
+  assert.equal(matrixDevDependencies(on022, '0.3.0-rc.4')['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.4',
     '从 0.2.2 腿的基线算 0.3 腿时，0.3 专有的包必须被补回来（不能只靠开发基线里有它们）')
   assert.equal(matrixDevDependencies(on03, '0.2.2-rc.5')['@deepseek-ai/dsh-tool-executor-native'], '0.2.2-rc.5',
     '反过来也要能把 0.2.2 的执行器补回来')
@@ -261,13 +299,56 @@ test('upstream drift probes each host package for the target version instead of 
 
 test('tag publishing waits for the same CI host matrix on the tag commit', async () => {
   const ci = parse(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'))
-  const release = parse(await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
+  const releaseText = await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8')
+  const release = parse(releaseText)
   assert.ok(Object.hasOwn(ci.on, 'workflow_call'), 'release must reuse the CI workflow')
   const publisher = Object.values(release.jobs).find((job) => job.steps?.some((step) => /\bnpm publish\b/.test(step.run || '')))
   assert.ok(publisher, 'find the job that actually publishes the package')
   const needs = Array.isArray(publisher.needs) ? publisher.needs : [publisher.needs]
   assert.ok(needs.some((id) => release.jobs[id]?.uses === './.github/workflows/ci.yml'), 'the publishing job cannot bypass CI on the same commit')
   assert.doesNotMatch(publisher.if || '', /always\s*\(/, 'failed gates must block publishing')
+  assert.equal(release.on.workflow_dispatch?.inputs, undefined, 'manual dispatch must not expose a publish switch')
+  assert.deepEqual(release.on.push.tags, ['v*'], 'only v* tags may start the publishing workflow')
+  assert.match(
+    String(publisher.if || ''),
+    /github\.event_name\s*==\s*'push'[^]*startsWith\(github\.ref,\s*'refs\/tags\/v'\)/,
+    'the publishing job itself must be unreachable from any workflow_dispatch ref',
+  )
+  for (const step of publisher.steps || []) {
+    assert.doesNotMatch(step.if || '', /\binputs\.dry_run\b/, 'manual dispatch must not expose a publish switch')
+  }
+  assert.doesNotMatch(releaseText, /inputs\.dry_run/, 'there must be no dry_run=false path into publishing')
+  const tagCheck = publisher.steps?.find((step) => /tag matches package\.json/i.test(step.name || ''))
+  assert.ok(tagCheck?.run, 'the publisher must compare the pushed tag with package.json')
+  assert.match(tagCheck.run, /GITHUB_REF_NAME#v/)
+  assert.match(tagCheck.run, /package\.json/)
+})
+
+test('CI packs once and every host leg publishes or consumes the same artifact', async () => {
+  const ci = parse(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'))
+  const release = parse(await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
+  const pack = ci.jobs.pack
+  assert.ok(pack, 'CI must have one pack job')
+  assert.match(pack.steps.find((step) => /npm pack\b/.test(step.run || ''))?.run || '', /--pack-destination release-artifact/)
+  assert.match(
+    pack.steps.find((step) => /actions\/upload-artifact@/.test(step.uses || ''))?.uses || '',
+    /actions\/upload-artifact@/,
+    'the single pack job must upload its artifact for downstream jobs',
+  )
+  const matrix = ci.jobs['host-matrix']
+  assert.deepEqual(Array.isArray(matrix.needs) ? matrix.needs : [matrix.needs], ['pack'])
+  const matrixRun = String(matrix.steps.find((step) => /Full suite/.test(step.name || ''))?.run || '')
+  assert.match(matrixRun, /--artifact "\$artifact"/, 'each host leg must consume the downloaded tgz')
+  assert.match(matrixRun, /find release-artifact .*\.tgz/, 'the matrix must resolve the one shared archive')
+
+  const publisher = Object.values(release.jobs).find((job) => job.steps?.some((step) => /\bnpm publish\b/.test(step.run || '')))
+  assert.match(
+    publisher.steps.find((step) => /actions\/download-artifact@/.test(step.uses || ''))?.uses || '',
+    /actions\/download-artifact@/,
+    'publish must download the artifact verified by the matrix',
+  )
+  const publishRun = publisher.steps.find((step) => /\bnpm publish\b/.test(step.run || ''))?.run || ''
+  assert.match(publishRun, /npm publish "\$\{?artifact\}?"/, 'publish the downloaded tgz, not a fresh local pack')
 })
 
 test('runtime YAML parser includes the nested-collection stack overflow fix', () => {

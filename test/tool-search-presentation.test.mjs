@@ -10,7 +10,7 @@ function snapshot({
   managed = ['mcp__srv__a', 'mcp__srv__b'],
   discovered = [],
   requireDiscovery = true,
-  cuaGuidanceLoaded = false,
+  cuaGuidanceState = 'pending',
   activeDynamicSections = [],
   availableToolNames,
 } = {}) {
@@ -18,7 +18,8 @@ function snapshot({
     mode,
     config: { toolName: 'tool_search', requireDiscovery },
     view: { managed: new Map(managed.map((name) => [name, { name }])), catalog: new Map() },
-    state: { discovered: new Map(discovered.map((name, index) => [name, index])), cuaGuidanceLoaded },
+    state: { discovered: new Map(discovered.map((name, index) => [name, index])) },
+    cuaGuidanceState,
     activeDynamicSections,
     ...(availableToolNames === undefined ? {} : { availableToolNames }),
   }
@@ -58,8 +59,13 @@ test('CUA section is deferred only when every available CUA entry is deferred an
   assert.equal(shouldDeferComputerUseGuidance(snapshot({
     managed: ['cua_run_code'],
     availableToolNames: new Set(['cua_run_code']),
-    cuaGuidanceLoaded: true,
+    cuaGuidanceState: 'loaded',
   })), false, '完整说明首次进入本会话后不再因 LRU 重复注入')
+  assert.equal(shouldDeferComputerUseGuidance(snapshot({
+    managed: ['cua_run_code'],
+    availableToolNames: new Set(['cua_run_code']),
+    cuaGuidanceState: 'unknown',
+  })), false, '投影读取失败不得当作尚未加载而新加遮罩')
   assert.equal(shouldDeferComputerUseGuidance(snapshot({
     managed: ['mcp__srv__a'],
     availableToolNames: new Set(['mcp__srv__a']),

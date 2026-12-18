@@ -7,7 +7,7 @@
 
 ## 环境要求
 
-- DeepSeek Harness `>=0.2.2-rc.4 <0.4.0`；已验证 `0.2.2-rc.4`（Cordis 4.1.0 / Loader 1.1.0）、`0.2.2-rc.5`（Cordis 4.1.0 / Loader 1.1.0）与 `0.3.0-rc.1`（Cordis 4.2.0 / Loader 1.2.0）。同一个插件版本覆盖三个宿主版本，不需要按宿主选插件线。
+- DeepSeek Harness `>=0.2.2-rc.4 <0.4.0`；已验证 `0.2.2-rc.4`（Cordis 4.1.0 / Loader 1.1.0）、`0.2.2-rc.5`（Cordis 4.1.0 / Loader 1.1.0）与 `0.3.0-rc.4`（Cordis 4.2.1 / Loader 1.2.1）。同一个插件版本覆盖三个宿主版本，不需要按宿主选插件线。
 - 已初始化的 `web` profile
 - Node.js 和 pnpm 可由 DSH 的插件命令正常调用
 
@@ -25,14 +25,14 @@
 推荐用 npm 安装：包里的 `^2.x` 范围让后续 `dsh plugin update` 能自动升级小版本。
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^2.0.4
+dsh plugin --profile web add dsh-toolbox-ui@^2.0.5
 ```
 
 也可以固定 GitHub release tag（适合需要锁定某个具体版本时）：
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.4
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.0.5
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -85,7 +85,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 安装规格 | `update` 的效果 | 怎么跨版本 |
 |---|---|---|
-| `dsh-toolbox-ui@^2.0.4`（npm，推荐） | 在 `^2.x` 内自动升到最新小版本 | 已是自动 |
+| `dsh-toolbox-ui@^2.0.5`（npm，推荐） | 在 `^2.x` 内自动升到最新小版本 | 已是自动 |
 | `github:...#v1.4.0`（tag） | 重新解析同一个 tag，**不会动** | 换成新 tag 重新 `add`：`... #<新 tag>` |
 | `github:...#<commit>` | 同上，固定在 commit | 用新 commit/tag 重新 `add` |
 | `github:...#main`（分支） | 拉取最新 main | 已是自动；但不推荐生产（无 release 门槛） |
@@ -97,7 +97,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 ## 发布流程（维护者）
 
-npm 与 GitHub Releases 必须**同一次发布里都更新**：用户从 npm 升级，而面板的更新提示问的正是 npm 上本包的 latest。两者版本不一致就会出现「提示说有新版、`update` 却拿不到」。这两件事由 `.github/workflows/release.yml` 在推 tag 时自动完成：发布必须等 tag 所在提交的 CI（包括全部受支持宿主）通过，并核对 tag 与 `package.json` 版本一致。
+npm 与 GitHub Releases 必须**同一次发布里都更新**：用户从 npm 升级，而面板的更新提示问的正是 npm 上本包的 latest。两者版本不一致就会出现「提示说有新版、`update` 却拿不到」。这两件事由 `.github/workflows/release.yml` 在推 tag 时自动完成：发布必须等 tag 所在提交的 CI（包括全部受支持宿主）通过，并核对 tag 与 `package.json` 版本一致。手动 `workflow_dispatch` 只运行验证，没有可绕过 tag 校验的发布开关。
 
 ### 一次性准备（只需做一次）
 
@@ -133,9 +133,11 @@ git switch main && git pull --ff-only
 git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 ```
 
-推 tag 后，发布流程先复用 CI 的生成物检查、开发基线测试和宿主兼容矩阵；任何一项失败都不会进入发布。随后校验版本，再执行 `npm publish`（trusted publishing，无需 token）与 `gh release create`。
+推 tag 后，发布流程先复用 CI：`pack` job 只打一次 tgz，生成物检查、开发基线测试和宿主兼容矩阵都消费这份制品；任何一项失败都不会进入发布。只有 `refs/tags/v*` 才能进入发布 job；随后校验 tag 与 `package.json` 一致，再对下载的同一个 tgz 执行 `npm publish`（trusted publishing，无需 token）并 `gh release create`。手动运行同一工作流只验证，不发布。
 
-发布渠道由 tag 版本号决定，判定只有一处：带 `-` 的版本（如 `2.0.0`）发布到 npm 的 `next` 并建 GitHub pre-release；不带 `-` 的正式版才发 `latest`。`latest` 要留给仍停在 0.2.1 及更早宿主上的 `1.16.4` 用户，所以 RC 绝不能覆盖它。
+候选阶段的制品验证只打一次 tgz，记下 SHA-256 后把**同一个文件**传给三条宿主腿（`node scripts/host-matrix.mjs --host <版本> --artifact <tgz>`）。每腿都会核对摘要并从该制品解包加载入口、执行真实会话搜索与工具调用；不按腿重写 `package.json` 后再打包。
+
+发布渠道由 tag 版本号决定，判定只有一处：带 `-` 的预发布版本（如 `2.0.0-rc.1`）发布到 npm 的 `next` 并建 GitHub pre-release；不带 `-` 的正式版发布到 `latest` 并建正式 Release。`latest` 此前留给仍停在 0.2.1 及更早宿主上的 `1.16.4` 用户，所以预发布绝不能覆盖它。
 
 **第 2 步的真机检查什么时候必须做**：客户端那一半是替身测试——组件在 node 里渲染不起来（见[设计与限制](design.md#版本范围怎么定以及它管不到什么)），所以 CI 全绿也证明不了面板能显示。因此**只要本次改动碰了 `lib/client.js`、或推进了 DSH 基线，就必须做**：起 `dsh web`，确认侧栏入口能打开面板、悬浮按钮在位，然后导入 / 预览 / 启停各点一次。
 
@@ -145,16 +147,9 @@ git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 
 **应用内的「更新到 vX」提示是另一件事**：它的内容真源是 `lib/whats-new.js`（随包发布，宿主的 `whatsNew` RPC 直接转发它），发布前必须给它写上当前版本那一条——`test/whats-new.test.mjs` 会拦下「bump 了版本却没写更新内容」。只写一条就够，不必和 GitHub Release notes 逐字一致。
 
-### 不用 CI 的手动路径（备选）
+### 不要从本地绕过 CI
 
-`npm publish` 不会跑构建（包内已含 `lib/`，也没有 `prepare`/`prepublishOnly`），发布的就是提交里的文件；因此**先提交、再发布**，否则 npm 上的包会与 tag 内容不一致。发布前用 `npm pack --dry-run` 核对内容与体积。
-
-```sh
-npm publish          # 会弹 2FA 挑战；若用 bypass-2FA 的 granular token 则非交互
-gh release create v2.0.0 --title "dsh-toolbox-ui v2.0.0" --notes-file <notes>
-```
-
-`npm login` 的会话 token 只有 2 小时，超时需要重新登录；classic token 已被 npm 永久吊销，能非交互发布的只剩勾了 **Bypass 2FA** 的 granular access token——但它正在被 npm 收窄（已不能做账号/包管理类操作，且 2027-01 起将失去直接发布能力），所以长期方案是上面的 trusted publishing。
+标准发布路径只有一条：受保护 PR 合入 main 后推送 `vX.Y.Z` tag，由 `release.yml` 复用同提交 CI、核对版本并发布。`npm publish` 不会跑构建（包内已含 `lib/`，也没有 `prepare`/`prepublishOnly`），因此本地直接发布很容易把尚未提交、未过矩阵或与 tag 不一致的文件推上 npm。即使临时使用维护者凭据，也不能绕过 PR 必需检查、三腿宿主矩阵和 tag/版本一致性这些发布条件。
 
 ## 卸载
 

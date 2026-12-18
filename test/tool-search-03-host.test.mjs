@@ -28,9 +28,11 @@ import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import test from 'node:test'
 import { legSkipReason } from '../test-support/host-leg.mjs'
-import { toolCatalogFor } from '../lib/tool-catalog.js'
-import { resolveToolLoadingPolicy } from '../lib/tool-loading-policy.js'
-import { installToolSearchRuntime } from '../lib/tool-search-runtime.js'
+import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
+
+const { toolCatalogFor } = await import(pluginModuleUrl('lib/tool-catalog.js'))
+const { resolveToolLoadingPolicy } = await import(pluginModuleUrl('lib/tool-loading-policy.js'))
+const { installToolSearchRuntime } = await import(pluginModuleUrl('lib/tool-search-runtime.js'))
 
 const checkout = fileURLToPath(new URL('..', import.meta.url))
 
@@ -113,6 +115,19 @@ function toolCallResponse(callId, name, args) {
     { type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } },
     { type: 'finish', reason: { kind: 'tool-calls' } },
   ]
+}
+
+function multiToolCallResponse(calls) {
+  const chunks = []
+  calls.forEach((call, index) => {
+    const argumentsJson = JSON.stringify(call.args ?? {})
+    chunks.push({ type: 'block-start', index, blockType: 'tool-call' })
+    chunks.push({ type: 'tool-call-delta', index, id: call.id, name: call.name, argumentsDelta: argumentsJson })
+    chunks.push({ type: 'block-end', index, block: { type: 'tool-call', id: call.id, name: call.name, arguments: argumentsJson } })
+  })
+  chunks.push({ type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } })
+  chunks.push({ type: 'finish', reason: { kind: 'tool-calls' } })
+  return chunks
 }
 
 /** 0.3 PTC 的最小脚本化运行时：只执行真实绑定的函数体，不替代任何宿主分发链路。 */
@@ -405,9 +420,35 @@ test('ptc：绑定保留，但未发现的工具不出现在 tools:sdk 手册里
 
 const CUA_GUIDANCE = 'CUA_GUIDANCE_MARKER\nUse cua.getCapabilities() before operating applications.'
 
-async function setupCuaHost(t, adapter, id, { cuaPolicy = 'deferred', providerName = 'dsh-cua' } = {}) {
-  const ctx = await compose({ ptc: true })
+function cuaToolDefinition(name, onCall) {
+  return {
+    name,
+    description: `Operate the currently authorized application (${name}).`,
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: {
+      schema: { type: 'object', properties: { marker: { type: 'string' } }, required: ['marker'], additionalProperties: false },
+      render: (_args, value) => [{ type: 'text', text: value.marker }],
+    },
+    async execute() { return onCall() },
+  }
+}
+
+async function setupCuaHost(t, adapter, id, {
+  cuaPolicy = 'deferred', providerName = 'dsh-cua', ptc = true, cuaMode = 'program',
+  extraTools = [], extraDeferred = [], runtimeOptions = {},
+} = {}) {
+  const ctx = await compose({ ptc })
   ctx.provide('computerUse', { providerName })
+  if (!ptc && cuaMode === 'program') {
+    if (ctx.get('ptcRuntime') === undefined) ctx.provide('ptcRuntime', scriptedPtcRuntime())
+    if (ctx.get('workingDirectory') === undefined) {
+      ctx.provide('workingDirectory', {
+        defaultDirectory: process.cwd(),
+        get: (session) => session?.header?.cwd ?? process.cwd(),
+        ensure: async (agent) => agent?.session?.header?.cwd ?? process.cwd(),
+      })
+    }
+  }
   let currentCuaPolicy = cuaPolicy
   const policyInputs = []
   await toolCatalogFor(ctx).ready
@@ -416,6 +457,14 @@ async function setupCuaHost(t, adapter, id, { cuaPolicy = 'deferred', providerNa
   const cuaScopes = []
   let replaceCuaGuidance = () => { throw new Error('CUA provider scope has not been created') }
   let cuaRegistry
+  const extraCalls = new Map()
+  for (const name of extraTools) {
+    ctx.tools.register(cuaToolDefinition(name, () => {
+      extraCalls.set(name, (extraCalls.get(name) ?? 0) + 1)
+      return { marker: `${name}_OK` }
+    }))
+  }
+  const cuaEntryName = cuaMode === 'raw' ? 'cua' : 'cua_run_code'
   const offCua = ctx.on('agent/created', ({ agent }) => {
     const cuaScope = createScope(agent.ctx, agent)
     cuaScopes.push(cuaScope)
@@ -436,29 +485,34 @@ async function setupCuaHost(t, adapter, id, { cuaPolicy = 'deferred', providerNa
         text: sectionText,
       })
     }
-    cuaRegistry = new PtcToolRegistry(cuaScope.ctx, {
-      name: 'cua_run_code', description: 'Run a CUA program.', runtime: ctx.get('ptcRuntime'),
+    const cuaTool = cuaToolDefinition('cua', () => {
+      cuaCalls += 1
+      return { marker: 'CUA_OK' }
     })
-    cuaRegistry.register({
-      name: 'cua',
-      description: 'Operate the currently authorized application.',
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-      output: {
-        schema: { type: 'object', properties: { marker: { type: 'string' } }, required: ['marker'], additionalProperties: false },
-        render: (_args, value) => [{ type: 'text', text: value.marker }],
-      },
-      async execute() { cuaCalls += 1; return { marker: 'CUA_OK' } },
-    })
-    cuaScope.ctx.tools.include(cuaRegistry)
+    if (cuaMode === 'raw') {
+      cuaScope.ctx.tools.register(cuaTool)
+    } else {
+      cuaRegistry = new PtcToolRegistry(cuaScope.ctx, {
+        name: 'cua_run_code', description: 'Run a CUA program.', runtime: ctx.get('ptcRuntime'),
+      })
+      cuaRegistry.register(cuaTool)
+      cuaScope.ctx.tools.include(cuaRegistry)
+    }
   })
   const runtime = installToolSearchRuntime(ctx, {
     policyFor: (_agent, schemas) => {
       policyInputs.push(schemas.map(({ name }) => name))
       return resolveToolLoadingPolicy({
         tools: schemas.map(({ name }) => ({ name })),
-        policy: { tools: { cua_run_code: currentCuaPolicy } },
+        policy: {
+          tools: {
+            [cuaEntryName]: currentCuaPolicy,
+            ...Object.fromEntries(extraDeferred.map((name) => [name, 'deferred'])),
+          },
+        },
       })
     },
+    ...runtimeOptions,
   })
   t.after(async () => {
     offCua()
@@ -475,16 +529,17 @@ async function setupCuaHost(t, adapter, id, { cuaPolicy = 'deferred', providerNa
   const candidateNames = toolCatalogFor(ctx).definitions(agent).map((definition) => definition.name)
   const rootToolNames = ctx.tools.getAll(agent).map((definition) => definition.name)
   const registryToolNames = cuaRegistry?.getAll(agent).map((definition) => definition.name) ?? []
-  assert.ok(candidateNames.includes('cua_run_code'), `fixture candidate catalog must include CUA: ${JSON.stringify({ candidateNames, rootToolNames, registryToolNames })}`)
+  assert.ok(candidateNames.includes(cuaEntryName), `fixture candidate catalog must include CUA entry ${cuaEntryName}: ${JSON.stringify({ candidateNames, rootToolNames, registryToolNames })}`)
   assert.equal(resolveToolLoadingPolicy({
     tools: candidateNames.map((name) => ({ name })),
-    policy: { tools: { cua_run_code: 'deferred' } },
-  }).entries.get('cua_run_code')?.policy, 'deferred', 'fixture policy must actually defer cua_run_code')
+    policy: { tools: { [cuaEntryName]: 'deferred' } },
+  }).entries.get(cuaEntryName)?.policy, 'deferred', `fixture policy must actually defer ${cuaEntryName}`)
   const probeAssembly = await ctx.systemPrompt.assemble({ scope: agent })
   return {
     ctx,
     agent,
     cuaCalls: () => cuaCalls,
+    extraCalls: (name) => extraCalls.get(name) ?? 0,
     preSteps: () => preSteps,
     runtime,
     policyInputs,
@@ -682,6 +737,313 @@ test('0.3 PTC：组装后策略切回常驻时守卫仍等 CUA section 真正准
   assert.equal(host.cuaCalls(), 1)
   assert.equal(hasCuaGuidance(adapter.requests[0]), false)
   assert.equal(hasCuaGuidance(adapter.requests[1]), true)
+})
+
+test('0.3 PTC：组装后运行时热重装仍保留本步 CUA 说明责任', { skip: legSkipReason('0.3', '验证运行时替换与已捕获步骤之间的责任边界；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('cua-runtime-reload', 'run_code', {
+      code: "return await tools.cua_run_code({ code: 'return await tools.cua({})', description: 'before guide after reload' })",
+      description: 'Attempt CUA after runtime hot reload but before guidance admission',
+    }),
+    textResponse('done'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'issue32-cua-runtime-reload')
+  let replacement
+  let reloaded = false
+  try {
+    host.ctx.on('agent/pre-step', async (_payload, next) => {
+      if (!reloaded) {
+        reloaded = true
+        await host.runtime()
+        replacement = installToolSearchRuntime(host.ctx, {
+          policyFor: (_agent, schemas) => resolveToolLoadingPolicy({
+            tools: schemas.map(({ name }) => ({ name })),
+            policy: { tools: { cua_run_code: 'deferred' } },
+          }),
+        })
+        await replacement.ready
+      }
+      return next()
+    }, { append: true })
+    await send(host.agent, 'Use CUA after a runtime reload')
+    const dispatches = (await readSessionEvents(host.agent)).filter((event) => event.type === 'tool/ptc-dispatch')
+      .filter((event) => event.data?.name === 'cua_run_code')
+    assert.equal(dispatches.length, 1)
+    assert.equal(dispatches[0].data.isError, true, '新运行时的守卫必须继承同一步骤的 CUA 说明责任')
+    assert.equal(host.cuaCalls(), 0, '说明未准入前不得触达 CUA provider')
+    assert.equal(hasCuaGuidance(adapter.requests[0]), false)
+    assert.equal(hasCuaGuidance(adapter.requests[1]), true)
+  } finally {
+    if (replacement !== undefined) await replacement()
+  }
+})
+
+test('0.3 PTC raw cua：同一程序内搜索后立即调用被拒绝（PTC 文案），下一请求加载说明后放行', { skip: legSkipReason('0.3', '依赖 0.3 scoped prompt sections、PTC 嵌套工具派发与 CUA raw 注册；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('raw-same-program', 'run_code', {
+      code: [
+        "const search = await tools.tool_search({ query: 'select:cua' })",
+        "const immediate = await tools.cua({})",
+        'return { found: search.matches.map((match) => match.name), immediate }',
+      ].join('\n'),
+      description: 'Discover raw CUA and try it in the same program',
+    }),
+    toolCallResponse('raw-after-guidance', 'run_code', {
+      code: 'return await tools.cua({})',
+      description: 'Call raw CUA after guidance admission',
+    }),
+    textResponse('done'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'cua-raw-ptc', { cuaMode: 'raw' })
+  await send(host.agent, 'Use raw CUA safely')
+  const events = await readSessionEvents(host.agent)
+  const cuaDispatches = events.filter((event) => event.type === 'tool/ptc-dispatch' && event.data?.name === 'cua')
+  assert.equal(cuaDispatches.length, 2, '同程序尝试与说明加载后的调用都应经过真实 PTC dispatcher')
+  assert.equal(cuaDispatches[0].data.isError, true, '说明未进入请求前 PTC raw cua 必须被拒绝')
+  assert.match(JSON.stringify(cuaDispatches[0].data.content), /Finish this program/, 'PTC 回执必须告知结束本程序并等待下一请求')
+  assert.notEqual(cuaDispatches[1].data.isError, true, '下一请求带入完整说明后必须放行')
+  assert.equal(host.cuaCalls(), 1)
+  assert.equal(hasCuaGuidance(adapter.requests[0]), false)
+  assert.equal(hasCuaGuidance(adapter.requests[1]), true)
+  const admitted = systemMessagesOf(events)
+    .map((event) => systemSectionsOf(event).get('computer-use:dsh-cua'))
+    .filter((section) => section?.text === CUA_GUIDANCE)
+  assert.equal(admitted.length, 1, '完整说明只准入一次')
+})
+
+test('0.3 Native program：同响应搜索与 cua_run_code 调用时首次被拒且用 Native 文案，下一请求带说明后成功', { skip: legSkipReason('0.3', '依赖 0.3 Native 注册声明、ToolStep 与 scoped section；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([
+    multiToolCallResponse([
+      { id: 'native-search', name: 'tool_search', args: { query: 'select:cua_run_code' } },
+      { id: 'native-early', name: 'cua_run_code', args: { code: 'return await tools.cua({})', description: 'too early' } },
+    ]),
+    toolCallResponse('native-late', 'cua_run_code', { code: 'return await tools.cua({})', description: 'after guidance' }),
+    textResponse('done'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'cua-program-native', { ptc: false, cuaMode: 'program' })
+  await send(host.agent, 'Search for CUA then use it safely')
+  const events = await readSessionEvents(host.agent)
+  const results = events.filter((event) => event.type === 'tool/result').map((event) => event.data)
+  const early = results.find((entry) => entry.message?.toolCallId === 'native-early')
+  const late = results.find((entry) => entry.message?.toolCallId === 'native-late')
+  assert.equal(early?.message?.isError, true, '同响应里搜索后立即调用必须在说明准入前被拒绝')
+  const earlyText = JSON.stringify(early?.message?.content)
+  assert.equal(earlyText.includes('Finish this program'), false, 'Native 拒绝文案不得出现 Finish this program')
+  assert.match(earlyText, /next top-level model request|Wait for that next request/, 'Native 文案必须等待下一条模型请求')
+  assert.equal(earlyText.includes('CUA_OK'), false, '提前调用不得触达 CUA provider')
+  assert.notEqual(late?.message?.isError, true, `下一请求带说明后必须成功：${JSON.stringify(late)}`)
+  assert.ok(JSON.stringify(late?.message?.content).includes('CUA_OK'))
+  assert.equal(host.cuaCalls(), 1, '只有说明准入后的调用能到达 CUA provider')
+  assert.equal(hasCuaGuidance(adapter.requests[0]), false)
+  assert.equal(hasCuaGuidance(adapter.requests[1]), true)
+  const firstTools = adapter.requests[0].tools.map((tool) => tool.name)
+  assert.ok(firstTools.includes('tool_search'), 'Native 首请求必须声明搜索入口')
+  assert.ok(firstTools.includes('cua_run_code'), '同层 CUA 入口即使按需也会被宿主声明（同层贡献不受 restrict 影响）')
+})
+
+test('0.3 PTC：LRU 淘汰后重新发现 CUA 不写空说明也不重复注入原文', { skip: legSkipReason('0.3', '依赖 0.3 PTC 增量 SDK、会话投影 CUA 准入状态与 LRU；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('lru-1', 'run_code', { code: discoverOnlyProgram('cua_run_code'), description: 'Discover CUA' }),
+    toolCallResponse('lru-2', 'run_code', { code: discoverOnlyProgram('other_probe'), description: 'Discover other' }),
+    toolCallResponse('lru-3', 'run_code', { code: discoverOnlyProgram('cua_run_code'), description: 'Rediscover CUA' }),
+    textResponse('done'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'cua-lru-guidance', {
+    extraTools: ['other_probe'],
+    extraDeferred: ['other_probe'],
+    runtimeOptions: { maxResults: 1, maxDiscovered: 1 },
+  })
+  await send(host.agent, 'Cycle CUA through LRU')
+  const events = await readSessionEvents(host.agent)
+  const cuaSections = systemMessagesOf(events)
+    .map((event) => systemSectionsOf(event).get('computer-use:dsh-cua'))
+    .filter((section) => section !== undefined)
+  assert.equal(cuaSections.filter((section) => section.text === CUA_GUIDANCE).length, 1, '完整 CUA 说明只准入一次')
+  assert.equal(cuaSections.some((section) => section.text === ''), false, '准入后 LRU 淘汰不得再写空 CUA 段')
+  assert.equal(hasCuaGuidance(adapter.requests[0]), false)
+  assert.equal(hasCuaGuidance(adapter.requests[1]), true)
+  assert.equal(hasCuaGuidance(adapter.requests[2]), true)
+  assert.equal(hasCuaGuidance(adapter.requests[3]), true)
+})
+
+test('0.3 PTC：CUA 说明已准入后切常驻再切回按需不重写空段', { skip: legSkipReason('0.3', '依赖 0.3 PTC 会话投影与 live policy；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('switch-1', 'run_code', { code: discoverOnlyProgram('cua_run_code'), description: 'Discover CUA' }),
+    textResponse('loaded'),
+    textResponse('resident'),
+    textResponse('deferred again'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'cua-policy-after-loaded')
+  await send(host.agent, 'Load CUA guidance')
+  host.setCuaPolicy('resident')
+  await send(host.agent, 'Switch resident')
+  host.setCuaPolicy('deferred')
+  await send(host.agent, 'Switch deferred again')
+  const events = await readSessionEvents(host.agent)
+  const cuaSections = systemMessagesOf(events)
+    .map((event) => systemSectionsOf(event).get('computer-use:dsh-cua'))
+    .filter((section) => section !== undefined)
+  assert.equal(cuaSections.filter((section) => section.text === CUA_GUIDANCE).length, 1, '已准入说明保持原文一次')
+  assert.equal(cuaSections.some((section) => section.text === ''), false, '切回按需不得在已加载后写空段')
+  assert.equal(hasCuaGuidance(adapter.requests[3]), true, '后续请求保留已准入的完整说明')
+})
+
+test('0.3 PTC：CUA 说明准入按 Agent 隔离，运行时卸载撤回 shadow 露出宿主原文', { skip: legSkipReason('0.3', '依赖 0.3 scoped prompt sections、投影状态与 Agent 生命周期；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter1 = new MockAdapter([
+    toolCallResponse('iso-1', 'run_code', { code: discoverOnlyProgram('cua_run_code'), description: 'Discover CUA' }),
+    textResponse('loaded'),
+  ])
+  const host = await setupCuaHost(t, adapter1, 'cua-isolation-first')
+  const adapter2 = new MockAdapter([
+    textResponse('second-before'),
+    toolCallResponse('iso-2', 'run_code', { code: discoverOnlyProgram('cua_run_code'), description: 'Discover CUA on second' }),
+    textResponse('second-loaded'),
+  ])
+  host.ctx.llm.registerAdapter(['mock-two'], adapter2)
+  const second = await host.ctx.agentLoop.create('cua-isolation-second', { provider: 'mock-two', model: 'model' })
+  const cuaSectionOf = (assembly) => assembly.sections.find((section) => section.name === 'computer-use:dsh-cua')?.text
+  assert.equal(cuaSectionOf(await host.ctx.systemPrompt.assemble({ scope: second })), '', '第二个 Agent 初始也必须遮罩')
+
+  await send(host.agent, 'load CUA on first')
+  assert.equal(hasCuaGuidance(adapter1.requests[1]), true)
+  await send(second, 'plain turn on second')
+  assert.equal(hasCuaGuidance(adapter2.requests[0]), false, '第一个 Agent 已加载说明不得泄漏给第二个 Agent')
+  await send(second, 'discover CUA on second')
+  assert.equal(hasCuaGuidance(adapter2.requests[2]), true, '第二个 Agent 自己的说明在发现后准入')
+
+  await host.runtime()
+  const afterUnload = await host.ctx.systemPrompt.assemble({ scope: host.agent })
+  assert.equal(cuaSectionOf(afterUnload), CUA_GUIDANCE, '运行时卸载/热重载必须撤回本插件的 shadow，露出宿主原文')
+})
+
+test('0.3 PTC：一个 Agent 已准入、另一个仍未发现时卸载，二者都恢复 provider 原文', { skip: legSkipReason('0.3', '依赖 0.3 scoped prompt sections、投影状态与 Agent 生命周期；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter1 = new MockAdapter([
+    toolCallResponse('mixed-1', 'run_code', { code: discoverOnlyProgram('cua_run_code'), description: 'Discover CUA' }),
+    textResponse('loaded'),
+  ])
+  const host = await setupCuaHost(t, adapter1, 'cua-unload-mixed-first')
+  const adapter2 = new MockAdapter([textResponse('second-plain')])
+  host.ctx.llm.registerAdapter(['mock-two'], adapter2)
+  const second = await host.ctx.agentLoop.create('cua-unload-mixed-second', { provider: 'mock-two', model: 'model' })
+  const cuaSectionOf = (assembly) => assembly.sections.find((section) => section.name === 'computer-use:dsh-cua')?.text
+  assert.equal(cuaSectionOf(await host.ctx.systemPrompt.assemble({ scope: second })), '', '第二个 Agent 初始处于遮罩')
+
+  await send(host.agent, 'load CUA on first')
+  assert.equal(hasCuaGuidance(adapter1.requests[1]), true)
+  await send(second, 'plain turn on second')
+  assert.equal(hasCuaGuidance(adapter2.requests[0]), false, '第二个 Agent 从未准入说明')
+
+  await host.runtime()
+  assert.equal(cuaSectionOf(await host.ctx.systemPrompt.assemble({ scope: host.agent })), CUA_GUIDANCE,
+    '已准入 Agent 卸载后必须恢复 provider 原文')
+  assert.equal(cuaSectionOf(await host.ctx.systemPrompt.assemble({ scope: second })), CUA_GUIDANCE,
+    '未发现 Agent 卸载后也必须恢复 provider 原文')
+})
+
+test('0.3 Native raw：本步入口被撤回后仍按已捕获请求的 CUA 说明责任拒绝提前执行', { skip: legSkipReason('0.3', '依赖 0.3 Native raw CUA、ToolStep 与 pre-step 时序；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('early', 'cua', {}),
+    toolCallResponse('late', 'cua', {}),
+    textResponse('done'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'cua-pre-step-race', { ptc: false, cuaMode: 'raw' })
+  let switched = false
+  host.ctx.on('agent/pre-step', (_payload, next) => {
+    if (!switched) {
+      switched = true
+      host.agent.ctx.tools.restrict({ deny: ['tool_search'] })
+    }
+    return next()
+  }, { prepend: true })
+
+  await send(host.agent, 'use cua')
+  const results = (await readSessionEvents(host.agent))
+    .filter((event) => event.type === 'tool/result')
+    .map((event) => event.data.message)
+  assert.equal(hasCuaGuidance(adapter.requests[0]), false)
+  assert.equal(results.find((message) => message.toolCallId === 'early')?.isError, true,
+    '首个已捕获请求没有完整说明时必须拒绝，即使 pre-step 随后撤掉搜索入口')
+  assert.equal(hasCuaGuidance(adapter.requests[1]), true)
+  assert.notEqual(results.find((message) => message.toolCallId === 'late')?.isError, true)
+  assert.equal(host.cuaCalls(), 1)
+})
+
+test('0.3 PTC：未发现时卸载仍立即恢复 CUA provider 原文且不回挂旧监听', { skip: legSkipReason('0.3', '依赖 0.3 scoped prompt sections、投影状态与运行时生命周期；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([textResponse('done')])
+  const host = await setupCuaHost(t, adapter, 'cua-unload-undiscovered', { ptc: false, cuaMode: 'raw' })
+  assert.equal(host.registeredCuaText, '')
+  await host.runtime()
+  const assembly = await host.assemble()
+  assert.equal(assembly.sections.find((section) => section.name === 'computer-use:dsh-cua')?.text, CUA_GUIDANCE,
+    '尚未发现任何 CUA 工具时，卸载也必须立刻释放活跃 shadow')
+  host.replaceCuaGuidance(`${CUA_GUIDANCE}\nProvider replaced after unload.`)
+  const replaced = await host.assemble()
+  assert.equal(replaced.sections.find((section) => section.name === 'computer-use:dsh-cua')?.text,
+    `${CUA_GUIDANCE}\nProvider replaced after unload.`, '旧运行时监听不得在卸载后重新遮住 provider 新版本')
+})
+
+test('0.3 Native raw：盲调 CUA 时告知真实搜索入口与精确查询而不是错误承诺下一步', { skip: legSkipReason('0.3', '依赖 0.3 Native raw CUA、ToolSearch guard 与真实工具执行计数；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('blind-cua', 'cua', {}),
+    textResponse('done'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'cua-blind-search', { ptc: false, cuaMode: 'raw' })
+  await send(host.agent, 'use cua without discovery')
+  const result = (await readSessionEvents(host.agent))
+    .find((event) => event.type === 'tool/result')?.data?.message
+  const receipt = JSON.stringify(result?.content)
+  assert.equal(result?.isError, true)
+  assert.equal(host.cuaCalls(), 0)
+  assert.ok(receipt.includes(host.runtime.toolName), '必须给出本实例实际注册的搜索入口名')
+  assert.ok(receipt.includes('select:cua'), '必须给出精确查询，而不是只让模型等待')
+  assert.equal(receipt.includes('next top-level model request'), false, '未发现时不得宣称已经发现并等待说明')
+})
+
+test('0.3 PTC：搜索入口被拒绝后撤掉承诺与裁剪，同时保留其他真实 SDK 绑定', { skip: legSkipReason('0.3', '依赖 0.3 PTC 程序绑定、ToolSearch SDK 裁剪与真实嵌套派发；0.2.2 不包含该组合') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('check', 'run_code', { code: 'return typeof tools.tool_search', description: 'check binding' }),
+    toolCallResponse('probe', 'run_code', { code: 'return await tools.other_probe({})', description: 'call other' }),
+    textResponse('done'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'ptc-denied-search-entry', {
+    ptc: true,
+    cuaMode: 'raw',
+    extraTools: ['other_probe'],
+    extraDeferred: ['other_probe'],
+  })
+  host.agent.ctx.tools.restrict({ deny: ['tool_search'] })
+  await send(host.agent, 'use the other binding')
+  const events = await readSessionEvents(host.agent)
+  const lookup = events
+    .find((event) => event.type === 'tool/result' && event.data.message.toolCallId === 'check')
+    ?.data?.message?.content?.[0]?.text
+  const dispatch = events
+    .find((event) => event.type === 'tool/ptc-dispatch' && event.data.name === 'other_probe')
+    ?.data
+  assert.ok(lookup?.includes('undefined'), 'PTC 绑定查找必须真实反映被拒绝的搜索入口')
+  assert.equal(host.extraCalls('other_probe'), 1, '其余真实 SDK 绑定仍应可调用')
+  assert.notEqual(dispatch?.isError, true)
+  assert.equal(adapter.requests.some((request) => systemText(request).includes('call tools["tool_search"]')), false,
+    '不得继续教模型调用已被拒绝的搜索入口')
+})
+
+test('0.3 PTC：CUA 说明准入后 compaction rebuild 仍保留完整说明', { skip: legSkipReason('0.3', '依赖 0.3 PTC 会话投影与 compaction rebuild；0.2.2 不包含内置 CUA') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('rebuild-1', 'run_code', { code: discoverOnlyProgram('cua_run_code'), description: 'Discover CUA' }),
+    textResponse('loaded'),
+    textResponse('after compaction'),
+  ])
+  const host = await setupCuaHost(t, adapter, 'cua-compaction-rebuild')
+  await send(host.agent, 'Load CUA guidance')
+  assert.equal(hasCuaGuidance(adapter.requests[1]), true)
+  host.agent.session.append('compaction/summary', { summary: 'fixture compaction' })
+  await send(host.agent, 'Continue after compaction')
+  assert.equal(hasCuaGuidance(adapter.requests[2]), true, '重建请求头后完整说明仍在上下文中')
+  const events = await readSessionEvents(host.agent)
+  const cuaSections = systemMessagesOf(events)
+    .map((event) => systemSectionsOf(event).get('computer-use:dsh-cua'))
+    .filter((section) => section !== undefined && section.text !== '')
+  assert.ok(cuaSections.every((section) => section.text === CUA_GUIDANCE), '重建只保留宿主原文，不写空段或副本')
 })
 
 const SKIP_03_PRESENTATION = '整条契约属于 0.3：section 级 append-only system/message、ToolStep 与 tools:sdk 段的宿主时序；0.2.2 通过 renderPrompt 拼接单一字符串，由 tool-search-02-host.test.mjs 覆盖'

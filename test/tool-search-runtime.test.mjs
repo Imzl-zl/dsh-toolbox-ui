@@ -528,9 +528,19 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
   // output.schema。SDK 裁剪走这条路重建宿主的渲染输入。
   const getTool = (name) => {
     getCalls++
+    if (registered.has(name)) return registered.get(name)
     const found = currentSchemas.find((entry) => entry.name === name)
     return found === undefined ? undefined : { name, output: { schema: found.output } }
   }
+  const registeredTool = (name) => {
+    if (registered.has(name)) return registered.get(name)
+    const found = currentSchemas.find((entry) => entry.name === name)
+    return found === undefined ? undefined : toDefinition(found)
+  }
+  const registeredNames = () => [...new Set([
+    ...currentSchemas.map((entry) => entry.name),
+    ...registered.keys(),
+  ])]
   const guardTool = (fn) => {
     guards.push(fn)
     return () => {
@@ -553,6 +563,8 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
           return currentSchemas.map(toDefinition)
         },
         get: getTool,
+        registered: registeredTool,
+        names: registeredNames,
         register: registerTool,
         guard: guardTool,
       },
@@ -579,6 +591,8 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
         return currentSchemas.map(toDefinition)
       },
       get: getTool,
+      registered: registeredTool,
+      names: registeredNames,
       register: registerTool,
       guard: guardTool,
     },
@@ -633,10 +647,21 @@ const DEFER_CONFIG = { deferServers: ['jshook'], serverNames: ['jshook'] }
 
 const assemble = (fixture, assembly, agent = fixture.agent) => {
   // 0.3：组装上下文带 `toolStep`（声明快照）与注册段。夹具按真实宿主的形状补上两者：
-  // 声明来自"宿主此刻会声明的工具"，注册段来自 `systemPrompt.section()` 的记录。
+  // 声明来自"宿主此刻会声明的工具"（搜索入口已注册且被当前 root 准入时也应在声明里），
+  // 注册段来自 `systemPrompt.section()` 的记录。
   // 注册段排在调用方给的段**之后**：调用方若自带同名段（旧用例里常见），`find` 先命中它，
   // 与"宿主按注册顺序渲染、同名段后者覆盖前者"的直觉一致；present 只按 `.some` 判断引导是否存活。
-  const toolStep = { agent, declarations: (assembly.tools ?? []).map((tool) => ({ name: tool.name })) }
+  const searchDefinition = fixture.registered.get('tool_search')
+  let searchDeclared = false
+  const declared = (assembly.tools ?? []).map((tool) => {
+    if (searchDefinition !== undefined && tool?.name === searchDefinition.name && !searchDeclared) {
+      searchDeclared = true
+      return searchDefinition
+    }
+    return { name: tool.name }
+  })
+  if (searchDefinition !== undefined && !searchDeclared) declared.push(searchDefinition)
+  const toolStep = { agent, declarations: declared }
   const sections = assembly.sections ?? []
   // 注册段按"名字+文本"补齐：调用方若自带同名段（旧用例里常见），两段并存——`find` 先命中调用方的，
   // present 用 `.some` 判断"宿主保留了我们的引导"，maskSection 会把同名段一起清空。
@@ -1423,13 +1448,28 @@ test('tool_search：PTC 下补签名（参数 + 返回类型），native 下不�
 
   const native = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
   try {
-    const toolStep = { agent: native.agent, declarations: [{ name: 'Read' }] }
+    const toolStep = { agent: native.agent, declarations: [{ name: 'Read' }, native.registered.get('tool_search')] }
     const value = await native.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: native.agent, toolStep })
     assert.equal('signature' in value.matches[0], false, 'native 下不给签名（原生调用没有"返回类型"这个契约）')
     assert.deepEqual(value.matches[0].parameters, BIG_SCHEMAS[3].parameters, '既有字段一个不动（协议向后兼容）')
   } finally {
     native.cleanup()
   }
+})
+
+test('实际注册入口名：重名时换名，dispose 开始即返回 null，释放完成后仍为 null', async () => {
+  const occupied = { name: 'tool_search', description: 'third-party search', parameters: { type: 'object', properties: {} }, output: { type: 'object' } }
+  const fixture = createFixture({ schemas: [...BIG_SCHEMAS, occupied], config: DEFER_CONFIG })
+  const thirdParty = fixture.ctx.tools.registered('tool_search')
+  assert.equal(thirdParty?.name, 'tool_search', '第三方同名工具必须保持注册')
+  assert.equal(fixture.cleanup.toolName, 'deferred_tool_search', '实际注册名必须避开占用目录')
+  assert.ok(fixture.registered.has('deferred_tool_search'), '运行时必须以实际名称注册')
+  assert.equal(fixture.registered.has('tool_search'), false, '不得覆盖第三方同名工具')
+  const pending = fixture.cleanup()
+  assert.equal(fixture.cleanup.toolName, null, '释放一开始实际名称即失效')
+  await pending
+  assert.equal(fixture.cleanup.toolName, null, '释放完成后名称保持不可用')
+  assert.equal(fixture.ctx.tools.registered('tool_search')?.name, 'tool_search', '释放运行时不得移除第三方工具')
 })
 
 test('恢复：发现集经投影跨 agent 还原（PTC 与 native 同一条路径）', async () => {

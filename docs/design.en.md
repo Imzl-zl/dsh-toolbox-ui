@@ -159,7 +159,7 @@ It is a **blocking** modal (the overlay covers the panel), and that is intention
 
 ## Compatibility and dependency details
 
-The DSH host API is declared through `peerDependencies` and `engines.dsh` as `>=0.2.2-rc.4 <0.4.0`; `@deepseek-ai/cordis` is `>=4.1.0 <4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.1.0 <1.3.0`. Current release admission covers `0.2.2-rc.4` / `0.2.2-rc.5` / `0.3.0-rc.1`: one package name, one version, one artifact, adapting from the host's public capabilities so users never choose a plugin line.
+The DSH host API is declared through `peerDependencies` and `engines.dsh` as `>=0.2.2-rc.4 <0.4.0`; `@deepseek-ai/cordis` is `>=4.1.0 <4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.1.0 <1.3.0`. Current release admission covers `0.2.2-rc.4` / `0.2.2-rc.5` / `0.3.0-rc.4`: one package name, one version, one artifact, adapting from the host's public capabilities so users never choose a plugin line.
 
 **Why the floor is 0.2.2**: the three foundations of ToolSearch exist on both supported host generations, while 0.2.1 and earlier lack exactly these —
 
@@ -190,7 +190,9 @@ Three tradeoff rules; read them before changing the range:
 | **both** | PASS | PASS | PASS |
 | `mode: 'src-json'` | reject | reject | reject |
 
-Historical evidence: the loader of `0.2.0-rc.2` measures the same as the `0.1.6-alpha.2` column: only `create()` passes, and only `schema` is rejected. Both codec keys remain because historical hosts checked different keys; this is not a current release-support promise. Current admission lists one leg per version (`0.2.2-rc.4`, `0.2.2-rc.5`, `0.3.0-rc.1`), each running on its host's declared Cordis/Loader set in an isolated install tree; the shape is pinned by `test/typert-manifest.test.mjs` and host contract tests.
+Historical evidence: the loader of `0.2.0-rc.2` measures the same as the `0.1.6-alpha.2` column: only `create()` passes, and only `schema` is rejected. Both codec keys remain because historical hosts checked different keys; this is not a current release-support promise. Current admission lists one leg per version (`0.2.2-rc.4`, `0.2.2-rc.5`, `0.3.0-rc.4`), each running on its host's declared Cordis/Loader set in an isolated install tree; the shape is pinned by `test/typert-manifest.test.mjs` and host contract tests.
+
+The matrix runner no longer deletes a fixed user-supplied path: without `--dir` it allocates an exclusive leaf through `mkdtemp`; an explicit `--dir` is always retained. Cleanup is limited to a temporary leaf created by the current run whose parent, resolved path, and ownership-marker token still match. Failures and `--keep` retain the tree. `--no-install` may reuse only a directory with a matching host-combination marker, a real existing `node_modules`, and a successfully acquired exclusive lock; an existing directory without the marker is refused, and symlinks/junctions are rejected before takeover or payload replacement. Release verification can pass `--artifact <tgz>`: the runner records and checks that one file's SHA-256, unpacks the same archive into every leg, and exposes it through `DSH_RELEASE_PLUGIN_ROOT` to artifact-entry and real-session tests instead of rewriting each leg's manifest and packing again.
 
 The browser half (`@deepseek-ai/dsh-typert-registry`'s `lib/client.js`) performs the same validation, so the codec in `lib/client.js` must be changed in step — changing only the host copy produces "the panel loads, and blows up on the first call".
 
@@ -198,11 +200,14 @@ How to read the drift job (tiered signal):
 
 - **Supported / candidate channels (`baseline` / `latest` / `next`) fail hard (red)** → the promised support surface or an upcoming RC candidate genuinely changed; fix the plugin at the failure point, or cut a new major release when a breaking generation lands on `next` (e.g. `0.2.3-rc.1`) and retire the oldest generation instead of carrying three branches at once.
 - **Preview channels (`alpha`-only versions and `source HEAD`) are advisory (`continue-on-error` + Job Summary / warning)** → they still run the full runtime suite every week (probing `dsh-tool-executor-*` vs `dsh-tool-registry-*` dynamically) and report real drift without triggering weekly alert fatigue on unstable alpha churn.
+- **Host tool-name drift is recorded/checked by `test/fixtures/host-tool-names.json` and `scripts/update-host-tool-manifest.mjs`**: the snapshot is generated from fixed release tags and commit SHAs via `docs/tool-catalog.md`, shipped aliases, and package-name-located out-of-catalog registrations (CUA, Timeline); `upstream-drift.yml` checks npm candidates against their exact release tag and `source HEAD` against the preview ref, reporting changes read-only into the Job Summary (preview drift never blocks runtime verification). Added/renamed names, alias or package-mapping changes, and missing supplement sources are listed in the report; `test/builtin-tools-sync.test.mjs` checks the single UI display table against the snapshot bidirectionally offline.
 - **The pin / lockfile assertions of `package-contract.test.mjs` fail in a local `npm test`** → the host is usable, go sync the pin: devDeps in `package.json`, `DEV_BASELINE`, and the "verified up to" in README / README.en / installation, then `pnpm install && npm test` to confirm everything is green. When changing supported host generations, update `scripts/host-presets.mjs`, the `ci.yml` matrix, and `pnpm-workspace.yaml` together — the leg table lives only in the former, the matrix only names host versions, and `package-contract.test.mjs` fails when you change just one of them.
 
   This one is **not** reported by the drift job: its `files` is `grep -v 'package-contract'`, so the pin assertions by definition do not participate in drift determination. So "the drift job is green" does not mean the pin is current — between 2026-09-10 and 09-24 the pin sat at `0.1.5-rc.2` while `latest` was already `0.1.5-rc.3` and `next` was `0.1.7-rc.1`, unnoticed for two weeks; that is this gap. Syncing the pin has only two triggers: a human notices a new RC, or someone runs the full suite locally.
 
   When updating the baseline, keep `COMPAT_WINDOW`, `engines.dsh`, and the manifest aligned; the current release window is `>=0.2.2-rc.4 <0.4.0`. Update only `DEV_BASELINE` in `package-contract.test.mjs`, the lockfile, and the verified-version documentation, then rerun the matched host contracts.
+
+- **Known tool-name gaps on the Tools page** → run `node scripts/update-host-tool-manifest.mjs --source <deepseek-harness> --check` to regenerate and compare the snapshot; add confirmed new names to the purpose table in `lib/client/60-tool-loading.js` and the three locale dictionaries, then run `test/builtin-tools-sync.test.mjs` and `npm run client:write`.
 
 Measured (2026-09-24, drift job [run 35943153431](https://github.com/Imzl-zl/dsh-mcp-manager-ui/actions/runs/35943153431), 190 items per channel all green, 0 skipped):
 
@@ -226,8 +231,8 @@ The development baseline (`devDependencies`) follows the newest verified RC and,
 
 Two dependencies that are not in the `@deepseek-ai/dsh-*` contract surface but sit in the host's module layer in a real installation deserve to be named:
 
-- `@deepseek-ai/cordis-plugin-loader` (current peer `>=1.1.0 <1.3.0`, verified on 1.1.0 / 1.2.0): `reveal` uses its `interpolate` to evaluate `!!js` config nodes. It is a vendor package, obtained through the profile's module fallback resolution (the same path as `@deepseek-ai/cordis`).
-- `@deepseek-ai/cordis`'s private fields: the disposer returned by `LoggerService.exporter()` deletes "the largest ID at that moment" rather than the ID at registration time (`lib/index.js`'s `return () => this.exporters.delete(this._snExporter)`), so a hot reload erroneously deletes other plugins' exporters. This plugin therefore reads and writes the private field pair `logger.exporters` / `logger._snExporter` directly, and restricts the peer to the verified `>=4.1.0 <4.3.0` (4.1.0 / 4.2.0); if the field shape changes it falls back to the `exporter()` channel and warns explicitly.
+- `@deepseek-ai/cordis-plugin-loader` (current peer `>=1.1.0 <1.3.0`, verified on 1.1.0 / 1.2.1): `reveal` uses its `interpolate` to evaluate `!!js` config nodes. It is a vendor package, obtained through the profile's module fallback resolution (the same path as `@deepseek-ai/cordis`).
+- `@deepseek-ai/cordis`'s private fields: the disposer returned by `LoggerService.exporter()` deletes "the largest ID at that moment" rather than the ID at registration time (`lib/index.js`'s `return () => this.exporters.delete(this._snExporter)`), so a hot reload erroneously deletes other plugins' exporters. This plugin therefore reads and writes the private field pair `logger.exporters` / `logger._snExporter` directly, and restricts the peer to the verified `>=4.1.0 <4.3.0` (4.1.0 / 4.2.1); if the field shape changes it falls back to the `exporter()` channel and warns explicitly.
 
 How peers are resolved also matters: the official profile's `pnpm-workspace.yaml` carries `nodeLinker: hoisted` + **`autoInstallPeers: false`** (written by `initProfile`, with a comment stating the reason: let missing peers go through the `profiles/node_modules` install fallback layer, "so every plugin shares the installation's single cordis instance instead of a duplicate"). Consequently this plugin's 9 peers are **not** installed by pnpm into the profile's `node_modules`, but share the same package instances as the host — this is a hard requirement for `@deepseek-ai/dsh-scope`: the scope label is a module-internal `Symbol`, and two instances would make tool projection silently fail (see the scope failure in "Connection state semantics"). If the panel reports "scope isolation failed", first confirm this configuration has not been changed.
 
@@ -612,7 +617,7 @@ read `—` forever while the pure-function tests fed the inner object and stayed
 regression case is `test/context-report-host.test.mjs`, and it feeds the **real host shape** to pin the seam.
 
 One risk worth recording: the Host marks this projection's accessor deprecated — `ctx.sessionProjections.
-stateOf(session, key)` still exists (the shape is identical on `0.2.2-rc.4` / `rc.5` and `0.3.0-rc.1`, and each key
+stateOf(session, key)` still exists (the shape is identical on `0.2.2-rc.4` / `rc.5` and `0.3.0-rc.4`, and each key
 warns once), but the recommended path is an awaited registration's handle. There is no other public read on
 the Host side (`tokenMeter` exposes only `measure` / `contextPressure` / `estimateMessage`), so the two-arg
 form stays. If the Host ever removes it, the symptom is that "share of context" goes back to `—` (the error
