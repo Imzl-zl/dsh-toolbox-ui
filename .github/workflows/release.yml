@@ -109,7 +109,7 @@ jobs:
           if npm view "${name}@${version}" version >/dev/null 2>&1; then
             echo "${name}@${version} 已经在 npm 上（首个版本由维护者本地发布）——跳过 publish，继续建 Release"
           else
-            npm publish "${artifact}" --tag "${DIST_TAG}"
+            npm publish "./${artifact}" --tag "${DIST_TAG}"
           fi
 
       # Release notes：有手写稿就用它，否则用提交生成。手写稿放在 .github/release-notes/，

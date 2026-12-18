@@ -348,7 +348,7 @@ test('CI packs once and every host leg publishes or consumes the same artifact',
     'publish must download the artifact verified by the matrix',
   )
   const publishRun = publisher.steps.find((step) => /\bnpm publish\b/.test(step.run || ''))?.run || ''
-  assert.match(publishRun, /npm publish "\$\{?artifact\}?"/, 'publish the downloaded tgz, not a fresh local pack')
+  assert.match(publishRun, /npm publish "\.\/\$\{artifact\}"/, 'publish the downloaded tgz, not a fresh local pack')
 })
 
 test('runtime YAML parser includes the nested-collection stack overflow fix', () => {

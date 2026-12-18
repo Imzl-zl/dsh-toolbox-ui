@@ -78,8 +78,8 @@ test('publish and the GitHub Release consume the single channel decision', () =>
   const effectivePublish = (arm) => publish.run.replace(/"\$\{DIST_TAG\}"/g, `"${arm.distTag}"`)
   const effectiveCreate = (arm) => createCommand.replace(/\$\{RELEASE_FLAGS\}/g, arm.flags)
 
-  assert.match(effectivePublish(prerelease), /npm publish "\$\{artifact\}" --tag "next"/)
-  assert.match(effectivePublish(stable), /npm publish "\$\{artifact\}" --tag "latest"/)
+  assert.match(effectivePublish(prerelease), /npm publish "\.\/\$\{artifact\}" --tag "next"/)
+  assert.match(effectivePublish(stable), /npm publish "\.\/\$\{artifact\}" --tag "latest"/)
   assert.match(effectiveCreate(prerelease), /--prerelease/)
   assert.doesNotMatch(effectiveCreate(stable), /--prerelease/)
 })
