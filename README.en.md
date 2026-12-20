@@ -26,7 +26,7 @@ Click the floating button or the sidebar's "Toolbox" entry: the panel floats abo
 
 ![MCP market](docs/images/mcp-market.png)
 
-47 services, each verified against first-party sources, across 10 categories. Search-first, with a "keyless only" filter and sorting. Every entry states its free tier honestly and what you must supply (key / connection details / arguments to edit after install); one click installs from the card, and already-configured entries are recognised and skipped.
+48 services, each verified against first-party sources, across 10 categories. Search-first, with a "keyless only" filter and sorting. Every entry states its free tier honestly and what you must supply (key / connection details / arguments to edit after install); one click installs from the card, and already-configured entries are recognised and skipped.
 
 ### Tools pane
 

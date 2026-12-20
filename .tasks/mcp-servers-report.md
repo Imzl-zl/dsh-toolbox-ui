@@ -1,6 +1,6 @@
 # MCP 服务器清单与核实报告
 
-面向 DSH 插件「MCP 市场」。交付物：`mcp-servers-verified.yaml`（47 条，可解析、字段自洽）。
+面向 DSH 插件「MCP 市场」。交付物：`mcp-servers-verified.yaml`（48 条，可解析、字段自洽）。
 
 > 条数与分类构成会随收录变动，**以目录文件为准**；下表是核实当时的快照。
 > 分类的展示顺序由 `scripts/build-catalog.mjs` 的 CATEGORY_ORDER 定义（下表按它排列）。
@@ -23,13 +23,13 @@
 | dev | 7 | git, serena, everything |
 | security | 3 | — |
 | data | 8 | postgres, sqlite, redis, clickhouse, mongodb |
-| ai | 7 | memory, sequential-thinking, context7, deepwiki, huggingface, arxiv |
+| ai | 8 | memory, sequential-thinking, context7, deepwiki, huggingface, arxiv, health-vietnam |
 | browser | 2 | chrome-devtools, playwright |
 | cloud | 6 | cloudflare-docs, aws, kubernetes, docker |
 | productivity | 5 | microsoft-learn |
 | files | 1 | filesystem |
 | comms | 1 | — |
-| **合计** | **47** | |
+| **合计** | **48** | |
 
 ## 核实表
 
@@ -75,6 +75,7 @@
 | deepwiki | https://docs.devin.ai/work-with-devin/deepwiki-mcp | 端点 `https://mcp.deepwiki.com/mcp`；文档明写「free, remote, no-authentication-required」；实测免密握手成功 |
 | huggingface | https://huggingface.co/mcp | 端点 `https://huggingface.co/mcp`；实测免密握手成功（`huggingface.co/mcp@0.4.28`） |
 | arxiv | https://github.com/blazickjp/arxiv-mcp-server | `uvx arxiv-mcp-server`；PyPI v0.8.1，作者 Joseph Blazick（**社区项目，非 arXiv 官方**） |
+| health-vietnam | https://healthvietnam.com/ai-agent | 端点 `https://healthvietnam.com/mcp`；2026-12-20 实测真 `initialize`（`healthvn-medical-mcp 1.0.0`，protocol `2025-03-26`，免密、无 session id）与 `tools/list` **12 个只读工具**、`resources/list` 4 个、无 prompts；8 种 MCP 语言；限流 100 次/日/IP（数据中心/VPN/代理 20 次/日）；`GET /mcp` 对非浏览器 UA 返回 403，但 POST JSON-RPC 正常 |
 | filesystem | https://registry.npmjs.org/@modelcontextprotocol/server-filesystem + servers README | v2026.8.31；`npx -y @modelcontextprotocol/server-filesystem <dir>`，目录为显式授权范围 |
 | time | https://pypi.org/pypi/mcp-server-time/json + servers README | `uvx mcp-server-time`；PyPI v2026.8.18 |
 | slack | https://docs.slack.dev/ai/slack-mcp-server | 端点 `https://mcp.slack.com/mcp`，JSON-RPC over Streamable HTTP；**不支持 SSE 与动态客户端注册**，须用自有 Slack App 的 client_id/secret 且应用需已发布或为内部应用 |
