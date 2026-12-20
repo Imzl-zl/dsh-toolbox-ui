@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
-import { installAgentRuntime, resyncAllLiveAgents, setToolSearchRuntimeProvider } from '../lib/workspace-runtime.js'
+import { installAgentRuntime, resyncAllLiveAgents, setToolSearchRuntimeProvider, setToolVisibility } from '../lib/workspace-runtime.js'
 import { projectMcpServers } from '../lib/workspace-runtime.js'
 import { agentToolLoadingPolicy, setAgentToolLoadingPolicy } from '../lib/workspace-runtime.js'
 // Internal-flow fixtures expose stable identities at bare and resolved URLs.
@@ -129,6 +129,28 @@ test('project MCP defer flag reaches the ToolSearch config bridge', async () => 
   }
 })
 
+test('deferred 项目工具在首轮投射前就按策略隐藏', async () => {
+  // 0.3 Native 的真实首轮回归：连接挂载发生在 `agent/created` 里，投影时 ToolSearch 的
+  // visibility 钩子会读本会话的项目加载策略。策略若等到挂载循环结束才写进 state，
+  // 第一次 `syncSessionProjectTools` 会把 deferred 工具当常驻注册，直到下一次发现触发
+  // 重算才撤销 —— 模型在首轮请求里就看到了本不该出现的 schema。这里用进程内可见性
+  // 钩子把同一时序钉住：deferTools: false 让工具在挂载时已就绪，策略必须在首次投影前可见。
+  const { installAgentRuntime: install, setToolVisibility } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ deferTools: false, toolLoading: { groups: { db: 'deferred' } } })
+  try {
+    install(fixture.ctx)
+    setToolVisibility(fixture.ctx, (agent, name) => {
+      if (!name.startsWith('mcp__db__')) return true
+      return agentToolLoadingPolicy(agent)?.groups?.db !== 'deferred'
+    })
+    const created = await fixture.agentsService.create({ setup: undefined })
+    await created.setup(...spawn(fixture.agentCtx))
+    assert.deepEqual(fixture.ownToolNames(fixture.agentCtx), [], 'deferred 的项目工具不得进入会话 own 层')
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
 /** 轮询等待一个条件成立（空闲回收这类计时器行为需要它）。 */
 async function waitFor(predicate, timeoutMs = 2000) {
   const deadline = Date.now() + timeoutMs
@@ -165,7 +187,7 @@ function makeInactiveEffect() {
 // deferTools 默认 true = 生产时序：真实 mcp-client 的 apply 在 cordis 的微任务里才跑，工具要等
 // connect + tools/list 才注册，所以 setup 当场看到的一定是空集，投射完全依赖后续 tools/change。
 // 需要「工具已就绪」的用例显式调用 await fixture.connectAll()。
-async function createRuntimeFixture({ deferTools = true, extraServers = {}, idleTimeoutMs, readyTimeoutMs, pendingFiber = false, fiberErrors = {}, synchronousFailure = false, exclude = ['github'] } = {}) {
+async function createRuntimeFixture({ deferTools = true, extraServers = {}, idleTimeoutMs, readyTimeoutMs, pendingFiber = false, fiberErrors = {}, synchronousFailure = false, exclude = ['github'], toolLoading } = {}) {
   const wsRoot = await mkdtemp(join(tmpdir(), 'dsh-mcp-rt-'))
   await mkdir(join(wsRoot, '.dsh'), { recursive: true })
   await writeFile(join(wsRoot, '.dsh', 'mcp.json'), JSON.stringify({
@@ -179,6 +201,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
       ...extraServers,
     },
     exclude,
+    ...(toolLoading === undefined ? {} : { toolLoading }),
   }, null, 2))
   const restrictCalls = []
   const mounts = []
@@ -2759,6 +2782,3 @@ test('synchronous MCP startup failure releases the newly created scope', async (
     assert.match(workspaceMountErrorsView(fixture.wsRoot)[0].error, /synchronous start failure/)
   } finally { await fixture.cleanup() }
 })
-
-
-
