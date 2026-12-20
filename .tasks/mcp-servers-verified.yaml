@@ -1,6 +1,6 @@
 # MCP 服务器清单（DSH 插件「MCP 市场」用）
 
-> 核实时间：2026-10（基于各厂商当时线上文档 / npm / PyPI / 官方 registry）
+> 核实时间：2026-10（基于各厂商当时线上文档 / npm / PyPI / 官方 registry）；health-vietnam 于 2026-12-20 实测（真 initialize + tools/resources 枚举）
 > 每条均为可写入配置即可连接的条目。HTTP 型 endpoint 除标注「免密」外均需 OAuth 授权。
 > 分类的取值域与展示顺序由 `scripts/build-catalog.mjs` 的 CATEGORY_ORDER 定义（此处不再复述，
 > 避免第三份清单漂移）；下面各段的物理顺序只为了便于阅读，**不决定市场的 chips 顺序**。
@@ -537,13 +537,13 @@
 
 - id: health-vietnam
   label: Health Vietnam
-  summary: 循证健康百科检索、检验参考范围、WHO 亚太临床计算器与越南医疗职业目录（11 个只读工具）
+  summary: 循证健康百科、检验参考范围、WHO 亚太临床计算器、健康测验与越南医疗目录（含招聘/薪酬查询），共 12 个只读工具（8 种 MCP 语言）
   category: ai
   vendor: Health Vietnam
-  access: 完全免费，无需认证、无需 API Key；只读信息查询，不替代临床诊疗
+  access: 完全免费，无需认证、无需 API Key；限流 100 次/日/IP（数据中心/VPN/代理出口 20 次/日）；查询内容会发送到 healthvietnam.com，请勿输入身份信息或病历；只读教育性信息，不替代临床诊疗
   transport: streamable-http
   url: https://healthvietnam.com/mcp
-  homepage: https://github.com/healthvietnam/healthvietnam.com
+  homepage: https://healthvietnam.com/ai-agent
 
 # ============================== files 文件与本地系统 ==============================
 - id: filesystem
