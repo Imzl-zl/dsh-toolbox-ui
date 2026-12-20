@@ -1,6 +1,6 @@
 # MCP Servers Verified List (for DSH plugin "MCP Market")
 
-> Verified as of: 2026-10 (based on online docs / npm / PyPI / official registries at that time)
+> Verified as of: 2026-10 (based on online docs / npm / PyPI / official registries at that time); health-vietnam was tested on 2026-12-20 (real initialize + tools/resources enumeration)
 > Each entry is a writable config that can connect. HTTP-type endpoints require OAuth authorization except where "no-auth" is noted.
 > Category values and display order are defined by `scripts/build-catalog.mjs` CATEGORY_ORDER (not repeated here,
 > to avoid a third list drifting); the physical order below is only for reading convenience, **it does not determine
@@ -536,6 +536,16 @@
   command: uvx
   args: ['arxiv-mcp-server']
   homepage: https://github.com/blazickjp/arxiv-mcp-server
+
+- id: health-vietnam
+  label: Health Vietnam
+  summary: Evidence-based health encyclopedia, lab reference ranges, WHO Asia-Pacific clinical calculators, health quizzes, and a Vietnam healthcare directory with recruitment/salary lookups; 12 read-only tools in 8 MCP languages
+  category: ai
+  vendor: Health Vietnam
+  access: Completely free, no authentication or API key; rate limit 100 requests/day/IP (20/day from data-center, VPN, or proxy egress); queries are sent to healthvietnam.com, so do not enter identity data or medical records; read-only educational information, not medical advice
+  transport: streamable-http
+  url: https://healthvietnam.com/mcp
+  homepage: https://healthvietnam.com/ai-agent
 
 # ============================== files 文件与本地系统 ==============================
 - id: filesystem
