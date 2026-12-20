@@ -288,7 +288,7 @@ test('discoveryProjection: 定义面符合宿主契约，状态是纯 JSON', () 
   const projection = discoveryProjection({ z, toolName: 'tool_search', max: 100 })
   assert.equal(projection.key, PROJECTION_KEY)
   // 折叠语义或状态形状变更必须前进版本，旧持久化行才会作废并从头折叠。
-  assert.equal(projection.stateVersion, 5)
+  assert.equal(projection.stateVersion, 6)
   assert.equal(projection.wire, undefined, '内部投影不暴露给客户端（无 wire 重载）')
   assert.equal(typeof projection.init, 'function')
   assert.equal(typeof projection.apply, 'function')
@@ -342,17 +342,58 @@ test('isManagedDynamicSection: 追踪 ToolSearch 动态段与 CUA 指引的实�
     'tool-search:capabilities',
     'tools:sdk:discovered:mcp__srv__a',
     'computer-use:dsh-cua',
+    'mcp:srv',
   ]) assert.equal(isManaged(name), true, `${name} 必须在追踪集合内`)
   for (const name of [
     'tool-search:guidance',
     'tools:sdk',
-    'mcp:srv',
+    // 官方 on-demand 加载器的工具清单段与“一台服务器的说明段”是两笔上下文。
+    'mcp:srv:tools',
+    'mcp-resource-servers',
+    'mcp:',
     'persona',
     '',
     undefined,
     null,
     42,
   ]) assert.equal(isManaged(name), false, `${String(name)} 不在追踪集合内`)
+})
+
+test('foldEvent: MCP 服务器说明的准入也是单调事实（空文本撤回、retired 移除、reset 清空）', () => {
+  const opts = { toolName: 'tool_search', max: 100 }
+  let state = { protocol: 'dsh-tool-search/v2', discovered: [], activeSections: [] }
+  const mcpSection = (text, extra = {}) => systemEvent({
+    seq: extra.seq ?? 1,
+    sections: [{ name: 'mcp:srv', state: extra.state ?? 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text }],
+  })
+  state = stateModule.foldEvent(state, mcpSection('Original instructions'), opts)
+  assert.deepEqual(state.activeSections, ['mcp:srv'], '非空说明进入准入集合')
+  // 工具发现、LRU 淘汰都不改写准入（LRU 不会把说明重新遮回去）。
+  state = stateModule.foldEvent(state, toolResult(v2([]), { seq: 2 }), opts)
+  assert.deepEqual(state.activeSections, ['mcp:srv'])
+  // 空文本 = 撤回；再出现 = 重新准入；retired 与 reset 各自清除。
+  state = stateModule.foldEvent(state, mcpSection('', { seq: 3 }), opts)
+  assert.deepEqual(state.activeSections, [], '空文本必须撤回准入事实')
+  state = stateModule.foldEvent(state, mcpSection('Original instructions', { seq: 4 }), opts)
+  assert.deepEqual(state.activeSections, ['mcp:srv'])
+  state = stateModule.foldEvent(state, mcpSection('', { seq: 5, state: 'retired' }), opts)
+  assert.deepEqual(state.activeSections, [])
+  state = stateModule.foldEvent(state, mcpSection('Original instructions', { seq: 6 }), opts)
+  state = stateModule.foldEvent(state, systemEvent({
+    seq: 7,
+    reset: true,
+    sections: [{ name: 'tool-search:catalog', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: 'catalog' }],
+  }), opts)
+  assert.deepEqual(state.activeSections, ['tool-search:catalog'], 'reset 只保留本份组装里的段')
+  // 工具清单段 `mcp:srv:tools` 不属于说明准入。
+  state = stateModule.foldEvent(state, systemEvent({
+    seq: 8,
+    sections: [{ name: 'mcp:srv:tools', state: 'active', contentIndex: 0 }],
+    content: [{ type: 'text', text: 'tools catalog' }],
+  }), opts)
+  assert.deepEqual(state.activeSections, ['tool-search:catalog'])
 })
 
 test('foldEvent: CUA 准入只由当前有效 activeSections 表达，发现不改写、撤回与重建清除', () => {

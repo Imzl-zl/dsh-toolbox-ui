@@ -71,6 +71,8 @@ name: dsh-toolbox-ui
 
 DSH 0.3：工具页将内置 `cua_run_code` 设为「按需」后，首次请求会省掉 Computer Use 长 API 指引；`tool_search` 发现 CUA 后下一次顶层模型请求再带入宿主原文。该变化不调整桌面授权或审批。
 
+DSH 0.3：把一台全局/Profile MCP 服务器设为「按需」时，它的服务器说明也会一起等到该服务器有工具被发现才带入下一次请求；常驻服务器与项目连接不受影响。PTC 同一程序里发现后立即调用时，说明会晚一个顶层请求到达。
+
 安装插件或启动 Web Host 不会自动安装内置 MCP。需要时打开面板，点击“内置 MCP”，选择 Exa、Tavily、Firecrawl、Chrome DevTools 或 Playwright 后再确认安装。已存在于当前 profile、其他 bundle 或 Agent preset 的同类配置会显示为“已配置”并跳过，不会被覆盖。前三项默认使用官方免密限额入口；Chrome DevTools 和 Playwright 通过本机 `npx` 启动，需满足相应 Node.js/浏览器要求。
 
 ## 升级
