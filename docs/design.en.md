@@ -538,6 +538,20 @@ same-program search followed by a CUA call is denied until the next top-level re
 admitted the section. Once the Session log confirms admission, LRU eviction never re-injects the
 manual. Live policy writes reconcile the scoped override through `resyncAllLiveAgents`.
 
+**MCP server instructions follow that server's tools.** Also on DSH 0.3, a global/profile server's
+`mcp:<server>` section is hidden only while every entry currently available for that server is on
+demand and undiscovered, using the same Agent-scoped named-section override. The override is
+disposed as soon as any entry is discovered, becomes resident, or the section has entered a model
+request once; LRU eviction never re-hides it or repeats the original text. Project connections
+register their section in a sibling scope, so it never enters the Agent prompt; `mcp:<server>:tools`
+(the official on-demand loader's tool list) is not server instructions and does not participate.
+There is no "keep instructions when the server has resources" exception: the Host's resource list
+contains every registered provider and cannot distinguish capability, so a server that must keep
+its instructions resident is configured resident. The catalog header still shows the server name,
+tool count, and one-line purpose. In PTC, a same-program discovery is followed by a call before the
+next request carries the instructions; MCP tools have no equivalent guard, so the text arrives one
+top-level request later.
+
 **No search entry point when there is nothing to search**: with an empty deferred set (no deferred
 MCP at all, or everything already discovered), `tool_search` disappears from the model-visible
 tools together with the catalog section. It stays registered in the host, but "searching would find

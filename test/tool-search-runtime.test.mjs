@@ -710,7 +710,7 @@ test('可见性：被管理的未发现工具不可见，目录 section 追加�
   fixture.cleanup()
 })
 
-test('assembly 过滤：每次组装只读一次工具视图，且服务器的使用说明始终保留', async () => {
+test('assembly 过滤：每次组装只读一次工具视图，且投影本身不篡改服务器说明', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
   const assembly = {
     tools: [{ name: 'Read' }, ...BIG_SCHEMAS.map((schema) => ({ name: schema.name }))],
@@ -718,8 +718,8 @@ test('assembly 过滤：每次组装只读一次工具视图，且服务器的�
   }
   const result = await assemble(fixture, assembly)
   assert.equal(fixture.schemasCalls(), 1, '一次组装只向宿主读一次视图（revision 也靠它算）')
-  // 省上下文的对象是**工具定义**，不是服务器的操作约束。工具还没加载时，
-  // 模型更需要知道「这台服务器怎么用」；整份清空会让已加载的工具在缺少约束的情况下被调用。
+  // 投影层只负责目录/线索/声明；`mcp:<server>` 的按需遮罩由运行时在 **Agent 作用域**另注册
+  // 同名空 section（见 prompt-shadow.js），这里没有那个注册面，所以必须原样放行（fail-open）。
   assert.equal(result.sections.find((s) => s.name === 'mcp:jshook').text, 'JSHOOK INSTRUCTIONS (up to 32KB)')
   assert.equal(result.sections.find((s) => s.name === 'mcp:other').text, 'OTHER')
   fixture.cleanup()
@@ -808,7 +808,7 @@ test('D = ∅（全部发现）：引导段与目录段稳定保留，不触发�
     assert.equal(afterCatalog.text, beforeCatalog, '目录字节不得随发现变化')
     assert.equal(afterCatalog.text.includes('- tool_0'), true, '已发现工具仍在目录里')
     assert.equal(after.sections.find((section) => section.name === 'tool-search:guidance').text, 'GUIDANCE', '引导段必须保留')
-    assert.equal(after.sections.find((section) => section.name === 'mcp:jshook').text, 'JSHOOK INSTRUCTIONS', '说明段自始至终保留（省的是工具定义，不是操作约束）')
+    assert.equal(after.sections.find((section) => section.name === 'mcp:jshook').text, 'JSHOOK INSTRUCTIONS', '没有 Agent 作用域注册面时说明段原样保留（遮罩失败必须 fail-open）')
     assert.deepEqual(after.tools.map((entry) => entry.name), assembly.tools.map((entry) => entry.name), '工具全部回到清单')
   } finally {
     fixture.cleanup()

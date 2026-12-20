@@ -17,6 +17,7 @@ import {
   reconnectWorkspaceServer,
   workspaceMountErrorsView,
   workspaceScopeErrorsView,
+  workspaceConnectionDefinitions,
   workspaceToolSchemas,
 } from '../lib/workspace-runtime.js'
 import { toolList, toolNames, toolNamed } from '../test-support/tool-read.mjs'
@@ -155,6 +156,60 @@ process.stdin.on('data', (chunk) => {
 })
 `
 
+// 带 resources 能力的夹具：issue #38 的复现前提不是"服务器有资源"，而是**项目连接作用域里
+// 多出宿主注册的三个共享资源工具**。真 mcp-client 对每一条连接都会调用
+// `mcpResources.register()`，所以只要 mcp-resources 在场，资源能力是否声明都不改变结论；
+// 这里仍然声明 resources 并实现读取，好让同一条夹具也能证明"资源工具不是服务器工具"。
+const fixtureServerWithResources = (marker) => `
+import { writeFileSync } from 'node:fs'
+const sentinel = process.argv[2]
+process.stdin.setEncoding('utf8')
+let buf = ''
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n')
+process.stdin.on('end', () => process.exit(0))
+process.on('exit', () => { try { writeFileSync(sentinel, 'bye') } catch {} })
+const resource = 'fixture://' + '${marker}' + '/readme'
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let index
+  while ((index = buf.indexOf('\\n')) >= 0) {
+    const line = buf.slice(0, index)
+    buf = buf.slice(index + 1)
+    if (!line.trim()) continue
+    const message = JSON.parse(line)
+    if (message.method === 'initialize') {
+      send({ jsonrpc: '2.0', id: message.id, result: {
+        protocolVersion: message.params.protocolVersion,
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: 'fixture-${marker}', version: '1.0.0' },
+      } })
+    } else if (message.method === 'tools/list') {
+      send({ jsonrpc: '2.0', id: message.id, result: { tools: [{
+        name: 'echo',
+        description: 'Echo the given text back.',
+        inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+      }] } })
+    } else if (message.method === 'tools/call') {
+      send({ jsonrpc: '2.0', id: message.id, result: {
+        content: [{ type: 'text', text: '${marker}:' + String(message.params.arguments?.text ?? '') }],
+      } })
+    } else if (message.method === 'resources/list') {
+      send({ jsonrpc: '2.0', id: message.id, result: { resources: [{
+        uri: resource, name: 'readme', mimeType: 'text/plain',
+      }] } })
+    } else if (message.method === 'resources/templates/list') {
+      send({ jsonrpc: '2.0', id: message.id, result: { resourceTemplates: [] } })
+    } else if (message.method === 'resources/read') {
+      send({ jsonrpc: '2.0', id: message.id, result: { contents: [{
+        uri: resource, mimeType: 'text/plain', text: '${marker} resource',
+      }] } })
+    } else if (message.id !== undefined) {
+      send({ jsonrpc: '2.0', id: message.id, result: {} })
+    }
+  }
+})
+`
+
 async function waitFor(predicate, timeoutMs = WAIT_MS) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
@@ -206,6 +261,13 @@ async function createRealHost(wsRoot, { scopeModuleUrl, globalServers = [] } = {
   }
   const tools = ctx.get('tools')
   if (!tools) throw new Error('ToolRuntime 未激活')
+  // 生产组合里 mcp-resources 与 mcp-client 同时在场（dsh-base 均声明该行）：连接在**自己的
+  // 作用域**里调用 mcpResources.register()，于是该作用域在第一个 provider 时顺带注册三个
+  // 共享资源工具。项目连接正是那个作用域，所以缺了它，这套夹具就测不到 issue #38 的真实形状。
+  {
+    const resources = await ctx.loader.import('@deepseek-ai/dsh-mcp-resources')
+    await ctx.plugin(resources.default ?? resources)
+  }
 
   // 全局条目：挂一份真 mcp-client 到根 ctx（= 全局层），并让它出现在 loader 的条目清单里——
   // 这正是生产里 profile patch 中 mcp 条目的形状。
@@ -373,6 +435,74 @@ test('real host: one shared mcp-client per project, tools projected into each se
       await waitFor(async () => (await projectConnectionsView(host.ctx)).length === 0),
       '回收完成后必须从诊断视图消失',
     )
+  } finally {
+    await host.cleanup()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+// issue #38：宿主 mcp-resources 把三个共享资源工具注册在**第一个 resource provider 所在
+// 作用域**（项目连接自己的作用域），按定义身份做差会把它们算成这条连接的工具。两条连接各带
+// 一份同名定义，第二条投影进会话时撞名，用户只看到第一条服务器。
+test('real host: project connections with resources project only their own server tools (issue #38)', { timeout: TEST_TIMEOUT_MS }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-project-resources-'))
+  const wsRoot = join(root, 'workspace')
+  const serverAlpha = join(root, 'alpha.mjs')
+  const serverBeta = join(root, 'beta.mjs')
+  const sentinelAlpha = join(root, 'alpha-exited')
+  const sentinelBeta = join(root, 'beta-exited')
+  await mkdir(join(wsRoot, '.dsh'), { recursive: true })
+  await writeFile(serverAlpha, fixtureServerWithResources('alpha'))
+  await writeFile(serverBeta, fixtureServerWithResources('beta'))
+  await writeFile(join(wsRoot, '.dsh', 'mcp.json'), JSON.stringify({
+    mcpServers: {
+      alpha: { command: process.execPath, args: [serverAlpha, sentinelAlpha] },
+      beta: { command: process.execPath, args: [serverBeta, sentinelBeta] },
+    },
+  }, null, 2))
+
+  const host = await createRealHost(wsRoot)
+  try {
+    const session = await host.createAgent()
+    // 根因断言：修复前第二条连接会把 `read_mcp_resource is already registered ...` 写进
+    // 挂载诊断，并因此缺少第二台服务器的工具。先看这条，失败信息直接就是宿主原文。
+    assert.deepEqual(workspaceMountErrorsView(wsRoot), [], '第二条连接不得留下注册撞名错误')
+    // 两条连接都必须真正就绪，且各自只报告自己的一个工具（撞名在第二条连接上）。
+    const connections = await projectConnectionsView(host.ctx)
+    assert.deepEqual(connections.map((row) => row.serverName).sort(), ['alpha', 'beta'])
+    for (const row of connections) {
+      assert.equal(row.state, 'ready', `${row.serverName} 必须就绪`)
+      assert.equal(row.toolCount, 1, `${row.serverName} 只能有自己命名空间下的一个工具`)
+      assert.equal(row.scopeError, '')
+    }
+    assert.deepEqual(workspaceScopeErrorsView(wsRoot), [])
+
+    const names = toolList(host.tools, session.key).map((schema) => schema.name)
+    assert.deepEqual(names.filter((name) => name.startsWith('mcp__alpha__')), ['mcp__alpha__echo'])
+    assert.deepEqual(names.filter((name) => name.startsWith('mcp__beta__')), ['mcp__beta__echo'])
+    // 共享资源工具不是项目工具：它们没有 `mcp__<server>__` 命名空间，也不该被投影进会话层。
+    for (const shared of ['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']) {
+      assert.equal(names.includes(shared), false, `${shared} 不得作为项目服务器工具被投影`)
+      assert.equal(host.tools.get(shared, session.key), undefined, `${shared} 不得出现在会话自己的工具层`)
+    }
+
+    // 面板与 ToolSearch 候选读同一份归属：资源工具不能出现在任一台服务器的工具清单里。
+    assert.deepEqual(workspaceToolSchemas(host.ctx, 'alpha', wsRoot).map((schema) => schema.name), ['mcp__alpha__echo'])
+    assert.deepEqual(workspaceToolSchemas(host.ctx, 'beta', wsRoot).map((schema) => schema.name), ['mcp__beta__echo'])
+    // 候选集是 ToolSearch 的输入，必须与面板/投射同一口径（issue #38）：少了这一条，
+    // 面板干净但目录/守卫仍可能把宿主共享工具当成某台项目服务器的工具。
+    const candidates = workspaceConnectionDefinitions(host.ctx, wsRoot).map((definition) => definition.name)
+    assert.deepEqual(candidates.filter((name) => name.startsWith('mcp__')).sort(), ['mcp__alpha__echo', 'mcp__beta__echo'])
+    for (const shared of ['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']) {
+      assert.equal(candidates.includes(shared), false, `${shared} 不得作为项目服务器候选工具`)
+    }
+
+    // 两条连接的工具都真的可调用（只断言名字会漏掉"定义指向另一条连接"这类错接）。
+    const alpha = host.tools.get('mcp__alpha__echo', session.key)
+    const beta = host.tools.get('mcp__beta__echo', session.key)
+    const signal = new AbortController().signal
+    assert.deepEqual(await alpha.execute({ text: 'one' }, { signal }), { content: [{ type: 'text', text: 'alpha:one' }] })
+    assert.deepEqual(await beta.execute({ text: 'two' }, { signal }), { content: [{ type: 'text', text: 'beta:two' }] })
   } finally {
     await host.cleanup()
     await rm(root, { recursive: true, force: true })
@@ -659,7 +789,7 @@ test('real host: unloading the plugin retires a connection that is idle-retained
     // 插件卸载（HMR/remove）：真实 cordis 会把作用域 fiber 一起销毁，连接与子进程必须随之收掉。
     await host.ctx.fiber.dispose()
     assert.ok(await waitFor(() => existsSync(sentinel)), '卸载必须销毁空闲保留的连接（否则子进程活过插件）')
-    console.log('PROBE after unload rows:', JSON.stringify(await projectConnectionsView(host.ctx))); assert.deepEqual(await projectConnectionsView(host.ctx), [], '卸载后不得再留共享连接')
+    assert.deepEqual(await projectConnectionsView(host.ctx), [], '卸载后不得再留共享连接')
   } finally {
     await host.cleanup()
     await rm(root, { recursive: true, force: true })
