@@ -7,7 +7,7 @@
 > `add` / `removeServer` / `installBuiltins` 的运行中生效已在第五轮修好（§12.3 #24）、
 > 第六轮用真 Include + 真重启终验（§12.3 #26 与 OPEN-ITEMS 的 O1R）。
 
-## 当前契约（v1.15.0）
+## 当前契约（v2.1.0）
 
 本文保留历次设计与实测的历史论据；当前行为以下列契约及生产代码/回归测试为准，不能把旧实验数字用于当前通用版。
 
@@ -19,7 +19,9 @@
 - 呈现按变化频率分层。L1 会话基线层（`tool-search:guidance`、`tool-search:catalog`、`tool-search:capabilities`）以 `view.managed` 为唯一决定源，唯一激活判据是 `hasManaged = managed.size > 0`：目录导语明确已加载工具可直接调用、无需重搜；发现、重复搜与 LRU 淘汰都不改变这些段的字节。全部受管工具均已发现（`D = ∅`）时也不再清空引导、撤回目录/线索或从基础 `tools:sdk` 摘掉 `tool_search`。仅当 `managed` 为空时，才置空引导段、对曾 active 的目录/线索/增量段各发一次显式空文本撤回，并在 PTC 手册中移除搜索入口。非空 `tool-search:catalog` / `tool-search:capabilities` 与重开的 `tool-search:guidance` 显式带 `replacement: ''` 静默对齐；撤回段不设 `replacement`，由 0.3 宿主写入默认撤回提示。
 - DSH 0.3 PTC 使用 L2 单工具增量层：基础 `tools:sdk` 只渲染非受管工具并保持字节锁定；每个已发现受管工具独立产出 `tools:sdk:discovered:<name>`（位于基础段 order 之后），正文是从宿主 `render([schema], programFormat)` 提取并通过严格锚点校验的 `ToolArgsMap` / `ToolOutputMap` declaration merging 块。片段提取失败（非 TS 或格式漂移）记录 `SDK_SPLIT_UNSUPPORTED` 并安全回退到单段 `trimSdkText`；0.2.2 保持单段 `trimSdkText`，但同样采用 `hasManaged` 判据。
 - DSH 0.3 内置 CUA 指引可跟随按需 `cua_run_code` 延迟：仅在 `computerUse.providerName === 'dsh-cua'` 且该 Agent 的所有 CUA 入口均按需、未发现时，在同一个 Agent key 的 `systemPrompt.section()` scope 注册同名空 section 遮住原始 CUA 文案；发现后 dispose 遮罩并让宿主逐字恢复其当前原文。不复制 CUA 安全/API 手册、不改权限或审批。无 durable projection/provider 身份时 fail-open 常驻。PTC 同程序搜索后立即调用会在 `computer-use:dsh-cua` 真正被 `system/message` 准入前被 guard 拒绝，指导它结束程序并等待下一次顶层请求；CUA 准入的唯一事实源是当前有效上下文中已提交的非空 `computer-use:dsh-cua`（投影 `activeSections`），工具发现与 LRU 不改写它，compact/rebuild 或显式撤回后该段不在当前头部即失去准入。提示词覆盖在 Agent 创建、宿主 section registry 变化与 ToolLoading live-write 上同步，特定 Agent 生命周期随其 scope 释放。
-- 显式撤回状态真值住在 `discoveryProjection`（`stateVersion: 5`）：它从 `system/message` 的 `source.sections` 折叠 `activeSections`（`tool-search:catalog`、`tool-search:capabilities`、`computer-use:dsh-cua`、`tools:sdk:discovered:*`）；不再保存 `cuaGuidanceLoaded` 第二事实源，CUA 准入直接由当前 `activeSections` 是否包含该段判断。支持空文本、`retired` 与 `source.reset`，无变化时返回原 state 引用。撤回提交后下一步不再重发，compaction rebuild 的新 head 只含当前存活段，不留空文本墓碑。不使用已废弃的同步会话事件读取 API。
+- 全局/Profile MCP 服务器的 `mcp:<server>` 说明可跟随该服务器的工具一起按需：仅当 0.3 registry 代次、`requireDiscovery` 开启、投影就绪，且**该服务器当前可见的每个入口都在受管集里、都还没被发现**时，通过同一个 Agent 作用域的 `systemPrompt.section()` 注册同名空 section 遮住原文；任一入口被发现即释放遮罩，宿主逐字恢复当前原文。已准入过（投影 `activeSections` 含该精确段名）的说明不再重新遮，LRU 淘汰不反口。项目连接的 section 在兄弟作用域、本来不进 Agent prompt；`mcp:<server>:tools`（官方 on-demand 工具清单）不是说明，不参与判定。没有“带 resources 就保留”的例外：宿主 `mcp-resource-servers` 列出的是所有 provider，无法据此判断能力；要让说明常驻，用既有的加载策略把该服务器设为常驻。目录组头的“名称+工具数+一句用途”从遮罩前的组装缓存，遮罩生效后仍保留。
+- 遮罩生命周期只有一份：`lib/prompt-shadow.js` 同时服务 CUA 与 MCP 说明（Agent 记录、provider 重注册后的重申、`system/message` 变化后的策略重算、Agent 销毁与插件卸载清理）；运行时只提供“本步该遮谁”的纯计划。遮罩注册失败、取不到 section API 或宿主给出 non-finite order 时一律 fail-open 并记诊断，绝不抛进宿主事件链。
+- 显式撤回状态真值住在 `discoveryProjection`（`stateVersion: 6`）：它从 `system/message` 的 `source.sections` 折叠 `activeSections`（`tool-search:catalog`、`tool-search:capabilities`、`computer-use:dsh-cua`、`mcp:<server>`、`tools:sdk:discovered:*`）；不再保存 `cuaGuidanceLoaded` 第二事实源，CUA/MCP 说明的准入直接由当前 `activeSections` 是否包含该精确段名判断。支持空文本、`retired` 与 `source.reset`，无变化时返回原 state 引用。撤回提交后下一步不再重发，compaction rebuild 的新 head 只含当前存活段，不留空文本墓碑。不使用已废弃的同步会话事件读取 API。
 - 单工具 SDK 撤回话术由 `discoveredSdkWithdrawalNotice` 单一真值按事实分流：`evicted`（仍在延迟池与绑定中，仅退出 discovered）、`merged-to-base`（关闭 defer / 转为常驻 / `requireDiscovery: false` / 回退单段 / premise-mismatch）、`removed`（断连、移除或本步不准入）、`non-ptc`（PTC→Native 或非 PTC 模式），不再在工具已并回基础段或已消失时误导模型再调搜索入口。
 - 统一防漏撤由 `withdrawStaleDiscoveredSdkSections` 在最终 sections 上做差集补撤：`splitSdkSections` 与 `presentAssembly` 共用同一撤回原因判定；`presentAssembly` 在 `trimSdk` 之后无条件执行一次（覆盖未执行拆段、拆段成功幂等跳过、回退单段、前提失配、抛错与 PTC→Native 切换），无命中或差集为空时返回原数组引用（零分配）。协议前缀 `SDK_DISCOVERED_PREFIX` 归零内部依赖的 `tool-search-state.js` 所有，`tool-search-sdk.js` 导入并 re-export，状态层不再反向依赖渲染层。
 - SDK 拆段使用稳态缓存：运行时按 `(revision, mode, language, programFormat, toolName)` 缓存基础段 `{ fullText, baseText }`（32 条 FIFO），按 `(revision, mode, language, 实际 format, name)` 缓存单工具最终段正文或提取失败 `null`（512 条 FIFO），并按 agent 缓存回退单段最终文本（16 条 FIFO，键含 `revision/mode/language/programFormat/toolName/state.version`）。前提失配与拆段失败会把已渲染的规范化全集/基础段回填缓存，`trimSdkText` 支持复用已校验的 `cachedFullText` 跳过全集重渲染。稳态重复组装（含前提持续失配与 `split-unsupported` 回退单段路径）不调用宿主 `render`，连续发现只对新发现工具或新回退文本各渲染一次；`revision` 变化后立即重建缓存。
@@ -29,7 +31,7 @@
 
 - `select:` 的全名、裸名和可还原的连接写法按解析后的完整工具名合并；不同工具仍分别返回，未命中的请求仍明确标出。批次保护只数实际返回的不同定义。
 - 现代宿主不保留本次实际注册的 ToolSearch 引导时（例如 `complete: true`），不追加目录、用途提示或 PTC 手册。只有同一步准入中被宿主完整声明的定义才无需再经本插件发现，其他宿主守卫不变。全部准入定义都已直发时撤掉本插件的 native 搜索入口；PTC 或宿主仍延迟的工具保留显式搜索路径。旧宿主在 waterfall 后自行恢复独占段，既有加载行为不改。
-- 完整发现集恢复仍从会话投影读取 v2 的有序替换快照，并同时恢复投影的 `activeSections`（`stateVersion: 5`；CUA 准入直接由其中是否包含完整说明判断），累计快照仅存于结果 meta。投影缺席或失败时，native 只从成功派生回执恢复近期、最多 `maxDiscovered` 个新发现；会忽略结构损坏的回执，不承诺还原淘汰或工具使用顺序。PTC 嵌套派发不在派生消息中，没有这条备用路径。
+- 完整发现集恢复仍从会话投影读取 v2 的有序替换快照，并同时恢复投影的 `activeSections`（`stateVersion: 6`；CUA 与 MCP 说明的准入直接由其中是否包含该精确段名判断），累计快照仅存于结果 meta。投影缺席或失败时，native 只从成功派生回执恢复近期、最多 `maxDiscovered` 个新发现；会忽略结构损坏的回执，不承诺还原淘汰或工具使用顺序。PTC 嵌套派发不在派生消息中，没有这条备用路径。
 - 现代投影在 `register()` 的 thenable 交付有效句柄后才算就绪，即使 thenable 本身可调用也一样。异步装配和搜索等待终态；同步守卫在等待期间不会把暂时读不到当成永久空状态。清理可等待注册与释放；旧版同步 disposer 保持同步。
 - PTC 回执和守卫指向 `run_code` 内的 SDK 绑定（如 `await tools["<exact name>"](args)`）。签名继续用宿主的类型渲染，只合并布局换行，不修改键或枚举字面量。native 保留按确切名称直调的指引。
 - `tool_search` 新增显式 `mode: "browse"`：query 可省略，也可按词过滤；server 精确限定当前 MCP owner，cursor 延续当前会话/版本/过滤的页面。返回完整名字、来源原文短用途和前十个声明参数名（含本地引用/组合对象分支）；不是完整 schema、不加载或执行，也不会清空 v2 恢复状态。说明不足返回 null，完整定义仍可经 `select:` 读取。无外部事实或操作需求时可直接回答，探索足够即停止，不要求遍历所有页。
@@ -161,6 +163,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 
 **照抄之外必须自己补的两件事**（早前遗漏，审查后补上）：
 - **MCP server instructions 也要遮**。`dsh-mcp-client` 给每个服务器注册一个 `mcp:<server>` prompt section（order 3100，`interpolate:false`，默认上限 `maxInstructionBytes` 32768 字节），只遮 tool schema 不遮它，延迟收益会被这八分之一上下文吃掉。参考实现用 `deferToolGuidance` 处理同类问题；我们对"还有未发现工具的服务器"清空该段，全部发现后恢复。（项目族不受影响：项目连接的 section 注册在兄弟作用域，本来就不进 agent 的 prompt——已实测。）
+  > ⚠️ **2026-12-20（v2.1.0，issue #37）修订**：上文“清空该段”的 v1 做法已在 `8dc9ab3` 被移除（当时判断说明是操作约束、应常驻）。v2.1.0 起改为**Eligible 时用 Agent 作用域同名空 section 遮**、任一入口被发现即释放，并只对 0.3 registry 代次生效；细节见 §当前契约与 [决定](../.agents/notes/implemented/2026-12-20-mcp-instruction-deferral.md)。
 - **目录必须有体积上界。** 目录**只列工具名**（2026-10-18 起）：实测 27 个真实工具的名字均长 33.3 字符，每行 `- <name>` 约 35 字符，于是 300 行 ≈ 10.6k 字符 ≈ 2.6k tokens。旧形态（名字 + 110 字符用途）同样 27 工具实测 3401 字符，是现在的 **3.6 倍**，而且 56% 的描述会被切——**体积不是删它的理由，切掉区分性信息才是**。
   > ⚠️ **2026-10-26 更正（§12.11）**：上界保留，但**单位与形态都变了**。① 预算是**字符**不是行数
   > （`maxCatalogChars`，只算名字行）——一行可能 7 字符也可能 38 字符，行数表达不了成本；
@@ -210,7 +213,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
      │   view = { managed, catalog, catalogText, managedByServer, deferring }
      │   fail-open：算不出来就返回 INERT_VIEW（全量可见）并记账，绝不把抛错逃进宿主
      ├─ 过滤 resolvedAssembly.tools：只摘 managed 里未发现的（黑名单，不动外来工具）
-     ├─ 清空"还有未发现工具的服务器"的 mcp:<server> 指令段（返回新对象，不 mutate）
+     ├─ （0.3）在 Agent 作用域注册同名空 section，遮住“全部入口按需且未发现”的 mcp:<server>（见 prompt-shadow.js）
      └─ 追加 promptSection('tool-search:catalog', view.catalogText)   # 活库存，interpolate:false
 
 模型调用 tool_search(query)
@@ -294,7 +297,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 - **complete-section 吞掉目录**：宿主 assemble 的规则是"存在 effective complete section 时，它成为唯一 prompt section"（`dsh-system-prompt:356-361`，**读码确认**：`completeSection === void 0 ? transformed.sections : [completeSection]`；全 test/ 没有覆盖这条的用例，早前写的"已实测"没有支撑）——若某部署/preset 注册了 complete section，我们的目录 section 会被静默丢弃，但**遮罩仍然生效**（`{...transformed, sections:[completeSection]}` 保留过滤后的 tools）。兜底：工具描述里的静态引导仍在，模型至少还能主动查。
 - **section 每组装渲染的成本**：已按 revision 缓存——工具可见面内容或任一影响划分的配置变了才重建视图与目录正文，否则两次组装产出**字节一致**的目录（实测 735 工具：revision 3.08ms / 重建 52.8ms）。目录行序用 **code-unit 比较**而不用 `localeCompare`：后者依赖 ICU 与区域，混合大小写会给出不同序，"库存不变则字节稳定"就不成立（宿主 `compareToolNames` 用同一理由避开它）。超大规模仍在预算外截断（§12.11 起按**字符**预算、**整行原子**、按服务器**注水**分配，任何服务器都不会整台消失），`select:` 真名不足时用查询形态补。
 - **第三方文本绝不能进插值**：目录正文嵌 MCP 工具描述，必须 `interpolate:false`——否则描述里一个 `{{var}}` 就让每步 `renderPrompt` 抛 `unknown prompt variable`，agent loop 每步失败。宿主给 `mcp:<server>` 指令段和 `tools:sdk` 设的就是这个（mcp-client:739、dsh-tools:2749），我们照做。
-- **MCP server instructions 是另一笔上下文**：`dsh-mcp-client` 给每个全局服务器注册 `mcp:<server>` section（order 3100，默认上限 32768 字节）。只遮 tool schema 不遮它，延迟收益会被吃掉。当前实现：对"还有未发现工具的服务器"清空该段，全部发现后恢复。项目族不受影响（项目连接的 section 注册在兄弟作用域，本来就不进 agent 的 prompt——已实测）。
+- **MCP server instructions 是另一笔上下文**：`dsh-mcp-client` 给每个全局服务器注册 `mcp:<server>` section（order 3100，默认上限 32768 字节）。只遮 tool schema 不遮它，延迟收益会被吃掉。v2.1.0 起：对“该服务器全部入口按需且未发现”的情况，用 Agent 作用域同名空 section 遮住；任一入口被发现、转为常驻或说明已准入即恢复原文（单调，不因 LRU 反复遮/追加）。项目族不受影响（项目连接的 section 注册在兄弟作用域，本来就不进 agent 的 prompt——已实测）。
 
 **行为边界（有意的语义选择，非缺陷）**：
 
@@ -320,11 +323,12 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 > 在补上之前，这几条只能算**一次性的手工测量**，`maxResults: 10` 与 `stem: true` 的默认值就建立在它之上。
 
 - `tool-search-index`（纯函数）：三种查询语法解析（含 `+` 约束对含 `-`/`_` 服务器名）、BM25 排序 fixture、max_results、空查询/无命中、CJK 分词、平手 code-unit 序
-- `tool-search-runtime`（mock tools service）：`uniqueOwner` 歧义、`partitionSchemas`、`filterManagedTools` 黑名单语义、`guardDecision`、`clampDiscovered`、`discoveredFromMessages`（含非本工具/错误结果/非 JSON）、`viewRevision` 纯度、`buildToolSearchView`、`activeMaskedServers`、`catalogSectionText`（**只列名字**、code-unit 序、**字符预算 + 整行原子（I6）**、**分组裸名**、描述一个字都不进目录）、`maskInstructionSections`（不 mutate）、装配层（只订阅 assemble、目录 interpolate:false、指令段清空、fail-open、agent-less 显式失败、活配置、revision 缓存）
+- `tool-search-runtime`（mock tools service）：`uniqueOwner` 歧义、`partitionSchemas`、`filterManagedTools` 黑名单语义、`guardDecision`、`clampDiscovered`、`discoveredFromMessages`（含非本工具/错误结果/非 JSON）、`viewRevision` 纯度、`buildToolSearchView`、`activeMaskedServers`、`catalogSectionText`（**只列名字**、code-unit 序、**字符预算 + 整行原子（I6）**、**分组裸名**、描述一个字都不进目录）、装配层（只订阅 assemble、目录 interpolate:false、说明段不被投影篡改、fail-open、agent-less 显式失败、活配置、revision 缓存）
+- `prompt-shadow`（真 SystemPrompt）：同名空 section 注册/释放、provider 重注册后的重申、Agent 销毁与插件卸载清理、`getSectionOrder` 缺失时 fail-open；MCP 说明的纯判据在 `tool-search-presentation`（`deferredInstructionServers`），另有 0.3 真宿主端到端用例
 - 挂载边界：宿主视图抛错时零干预（fail-open），不炸会话
 - **项目级 defer 端到端**：`projectMcpServers` + `serverDeferTable` 把项目族并进同一张表（`workspace-runtime` 用例）
 - **PTC 模式不装配**（`tool-search-wiring` 用例）
-- **真宿主集成**（`tool-search-real-host`，真 cordis + 真 SystemPrompt + 真 ToolRuntime + 真 dsh-scope）：遮罩同时覆盖全局族与项目族、目录 `interpolate:false`、第三方描述含 `{{var}}` 不抛错、guard 拒绝未发现直调并经真 dispatcher 放行、发现后工具回到 assembly 且指令段恢复、库存不变目录字节稳定、`+` 约束对含连字符服务器名生效。**这一类用例不可用手写夹具替代**——§12.1 的两个阻塞 bug 都是夹具绿、真宿主炸
+- **真宿主集成**（`tool-search-real-host` / `tool-search-03-host`，真 cordis + 真 SystemPrompt + 真 ToolRuntime + 真 dsh-scope + 真 mcp-client）：遮罩同时覆盖全局族与项目族、目录 `interpolate:false`、第三方描述含 `{{var}}` 不抛错、guard 拒绝未发现直调并经真 dispatcher 放行、发现后工具回到 assembly 且指令段恢复、MCP 说明未发现时被遮/发现后下一请求恢复且不重复追加、库存不变目录字节稳定、`+` 约束对含连字符服务器名生效。**这一类用例不可用手写夹具替代**——§12.1 的两个阻塞 bug 都是夹具绿、真宿主炸
 - 配置：`defer` 字段读写往返不丢（全局 patch 与项目 `.dsh/mcp.json` 两路）
 - 回归锚点：workspace exclude / workspace-runtime 现有用例全绿
 
@@ -348,7 +352,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 | 3 | 目录行序用 `localeCompare`，"库存不变则字节稳定"**不成立** | 混合大小写时 locale 序与 code-unit 序不同（实测）。宿主 `compareToolNames` 用同一理由避开它 | 换 code-unit 比较（`tool-search-index.js` 排序 + 目录行序） |
 | 4 | **项目级 defer 是彻底的静默 no-op**，而 UI 三处都在渲染它 | `toMcpClientConfig` 不转发 `defer`；且项目共享连接是 `connectionCtx.plugin()` 建的，**不进 loader 树**，`allMcpEntries` 看不见（实测：`loader.create()` 的条目在，`connectionCtx.plugin()` 的不在） | `workspace-runtime` 导出 `projectMcpServers(ctx)`，`tool-search-config` 把两个族合成唯一一张 `serverDeferTable`；`defer` 做成连接记录上的活值（不进指纹，所以切开关不触发重连） |
 | 5 | `agent/created` 监听器未吞错，违反本仓既有不变量 | 隔壁 `installAgentRuntime` 有 try/catch 并注释"宿主把抛错当作否决会话创建"（dsh-agent:472 明写）；设计自己的测试计划也列了这条却未实现 | **删掉该订阅**：预热是冗余的（assemble 必早于首次模型请求，guard 必早于首次工具执行）。同时删掉 `tools/change`、`agent/disposed`——4 个订阅收敛为 1 个 |
-| 6 | MCP server instructions（每服默认上限 32KB）完全没遮 | `dsh-mcp-client:736-743` 注册 `mcp:<server>` section（order 3100）。参考实现用 `deferToolGuidance` 处理同类问题，我们漏了 | 视图带 `managedByServer`，assemble 时对"还有未发现工具的服务器"清空该段（返回新对象，不 mutate），全部发现后恢复 |
+| 6 | MCP server instructions（每服默认上限 32KB）完全没遮 | `dsh-mcp-client:736-743` 注册 `mcp:<server>` section（order 3100）。参考实现用 `deferToolGuidance` 处理同类问题，我们漏了 | 视图带 `managedByServer`，assemble 时对"还有未发现工具的服务器"清空该段（返回新对象，不 mutate），全部发现后恢复。**⚠️ v2.1.0 起改为 Agent 作用域同名空 section（只 0.3、单调准入），见 §当前契约** |
 | 7 | 阈值语义 UI 与运行时不一致；决策 2 承诺的 per-server 豁免**没实现** | 运行时是聚合 `managed.size >= 15`，UI 行级用 `toolCount < 15` | 两条规则都实现且分工明确：per-server `> minServerTools(10)` 才可延迟（行级文案只说这条），聚合 `>= threshold(15)` 才启用机制（会话级，行级不说） |
 | 8 | 用了宿主标注"new calls are prohibited"的 `snapshotEvents()` | dsh-session:1358/1370 双处 `@deprecated` | 改走受支持的 `deriveMessages()`，扫 protocol JSON。真 Session 验证两条路径等价，且净减代码（去掉配对与 ptc-dispatch 特例） |
 | 9 | 目录无体积上界、每次组装全量重渲染 | 实测 735 工具：`catalogSectionText` 11.1ms/次、正文 100,914 字符 | 加 `maxCatalogLines`（默认 300）+ "另有 N 个" 提示；视图按 revision 缓存（实测 revision 3.08ms vs 重建 52.8ms）。**2026-10-18 重算口径**：100,914 / 735 = **每行 137 字符**，证明那次的"100,914 字符"是**含用途**的旧形态（名字 33 + 分隔 + 110 用途）；names-only 同规模约 26k 字符（每行 35.3，见 TUNING-DECISIONS F9）。`maxCatalogLines` 维持 300 不变——外推不足以改数。**⚠️ 2026-10-26 已被 §12.11 取代**：真因不是"默认值偏小"，而是**单位选错了**；预算换成字符（`maxCatalogChars`，只算名字行）、形态改分组裸名，同一预算从"列 314 个"变成"全部列出"；**随后默认值也取消**——缺省不截断，只有显式正整数才启用 |
@@ -377,7 +381,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 
 | # | 被推翻 / 遗漏的事实 | 证据 | 改动 |
 |---|---|---|---|
-| 17 | **引导段无条件注入**：`tool-search:guidance` 在启动时一次性注册，文案是 "Most tools are deferred… call tool_search…"。当用户把所有服务器的 `defer` 关掉（`view.deferring` 为 false）时，`## Deferred tool catalog` 不出现，这段仍在——在教模型去找一批并不存在的延迟工具 | 真机实测（isolated profile，serena `defer:false`）：`system/message` 只有 7375 字符、既无目录也无引导段缺失的对照；修复前同形状的会话里引导段在、目录段不在 | 引导段的注入改成**有条件**：在 `system-prompt/assemble` waterfall 里按 `view.deferring` 决定是否清空它的文本（`maskGuidanceSection`）。条件判断放组装层而不是注册层——defer 是活状态（面板开关、服务器晚连都会改），`section()` 却是启动时一次性；视图按 revision 自愈、每次组装重算，所以这里才跟着活状态走，且不新增任何订阅。清空文本而非删段：宿主 `renderPrompt` 本就 `.filter(text => text.length > 0)`，效果等于不注入而段列表形状不变，与 `maskInstructionSections` 清空 `mcp:<server>` 指令段同一种做法。**"没事情可做就不碰 assembly"**：段里没有引导段时原样返回，`maskInstructionSections` 的 `size===0` 早退同此——低于阈值的组装仍是同一个对象 |
+| 17 | **引导段无条件注入**：`tool-search:guidance` 在启动时一次性注册，文案是 "Most tools are deferred… call tool_search…"。当用户把所有服务器的 `defer` 关掉（`view.deferring` 为 false）时，`## Deferred tool catalog` 不出现，这段仍在——在教模型去找一批并不存在的延迟工具 | 真机实测（isolated profile，serena `defer:false`）：`system/message` 只有 7375 字符、既无目录也无引导段缺失的对照；修复前同形状的会话里引导段在、目录段不在 | 引导段的注入改成**有条件**：在 `system-prompt/assemble` waterfall 里按 `view.deferring` 决定是否清空它的文本（`maskGuidanceSection`）。条件判断放组装层而不是注册层——defer 是活状态（面板开关、服务器晚连都会改），`section()` 却是启动时一次性；视图按 revision 自愈、每次组装重算，所以这里才跟着活状态走，且不新增任何订阅。清空文本而非删段：宿主 `renderPrompt` 本就 `.filter(text => text.length > 0)`，效果等于不注入而段列表形状不变，与 `maskInstructionSections` 清空 `mcp:<server>` 指令段同一种做法。**"没事情可做就不碰 assembly"**：段里没有引导段时原样返回，`maskInstructionSections` 的 `size===0` 早退同此——低于阈值的组装仍是同一个对象。**⚠️ v2.1.0 起** `maskInstructionSections` 已随 v1.10.0 的“说明永远保留”决策一起删除；说明段改由 Agent 作用域遮罩处理（`prompt-shadow.js`），引导段仍按 `hasManaged` 在 assembly 中遮/撤 |
 | 18 | **`add` / `removeServer` / `installBuiltins` 只写盘，运行中进程毫无变化** | 真 loader 夹具实测（`ctx.plugin(Loader)` + `ctx.loader.create()` 造真 mcp-client entry）：`add` 后 `loader.entries()` 不变、无新连接，note 已如实说"重启后生效"；`removeServer` 后 patch 里没有该服务器，但 entry 还在、工具还在、子进程 pid 没变；`installBuiltins` 后 patch 里追加了 `exa`，loader 里没有对应条目 | 文案已如实（上两轮）。**本条停摆理由在第五轮被证伪并已修复**，见 §12.3 #24：生产形状可以零新依赖复现，"缺 cordis-plugin-include/group 所以无法复现"是事实错误 |
 | 19 | **`setDisabled`/`enable`/`disable`/`reconnect` 是真热加载**（此前的"疑似"落地为判定） | 同一真 loader 夹具：`disable` 后 `entry.disabled=true` 且工具从全局视图消失；`enable` 后工具回来；`reconnect` 后 pid 集合整体换新且 `echo()` 仍可执行 | 无（代码已走 `entry.update()` / `entry.fiber.restart()`，含失败回滚）。审计结论进报告，未改代码 |
 
@@ -540,7 +544,8 @@ not only on disk`（夹具 = 临时技能根 × 真 `SkillRegistry` × 真 `dsh-
 ### 12.8.2 五处不变量（本轮的核心）
 
 1. **`D = managed − discovered` 是唯一集合**（B11）。遮蔽函数清单、遮 `mcp:<server>` 指令段、
-   目录段、SDK 裁剪、守卫五处全部从它派生。`deferring` 一个布尔身兼两义的写法没了，
+   目录段、SDK 裁剪、守卫五处全部从它派生（v2.1.0 起 MCP 说明改为“**全部入口都在 D 里**”
+   才遮；已准入后不再遮）。`deferring` 一个布尔身兼两义的写法没了，
    换成 `hasDeferredServers`（`managed.size > 0`）与 `hasDeferredWork`（`D.size > 0`）。
    **`D = ∅` 时目录段与引导段一起消失**——那是 F15 那句"The tools below stay deferred"的来源。
 2. **目录只过滤显示，不重建索引**（B11 修正）。索引仍建在 `managed`（可按 revision 缓存），

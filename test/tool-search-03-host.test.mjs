@@ -1628,3 +1628,125 @@ test('0.3 Native：LRU 淘汰 0 条 system/message，关闭 defer 显式撤回�
   await send(agent, 'stable after reopening defer')
   assert.equal(systemMessagesOf(await readSessionEvents(agent)).length, 3, '重开提交后不得再重复发消息')
 })
+
+// ── issue #37：MCP 服务器说明跟随工具按需（0.3 真 SystemPrompt + 真 mcp-client）──────
+// 说明段是 mcp-client 在**服务器插件所在作用域**注册的 `mcp:<server>`；这里把服务器挂在
+// 根作用域（= profile/全局服务器），它才会进入 Agent 的提示词——项目连接的 section 在
+// 兄弟作用域，本来就不进 prompt。
+
+const INSTRUCTIONS_FIXTURE = `
+process.stdin.setEncoding('utf8')
+let buf = ''
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let index
+  while ((index = buf.indexOf('\\n')) >= 0) {
+    const line = buf.slice(0, index)
+    buf = buf.slice(index + 1)
+    if (!line.trim()) continue
+    const message = JSON.parse(line)
+    if (message.method === 'initialize') {
+      send({ jsonrpc: '2.0', id: message.id, result: {
+        protocolVersion: message.params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: 'instructions-fixture', version: '1.0.0' },
+        instructions: 'MCP_INSTRUCTIONS_MARKER\\nAlways cite the canonical URL from this server.',
+      } })
+    } else if (message.method === 'tools/list') {
+      send({ jsonrpc: '2.0', id: message.id, result: { tools: [
+        { name: 'echo', description: 'Echo text.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+        { name: 'lookup', description: 'Look up a record.', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } },
+      ] } })
+    } else if (message.method === 'tools/call') {
+      send({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: 'ctx7:' + String(message.params.arguments?.text ?? '') }] } })
+    } else if (message.id !== undefined) {
+      send({ jsonrpc: '2.0', id: message.id, result: {} })
+    }
+  }
+})
+`
+
+async function setupInstructedHost(t, adapter, { id, defer = true, ptc = false } = {}) {
+  const ctx = await compose({ ptc })
+  const dir = await mkdtemp(join(process.cwd(), '.tmp-instr-'))
+  const server = join(dir, 'fixture.mjs')
+  await writeFile(server, INSTRUCTIONS_FIXTURE)
+  const fiber = ctx.plugin(
+    { apply: McpClient.apply, inject: McpClient.inject, name: McpClient.name, Config: McpClient.Config },
+    McpClient.Config({
+      transport: 'stdio', command: process.execPath, args: [server], serverName: 'ctx7',
+      toolCallTimeoutMs: 8000, startupTimeoutMs: 15000, closeTimeoutMs: 2000, reconnect: { enabled: false },
+    }),
+  )
+  await fiber.await()
+  // 与真实装配一致：目录先就绪，Agent 创建时才能解析出全部绑定（PTC 的候选集就是绑定集）。
+  await toolCatalogFor(ctx).ready
+  const runtime = installToolSearchRuntime(ctx, {
+    deferServers: () => (defer ? ['ctx7'] : []),
+    serverNames: () => ['ctx7'],
+    // 与真实插件同一条取数面：候选 = 目录按当前作用域解析出的定义（PTC 下就是绑定集）。
+    candidatesFor: (agent, step) => toolCatalogFor(ctx).definitions(agent, step),
+  })
+  t.after(async () => {
+    await runtime()
+    await fiber.dispose()
+    await ctx.fiber.dispose()
+    await rm(dir, { recursive: true, force: true })
+  })
+  await runtime.ready
+  const agent = await makeAgent(ctx, id, adapter)
+  // 传 agent 才走 ToolSearch 的呈现投影（目录/线索是 waterfall 追加段）；只传 scope 时宿主
+  // 组装不会带 agent，本插件按契约不介入。CUA 遮罩是注册段，两种调用都看得到。
+  const sections = async () => (await ctx.systemPrompt.assemble({ scope: agent, agent })).sections
+  const sectionText = async () => (await sections()).find((section) => section.name === 'mcp:ctx7')?.text
+  return { ctx, agent, runtime, sections, sectionText }
+}
+
+test('0.3 Native：MCP 说明随工具按需——未发现时不进提示词，发现后下一请求恢复原文且不重复追加', { skip: legSkipReason('0.3', '依赖 0.3 scoped prompt sections 与 system/message admission；0.2.2 不包含该渲染面') }, async (t) => {
+  const adapter = new MockAdapter([
+    toolCallResponse('discover', 'tool_search', { query: 'select:mcp__ctx7__echo' }),
+    textResponse('done'),
+    textResponse('again'),
+  ])
+  const host = await setupInstructedHost(t, adapter, { id: 'issue37-native' })
+  assert.equal(await host.sectionText(), '', 'Agent 创建后，说明段必须已被 Agent 作用域的遮罩清空')
+  const catalog = (await host.sections()).find((section) => section.name === 'tool-search:catalog')?.text ?? ''
+  assert.match(catalog, /### ctx7 · 2 tools · MCP_INSTRUCTIONS_MARKER/, '遮罩不得让目录失去“名称+简短用途”')
+  assert.match(catalog, /mcp__ctx7__echo|echo/, '目录仍要列出可用入口名')
+
+  await send(host.agent, 'find the ctx7 tool')
+  const first = systemText(adapter.requests[0])
+  assert.equal(first.includes('Always cite the canonical URL'), false, '未发现时不得把完整说明放进请求')
+  assert.match(first, /MCP_INSTRUCTIONS_MARKER/, '目录摘要仍保留简短用途')
+  const second = systemText(adapter.requests[1])
+  assert.equal(second.includes('Always cite the canonical URL'), true, '发现后下一次顶层请求必须收到原版说明')
+  assert.equal((second.match(/Always cite the canonical URL/g) ?? []).length, 1, '同一请求内不得重复追加原文')
+
+  await send(host.agent, 'again')
+  const third = systemText(adapter.requests[2])
+  assert.equal(third.includes('Always cite the canonical URL'), true, '说明未变化时必须保持可见')
+  assert.equal((third.match(/Always cite the canonical URL/g) ?? []).length, 1, '稳定步骤不得重复追加')
+
+  await host.runtime()
+  assert.match(await host.sectionText(), /MCP_INSTRUCTIONS_MARKER/, '运行时卸载后必须恢复 provider 原文')
+})
+
+test('0.3 PTC：同一服务器的说明跟随工具，发现后下一请求恢复；常驻服务器始终保留原文', { skip: legSkipReason('0.3', '依赖 0.3 scoped prompt sections 与 PTC 请求形状；0.2.2 不包含该渲染面') }, async (t) => {
+  const deferredAdapter = new MockAdapter([
+    toolCallResponse('discover', 'run_code', { code: discoverOnlyProgram('mcp__ctx7__echo'), description: 'Discover the ctx7 echo tool' }),
+    textResponse('done'),
+  ])
+  const deferred = await setupInstructedHost(t, deferredAdapter, { id: 'issue37-ptc-deferred', ptc: true })
+  // PTC 的候选集要在**步骤**里才解析（顶层只有 run_code），所以“创建后立即空”不是这条腿
+  // 的契约；真正要钉的是第一个顶层请求的提示词里没有完整说明。
+  await send(deferred.agent, 'find ctx7')
+  assert.equal(systemText(deferredAdapter.requests[0]).includes('Always cite the canonical URL'), false)
+  assert.equal(systemText(deferredAdapter.requests[1]).includes('Always cite the canonical URL'), true)
+
+  const residentAdapter = new MockAdapter([textResponse('done')])
+  const resident = await setupInstructedHost(t, residentAdapter, { id: 'issue37-ptc-resident', ptc: true, defer: false })
+  assert.match(await resident.sectionText(), /MCP_INSTRUCTIONS_MARKER/, '常驻服务器不得被遮')
+  await send(resident.agent, 'hello')
+  assert.equal(systemText(residentAdapter.requests[0]).includes('Always cite the canonical URL'), true)
+})

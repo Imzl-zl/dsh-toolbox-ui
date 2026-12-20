@@ -71,6 +71,8 @@ After opening DSH Web, the MCP management button should appear in the lower righ
 
 On DSH 0.3, setting built-in `cua_run_code` to "On demand" also delays the long Computer Use API guidance. After `tool_search` discovers CUA, the next top-level model request receives the Host's original instructions. Desktop authorization and approval are unchanged.
 
+On DSH 0.3, setting a global/profile MCP server to "On demand" also withholds its server instructions until one of that server's tools is discovered; resident servers and project connections are unaffected. In PTC, a same-program discovery is followed by a call before the next request carries the instructions.
+
 Installing the plugin or starting the Web Host does not automatically install the bundled MCPs. When needed, open the panel, click "Bundled MCPs", select Exa, Tavily, Firecrawl, Chrome DevTools, or Playwright, and then confirm the install. Configurations of the same kind that already exist in the current profile, in another bundle, or in an Agent preset are shown as "configured" and skipped; they are not overwritten. The first three use the official no-key quota endpoints by default; Chrome DevTools and Playwright are launched via the local `npx` and require the corresponding Node.js/browser prerequisites.
 
 ## Upgrade
