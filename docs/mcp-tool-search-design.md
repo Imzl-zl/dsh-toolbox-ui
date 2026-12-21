@@ -37,9 +37,9 @@
 - PTC 回执和守卫指向 `run_code` 内的 SDK 绑定（如 `await tools["<exact name>"](args)`）。签名继续用宿主的类型渲染，只合并布局换行，不修改键或枚举字面量。native 保留按确切名称直调的指引。
 - `tool_search` 新增显式 `mode: "browse"`：query 可省略，也可按词过滤；server 精确限定当前 MCP owner，cursor 延续当前会话/版本/过滤的页面。返回完整名字、来源原文短用途和前十个声明参数名（含本地引用/组合对象分支）；不是完整 schema、不加载或执行，也不会清空 v2 恢复状态。说明不足返回 null，完整定义仍可经 `select:` 读取。无外部事实或操作需求时可直接回答，探索足够即停止，不要求遍历所有页。
 - 搜索与查询共用通用标识符拆词；原工具名、完整描述和调用 schema 不改，参数索引排除 JSON Schema 结构词、保留真实字段和注释/值。TF/DF/长度统计绑定目录快照；runtime 的 `+server` 使用真实 owner 过滤，不把工具名包含服务器词误当归属。没有 embedding、词典或额外模型部署。
-- 本轮 8 对模型对照中必要实际调用保持 5/5、控制案均零工具；严格输出 6/8 与 7/8 的差别仅为 JSON fence，不证明主动性或召回率提高。能力浏览在新版被实际使用两次。两处元数据/预算边界后续修订只跑本地回归，未追加模型请求；取舍与证据边界见 [来源公平提示与按需浏览决定](../.agents/notes/implemented/2026-11-23-toolsearch-source-browse.md) 与 [恢复与 PTC 回执决定](../.agents/notes/implemented/2026-11-23-toolsearch-recovery-and-ptc-receipts.md)。
+- 本轮 8 对模型对照中必要实际调用保持 5/5、控制案均零工具；严格输出 6/8 与 7/8 的差别仅为 JSON fence，不证明主动性或召回率提高。能力浏览在新版被实际使用两次。两处元数据/预算边界后续修订只跑本地回归，未追加模型请求；取舍与证据边界见 [来源公平提示与按需浏览决定](adr/0009-toolsearch-source-browse.md) 与 [恢复与 PTC 回执决定](adr/0008-toolsearch-recovery-and-ptc-receipts.md)。
 
-实现见 [用途提示](../lib/tool-discovery-cues.js)、[运行时](../lib/tool-search-runtime.js)、[呈现投影](../lib/tool-search-presentation.js)与 [SDK 拆段](../lib/tool-search-sdk.js)；独立回归见[通用元数据测试](../test/tool-discovery-generic-hints.test.mjs)、[真实宿主测试](../test/tool-search-capability-cues.test.mjs)与 [0.3 宿主测试](../test/tool-search-03-host.test.mjs)。取舍见[通用用途提示决定](../.agents/notes/implemented/2026-11-22-toolsearch-generic-purpose-hints.md)与 [append-only sections 决定](../.agents/notes/implemented/2026-12-15-toolsearch-append-only-sections.md)。
+实现见 [用途提示](../lib/tool-discovery-cues.js)、[运行时](../lib/tool-search-runtime.js)、[呈现投影](../lib/tool-search-presentation.js)与 [SDK 拆段](../lib/tool-search-sdk.js)；独立回归见[通用元数据测试](../test/tool-discovery-generic-hints.test.mjs)、[真实宿主测试](../test/tool-search-capability-cues.test.mjs)与 [0.3 宿主测试](../test/tool-search-03-host.test.mjs)。取舍见[通用用途提示决定](adr/0002-toolsearch-generic-purpose-hints.md)与 [append-only sections 决定](adr/0017-toolsearch-append-only-sections.md)。
 
 ## 1. 目标与非目标
 
@@ -164,7 +164,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 
 **照抄之外必须自己补的两件事**（早前遗漏，审查后补上）：
 - **MCP server instructions 也要遮**。`dsh-mcp-client` 给每个服务器注册一个 `mcp:<server>` prompt section（order 3100，`interpolate:false`，默认上限 `maxInstructionBytes` 32768 字节），只遮 tool schema 不遮它，延迟收益会被这八分之一上下文吃掉。参考实现用 `deferToolGuidance` 处理同类问题；我们对"还有未发现工具的服务器"清空该段，全部发现后恢复。（项目族不受影响：项目连接的 section 注册在兄弟作用域，本来就不进 agent 的 prompt——已实测。）
-  > ⚠️ **2026-12-20（v2.1.0，issue #37）修订**：上文“清空该段”的 v1 做法已在 `8dc9ab3` 被移除（当时判断说明是操作约束、应常驻）。v2.1.0 起改为**Eligible 时用 Agent 作用域同名空 section 遮**、任一入口被发现即释放，并只对 0.3 registry 代次生效；细节见 §当前契约与 [决定](../.agents/notes/implemented/2026-12-20-mcp-instruction-deferral.md)。
+  > ⚠️ **2026-12-20（v2.1.0，issue #37）修订**：上文“清空该段”的 v1 做法已在 `8dc9ab3` 被移除（当时判断说明是操作约束、应常驻）。v2.1.0 起改为**Eligible 时用 Agent 作用域同名空 section 遮**、任一入口被发现即释放，并只对 0.3 registry 代次生效；细节见 §当前契约与 [决定](adr/0019-mcp-instruction-deferral.md)。
 - **目录必须有体积上界。** 目录**只列工具名**（2026-10-18 起）：实测 27 个真实工具的名字均长 33.3 字符，每行 `- <name>` 约 35 字符，于是 300 行 ≈ 10.6k 字符 ≈ 2.6k tokens。旧形态（名字 + 110 字符用途）同样 27 工具实测 3401 字符，是现在的 **3.6 倍**，而且 56% 的描述会被切——**体积不是删它的理由，切掉区分性信息才是**。
   > ⚠️ **2026-10-26 更正（§12.11）**：上界保留，但**单位与形态都变了**。① 预算是**字符**不是行数
   > （`maxCatalogChars`，只算名字行）——一行可能 7 字符也可能 38 字符，行数表达不了成本；
