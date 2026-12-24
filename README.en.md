@@ -4,7 +4,7 @@
 
 <h1 align="center">dsh-toolbox-ui</h1>
 
-<p align="center"><b>MCP</b>, <b>skills</b> and <b>tool loading</b> manager for DeepSeek Harness Web</p>
+<p align="center"><b>MCP</b>, <b>skills</b>, <b>tool loading</b> and <b>output slimming</b> panel for DeepSeek Harness Web</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/v/dsh-toolbox-ui" alt="npm"></a>
@@ -16,7 +16,7 @@
 
 <p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="README.ru.md">Русский</a></p>
 
-Click the floating button or the sidebar's "Toolbox" entry: the panel floats above the session, so changing configuration or reading skills never interrupts the conversation you are in. Three ability panes live in the same panel — **MCP**, **skills** and **tools**.
+Click the floating button or the sidebar's "Toolbox" entry: the panel floats above the session, so configuring MCP, reading skills, managing tools or trimming output never interrupts the conversation you are in. Five tabs share one panel — **MCP**, **Skills**, **Tools**, **Slim** and **Context**.
 
 > The panel follows DSH’s language setting (Settings → General → Language). Chinese, or a Host without a locale service, keeps the Chinese source copy. When the Host exposes Русский as a selectable locale, choosing it uses the Russian dictionary; untranslated keys fall back through the Host’s `ru → en` chain. Older Hosts without a Russian option keep their own available locale and fallback. Other non-Chinese locales currently use the English UI dictionary fallback. The MCP/skills markets and update notice have Chinese plus English/publisher-original content, so non-Chinese selections use the English/original variant. The panel has no separate language switch: DSH remains the single source of truth.
 
@@ -39,6 +39,12 @@ Built-in tools come first, grouped by purpose; MCP tools follow under their serv
 ![Skills pane](docs/images/skills-overview.png)
 
 See every installed skill's **real scope** and cross-scope shadowing, enable/disable, remove, read the body and diagnostics — and flip **model auto-invocation** with one switch, which edits `disable-model-invocation` in `SKILL.md` in place, touching only that one line.
+
+### Slim pane
+
+![Slim pane](docs/images/compactor-slim.png)
+
+A pure Rust/WASM core with 28 built-in output-compaction filters, off by default. Off, Shadow and Active modes, whitelisted filters, per-session original-output sidecars with scoped `output_recall`, and a 14-day daily savings chart. Only post-execute output is touched — commands, permissions, approvals, sandboxing, `read` and file-reading tools stay untouched.
 
 ## ToolSearch effect
 
@@ -78,6 +84,14 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 - **Located by its real position on disk** (never by skill name): skills whose file or directory name differs from the frontmatter `name` can still be read, toggled and removed
 - Market backed by [skillhub.cn](https://skillhub.cn): publisher verification and security-scan findings are disclosed before install, followed by one **explicit confirmation** (validated server-side)
 
+**Output Slim**
+
+- **Built-in Rust/WASM Output Compactor**: a sibling capability to MCP, Skills and ToolSearch in the same package — 28 filters, a precompiled WASM core, no external CLI, Rust toolchain or RTK, and no subprocesses
+- **Off by default, three modes**: Off / Shadow / Active; only post-execute output is processed by whitelisted filters, leaving commands, permissions, approvals and sandboxing unchanged; ambiguous, truncated, failed or timed-out output is passed through raw
+- **Lossless TOON tabulation**: uniform object arrays in `mcp__*` results and structured JSON become strictly reversible TOON tables while image blocks are preserved; replacement only happens at the 3-row threshold when the result is actually smaller, with no needless sidecar
+- **Sidecars and scoped recall**: Active mode sidecar-stores the original per session; `output_recall` supports `test:`, `lines:`, `grep:`, `tail:` and bounded selectors; missing or expired entries fail explicitly instead of fabricating content
+- **Leaves file readers alone**: `read` and every file-reading command (`Get-Content` / `cat` / `head` / `tail` / `sed` / `awk` / `type`, etc.) are bypassed; the Slim page shows runtime stats, filter hit/bypass reasons, sidecar usage and a 14-day daily saved-token chart
+
 **Context**
 
 - **Three layers, the point on one screen**: usage / cache / tools sit side by side on the first screen (answering "how much is left, what it costs, how much tools take"); the middle row is the chart plus the detail table; the bottom row is the per-turn trend and the search log
@@ -100,10 +114,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.1.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.2.0
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.1.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.2.0
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -122,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.1.0`. This release supports `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`; older hosts stay on published versions that still support them (`2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
+> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.2.0`. This release supports `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`; older hosts stay on published versions that still support them (`2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
@@ -169,6 +183,8 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 **How do I defer a single server?** Every row carries a chip: "Resident" / "Deferred" is that server's **default** loading, and **clicking it writes the group policy** (not legacy `defer`). If "N overridden" appears next to it, the Tools page has set exceptions for that many tools; those do not follow the server default. "Defer all" above the list changes the same group default for every server in the current scope.
 
 **Where do I tune the limits?** Panel → Tools → **"Search settings" at the top of the page**: `maxResults` (tools returned per search, default 10) and `maxDiscovered` (discovered-set size, default 20). There is also a "Limit catalog size" switch (`maxCatalogChars`) that is **off by default** — off lists every tool in the catalog; turn it on only with very many tools and a need to trim context (it prefills 12500, a suggested starting point only). Saving writes them into `config.toolSearch` of the profile patch and takes effect **in the current session immediately** (no restart); values equal to the defaults are not written, so a future default change reaches you. You can also edit that config block by hand — then it applies after restarting `dsh web`. ⚠️ A misspelled key makes the plugin **fail to load and reports the exact path** (it is not silently ignored); fix it and restart.
+
+**How do I use the Slim pane?** Open the panel → Slim. Start with Shadow to see what would be compacted without changing what the model sees; then enable filters one by one in Active mode. Originals are sidecar-stored per session and can be fetched with `output_recall`; `read` and file-reading commands are never compacted.
 
 **How do I tell "mount failed", "connection failed" and "scope isolation failed" apart?** Three different things: **mount failed** = it never attached during session mount; **connection failed** = `mcp-client` cannot connect or ran out of retries; **scope isolation failed** = the connection is fine but its tools are not in the shared scope layer. The detail pane gives the specific reason; see [Design & limits](docs/design.md#连接状态语义).
 
