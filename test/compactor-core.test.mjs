@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { createWasmCompactor } from '../lib/compactor/wasm-host.js'
 import { isFileReadCommand, matchCommandTemplate } from '../lib/compactor/matcher.js'
 import { CompactorSidecarStore, selectFromSidecar } from '../lib/compactor/sidecar.js'
+import { CompactorAuditLog, estimateTextTokens } from '../lib/compactor/audit.js'
 import { CompactorConfigSchema, setCompactorConfigInPatch, readCompactorConfigFromPatch } from '../lib/compactor/config.js'
 import { FILTER_SPECS, SUPPORTED_FILTERS } from '../lib/compactor/registry.js'
 import { ToolboxConfigSchema } from '../lib/toolbox-config.js'
@@ -71,6 +72,75 @@ test('real core.wasm compacts 12 pytest failures while keeping every node ID and
     assert.equal(result.facts.nodeCount, 12)
   } finally {
     wasm.dispose()
+  }
+})
+
+test('CompactorAuditLog persists daily token savings across restarts without double-counting', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-audit-daily-'))
+  const filePath = join(dir, 'compactor-audit.jsonl')
+  try {
+    assert.equal(estimateTextTokens('abcd'), 1)
+    assert.equal(estimateTextTokens('abcde'), 2)
+
+    const audit1 = new CompactorAuditLog({ filePath })
+    audit1.record({
+      sessionId: 's1',
+      callId: 'c1',
+      tool: 'pwsh',
+      templateId: 'pytest:direct',
+      filter: 'pytest-v1',
+      mode: 'active',
+      decision: 'replace',
+      rawBytes: 4000,
+      afterBytes: 1000,
+      rawTokens: 1000,
+      afterTokens: 250,
+    })
+    audit1.record({
+      sessionId: 's1',
+      callId: 'c2',
+      tool: 'mcp__github__list_prs',
+      templateId: 'mcp:json-toon',
+      filter: 'json-toon-v1',
+      mode: 'shadow',
+      decision: 'shadow-replace',
+      reason: 'shadow-mode',
+      rawBytes: 2000,
+      afterBytes: 1000,
+      rawTokens: 500,
+      afterTokens: 250,
+    })
+    await audit1.flush()
+    const snap1 = audit1.snapshot(14)
+    assert.equal(snap1.savedTokens, 750)
+    assert.equal(snap1.shadowSavedTokens, 250)
+    assert.equal(snap1.daily.length, 14)
+    assert.equal(snap1.daily.at(-1).savedTokens, 750)
+    assert.equal(snap1.daily.at(-1).shadowSavedTokens, 250)
+
+    // Simulate restart: new CompactorAuditLog hydrates from disk, then records one more call
+    const audit2 = new CompactorAuditLog({ filePath })
+    audit2.record({
+      sessionId: 's2',
+      callId: 'c3',
+      tool: 'pwsh',
+      templateId: 'git:diff',
+      filter: 'git-diff-v1',
+      mode: 'active',
+      decision: 'replace',
+      rawBytes: 1200,
+      afterBytes: 400,
+      rawTokens: 300,
+      afterTokens: 100,
+    })
+    await audit2.flush()
+    const snap2 = audit2.snapshot(14)
+    assert.equal(snap2.replaced, 2)
+    assert.equal(snap2.savedTokens, 950)
+    assert.equal(snap2.shadowSavedTokens, 250)
+    assert.equal(snap2.daily.at(-1).savedTokens, 950)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })
 

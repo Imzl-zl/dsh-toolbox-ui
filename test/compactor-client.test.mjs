@@ -104,8 +104,21 @@ function createCompactorBackend(initial = {}) {
       rawBytes: 10000,
       afterBytes: 2500,
       savedBytes: 7500,
+      rawTokens: 2500,
+      afterTokens: 625,
+      savedTokens: 1875,
+      shadowSavedTokens: 420,
+      daily: Array.from({ length: 14 }, (_, idx) => ({
+        date: `2026-12-${String(11 + idx).padStart(2, '0')}`,
+        calls: idx === 13 ? 5 : (idx === 10 ? 2 : 0),
+        replaced: idx === 13 ? 3 : 0,
+        shadowMatches: idx === 10 ? 1 : 0,
+        savedBytes: idx === 13 ? 7500 : 0,
+        savedTokens: idx === 13 ? 1875 : 0,
+        shadowSavedTokens: idx === 10 ? 420 : 0,
+      })),
       byFilter: {
-        'pytest-v1': { calls: 4, replaced: 3, shadowMatches: 1, savedBytes: 7500 },
+        'pytest-v1': { calls: 4, replaced: 3, shadowMatches: 1, savedBytes: 7500, savedTokens: 1875 },
       },
       byReason: { 'shell-control-operator': 1 },
     },
@@ -285,9 +298,17 @@ test('CompactorFace supports mode switching, filter toggles, stats display, reca
   const renderedText = textOf(tree)
   assert.match(renderedText, /输出精简/)
   assert.match(renderedText, /WASM v0\.1\.0 就绪/)
+  assert.match(renderedText, /1\.9K/)
+  assert.match(renderedText, /累计节省 Token/)
   assert.match(renderedText, /7\.3 KB/)
   assert.match(renderedText, /平均缩减 75%/)
+  assert.match(renderedText, /每日节省 Token（近 14 天）/)
+  assert.match(renderedText, /今日 1\.9K · 峰值 1\.9K/)
   assert.match(renderedText, /召回率 33%/)
+  const barSlots = [...walk(tree)].filter((node) => node.props?.className === 'dsh-mcp-compactor-bar-slot')
+  assert.equal(barSlots.length, 14, 'daily chart must render 14 day slots')
+  assert.match(barSlots[10].props.title, /影子预估可省 420 token/)
+  assert.match(barSlots[13].props.title, /节省 1\.9K token/)
   assert.match(renderedText, /测试运行器/)
   assert.match(renderedText, /Git 版本控制/)
   assert.match(renderedText, /类型与静态检查/)

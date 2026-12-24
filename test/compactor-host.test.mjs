@@ -314,6 +314,9 @@ test('active mode compacts pytest failures, preserves exit code, and serves targ
   assert.equal(stats.replaced, 1)
   assert.equal(stats.recalled, 1)
   assert.ok(stats.savedBytes > 1000)
+  assert.ok(stats.savedTokens > 250)
+  assert.equal(stats.daily.length, 14)
+  assert.equal(stats.daily.at(-1).savedTokens, stats.savedTokens)
 })
 
 test('active mode bypasses truncated outputs, pipes, remote exec hosts, and pre-execute denials', { skip: SKIP_03 }, async (t) => {
