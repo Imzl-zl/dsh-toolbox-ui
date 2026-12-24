@@ -87,8 +87,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - host: 0.3.0-rc.2
-          - host: 0.3.0-rc.4
+          - host: 0.3.0-rc.3
+          - host: 0.3.0-rc.5
+          - host: 0.4.0-alpha.1
     steps:
       - uses: actions/checkout@v7
 

@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url'
 import { finishMatrixDirectory, prepareMatrixDirectory, resetMatrixPayload } from '../scripts/host-matrix-workspace.mjs'
 
 const IDENTITY = {
-  host: '0.3.0-rc.2',
-  cordis: '4.2.0',
-  loader: '1.2.0',
-  include: '1.2.0',
+  host: '0.3.0-rc.3',
+  cordis: '4.2.1',
+  loader: '1.2.1',
+  include: '1.2.1',
 }
 
 async function exists(path) {
@@ -100,7 +100,7 @@ test('external matrix directories are retained and can only be reused by --no-in
     prepareMatrixDirectory({
       requestedDir: external,
       install: false,
-      identity: { ...IDENTITY, host: '0.3.0-rc.4' },
+      identity: { ...IDENTITY, host: '0.3.0-rc.5' },
     }),
     /正由另一个进程使用|宿主组合不同/,
   )
@@ -166,7 +166,7 @@ test('the CLI refuses unsafe external reuse before running any host tests', asyn
   await mkdir(foreign)
   await writeFile(join(foreign, 'sentinel.txt'), 'keep')
   const script = fileURLToPath(new URL('../scripts/host-matrix.mjs', import.meta.url))
-  const result = spawnSync(process.execPath, [script, '--host', '0.3.0-rc.2', '--dir', foreign, '--no-install'], {
+  const result = spawnSync(process.execPath, [script, '--host', '0.3.0-rc.3', '--dir', foreign, '--no-install'], {
     encoding: 'utf8',
     windowsHide: true,
     timeout: 30000,

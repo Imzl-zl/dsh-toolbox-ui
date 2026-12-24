@@ -8,10 +8,10 @@
 //   · 各腿必须能并行、互不影响，且**跑在真实安装出来的依赖树**上（junction 复用会掩盖解析问题）。
 //
 // 用法：
-//   node scripts/host-matrix.mjs --host 0.2.2-rc.4
-//   node scripts/host-matrix.mjs --host 0.2.2-rc.5 --dir D:/tmp/matrix-rc5 --no-install
-//   node scripts/host-matrix.mjs --host 0.3.0-rc.4 --keep        # 保留安装树（排障用）
-//   node scripts/host-matrix.mjs --host 0.3.0-rc.4 --artifact ./dsh-toolbox-ui-2.0.5.tgz
+//   node scripts/host-matrix.mjs --host 0.3.0-rc.3
+//   node scripts/host-matrix.mjs --host 0.3.0-rc.5 --dir D:/tmp/matrix-rc5 --no-install
+//   node scripts/host-matrix.mjs --host 0.4.0-alpha.1 --keep        # 保留安装树（排障用）
+//   node scripts/host-matrix.mjs --host 0.3.0-rc.5 --artifact ./dsh-toolbox-ui-2.1.0.tgz
 //
 // 不传 --dir 时每次用 mkdtemp 创建独占临时树，仅成功后清理本次创建且归属校验通过的叶目录。
 // --dir 指向的外部目录始终保留；非空目录只有在带匹配归属标记、同一宿主组合且已有真实
@@ -70,7 +70,7 @@ function run(command, args, options = {}) {
 const args = parseArgs(process.argv.slice(2))
 async function main() {
   const host = args.host
-  if (!host) throw new Error('必须给 --host <版本>（例如 0.2.2-rc.4 或 0.3.0-rc.4）')
+  if (!host) throw new Error('必须给 --host <版本>（例如 0.3.0-rc.3、0.3.0-rc.5 或 0.4.0-alpha.1）')
   const preset = HOSTS[host]
   if (!preset) throw new Error(`未知宿主版本 ${host}；已知：${Object.keys(HOSTS).join(' / ')}`)
   const cordis = args.cordis ?? preset.cordis
@@ -119,8 +119,8 @@ async function main() {
       await cp(join(ROOT, name), join(session.path, name), { recursive: true, force: true })
     }
     // package.json：把开发基线的版本换成这一腿的目标版本（其余字段原样），并把 `files` 之外的东西
-    // 也带上——测试要读它来断言窗口与脚本。依赖面的规则（哪些宿主包、哪些执行器、哪些要删）
-    // 只有一份，在 `scripts/host-presets.mjs` 的 `matrixDevDependencies` 里。
+    // 也带上——测试要读它来断言窗口与脚本。所有 dsh-* 如何钉到本腿的规则只有一份，
+    // 在 `scripts/host-presets.mjs` 的 `matrixDevDependencies` 里。
     const manifest = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'))
     manifest.devDependencies = matrixDevDependencies(manifest.devDependencies, host)
     manifest.devDependencies['@deepseek-ai/cordis'] = cordis

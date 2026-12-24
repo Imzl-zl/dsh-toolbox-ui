@@ -19,10 +19,6 @@ import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
 
 const checkout = fileURLToPath(new URL('..', import.meta.url))
 const SKIP_03 = legSkipReason('0.3', '整条契约属于 0.3：per-agent tools.restrict 继承层隐藏、dsh-tool-registry-native 的注册声明与 0.3 AgentLoop 事件形状')
-const nativeRootModule = SKIP_03 ? null : await import('@deepseek-ai/dsh-tool-registry-native')
-const SKIP_NATIVE_ALLOW = SKIP_03 || (nativeRootModule?.Config === undefined
-  ? '当前安装的 @deepseek-ai/dsh-tool-registry-native 未导出 Config（root allow 过滤自 0.3.0-rc.3 起引入）'
-  : false)
 const PROJECT_FIXTURE = `
 process.stdin.setEncoding('utf8')
 let buffer = ''
@@ -358,7 +354,7 @@ async function teardown(t, fixture, dir) {
   })
 }
 
-test('0.3 Native：Chat 式 root allow + complete persona 不因按需 policy 隐藏工具，也不伪造搜索入口', { skip: SKIP_NATIVE_ALLOW }, async (t) => {
+test('0.3 Native：Chat 式 root allow + complete persona 不因按需 policy 隐藏工具，也不伪造搜索入口', { skip: SKIP_03 }, async (t) => {
   const dir = await mkdtemp(join(process.cwd(), '.tmp-native-chat-'))
   const adapter = new MockAdapter([textResponse('one'), textResponse('two')])
   const fixture = await compose({
@@ -385,7 +381,7 @@ test('0.3 Native：Chat 式 root allow + complete persona 不因按需 policy �
   assert.equal(manager.toolSearchRuntime.nativeDeferralFor(fixture.agent)?.entryUnavailable, true, '运行时应标记搜索入口不可用')
 })
 
-test('0.3 Native：root allow 空数组排除全部工具时既不发送目录也不添加本插件限制', { skip: SKIP_NATIVE_ALLOW }, async (t) => {
+test('0.3 Native：root allow 空数组排除全部工具时既不发送目录也不添加本插件限制', { skip: SKIP_03 }, async (t) => {
   const dir = await mkdtemp(join(process.cwd(), '.tmp-native-empty-allow-'))
   const adapter = new MockAdapter([textResponse('done')])
   const fixture = await compose({
@@ -440,7 +436,7 @@ test('0.3 Native：允许 tool_search 与目标工具的 root 上，按需发现
   assert.ok(JSON.stringify(call.message.content).includes('web_search'))
 })
 
-test('0.3 Native：root 明确排除的按需工具不返回参数、不进入发现集，也不出现在提示词', { skip: SKIP_NATIVE_ALLOW }, async (t) => {
+test('0.3 Native：root 明确排除的按需工具不返回参数、不进入发现集，也不出现在提示词', { skip: SKIP_03 }, async (t) => {
   const dir = await mkdtemp(join(process.cwd(), '.tmp-native-root-excluded-'))
   const adapter = new MockAdapter([
     toolCallResponse('search', 'tool_search', { query: 'select:web_search' }),
@@ -491,7 +487,7 @@ test('0.3 Native：搜索入口被占用时保护名单与面板状态使用实�
   assert.equal(view.tools.find((row) => row.name === 'run_code')?.protected ?? false, false, 'run_code 未注册时不虚构行')
 })
 
-test('0.3 Native：热切预设改变 root allow 后旧准入证据立即失效，不解除其他限制', { skip: SKIP_NATIVE_ALLOW }, async (t) => {
+test('0.3 Native：热切预设改变 root allow 后旧准入证据立即失效，不解除其他限制', { skip: SKIP_03 }, async (t) => {
   const dir = await mkdtemp(join(process.cwd(), '.tmp-native-switch-preset-'))
   const adapter = new MockAdapter([
     textResponse('one'),
@@ -575,7 +571,7 @@ test('0.3 Native：过滤型 root 下项目 MCP 注册与撤销收敛且允许�
   assert.ok(changes > 0)
 })
 
-test('0.3 Native：过滤型 root 明确排除的项目 MCP 不进入搜索与发现', { skip: SKIP_NATIVE_ALLOW }, async (t) => {
+test('0.3 Native：过滤型 root 明确排除的项目 MCP 不进入搜索与发现', { skip: SKIP_03 }, async (t) => {
   const dir = await mkdtemp(join(process.cwd(), '.tmp-native-project-denied-'))
   const adapter = new MockAdapter([
     toolCallResponse('search', 'tool_search', { query: 'select:mcp__demo__echo' }),
@@ -593,7 +589,7 @@ test('0.3 Native：过滤型 root 明确排除的项目 MCP 不进入搜索与�
   assertNotDisclosed(fixture.agent, 'mcp__demo__echo')
 })
 
-test('0.3 Native：Agent 自身 root 收紧后搜索与发现立即遵守新准入', { skip: SKIP_NATIVE_ALLOW }, async (t) => {
+test('0.3 Native：Agent 自身 root 收紧后搜索与发现立即遵守新准入', { skip: SKIP_03 }, async (t) => {
   const dir = await mkdtemp(join(process.cwd(), '.tmp-native-agent-root-'))
   const adapter = new MockAdapter([
     textResponse('first'),

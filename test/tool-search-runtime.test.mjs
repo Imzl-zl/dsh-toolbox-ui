@@ -979,6 +979,106 @@ test('声明里同时有 run_code 与真实工具：仍按 ptc 处理（0.3 不�
   }
 })
 
+test('PTC 搜索入口准入读取兼容 0.4 的 getRegistration 公开名', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, ptcRuntime: PTC_RUNTIME })
+  try {
+    const read = fixture.ctx.tools.registered
+    fixture.ctx.tools.registered = undefined
+    fixture.ctx.tools.getRegistration = read
+    const result = await assemble(fixture, ptcAssembly(fixture))
+    const catalog = result.sections.find((section) => section.name === 'tool-search:catalog')
+    assert.ok(catalog, 'getRegistration 存在时 PTC 不能因旧名字缺席而把整个搜索面判成不可用')
+    assert.ok(catalog.text.includes('tool_0'))
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('裁手册与签名：以宿主 0.4 原文为准，不依赖未导出的 projectBindingSchema', async () => {
+  const parameters = {
+    type: 'object',
+    properties: {
+      sandbox_permissions: { type: 'string' },
+      justification: { type: 'string' },
+      path: { type: 'string' },
+    },
+    required: ['sandbox_permissions', 'justification'],
+  }
+  const project = (definition) => {
+    if (definition.parameters === null || typeof definition.parameters !== 'object') return {
+      name: definition.name,
+      description: definition.description,
+      parameters: definition.parameters,
+    }
+    const properties = { ...(definition.parameters.properties ?? {}) }
+    delete properties.sandbox_permissions
+    delete properties.justification
+    const required = (definition.parameters.required ?? []).filter((name) =>
+      name !== 'sandbox_permissions' && name !== 'justification')
+    const next = { ...definition.parameters, properties }
+    if (required.length > 0) next.required = required
+    else delete next.required
+    return { name: definition.name, description: definition.description, parameters: next }
+  }
+  const typeOf = rendererModule.jsonSchemaToTs
+  const renderSectioned = (list) => {
+    const preamble = ['Program-only SDK bindings:', '', '```ts', 'type JsonValue = unknown', '```'].join('\n')
+    const tools = [...list]
+      .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
+      .map((entry) => [
+        `Available \`run_code\` tool \`${entry.name}\`:`,
+        '',
+        entry.description,
+        '```ts',
+        `tools.${entry.name}: (args: ${typeOf(entry.parameters)}) => Promise<${typeOf(entry.output)}>`,
+        '```',
+      ].join('\n'))
+    return [preamble, ...tools].join('\n\n')
+  }
+  const hostRenderer = {
+    renderToolsSdk: renderSectioned,
+    jsonSchemaToTs: rendererModule.jsonSchemaToTs,
+  }
+  const schemas = [
+    { name: 'resident_probe', description: 'resident', parameters, output: { type: 'object', properties: {} } },
+    { name: 'mcp__jshook__tool_0', description: 'deferred', parameters, output: { type: 'object', properties: {} } },
+  ]
+  const fixture = createFixture({
+    schemas,
+    config: DEFER_CONFIG,
+    ptcRuntime: { ...PTC_RUNTIME, sandboxMode: 'workspace-write' },
+    loaderModule: hostRenderer,
+  })
+  try {
+    const projected = (entry) => ({ ...project(entry), output: entry.output })
+    const hostText = renderSectioned(
+      fixture.visibleSchemas().filter((entry) => entry.name !== 'run_code').map(projected),
+    )
+    const result = await assemble(fixture, {
+      tools: [{ name: 'run_code' }],
+      sections: [{ name: 'tools:sdk', text: hostText }],
+    })
+    const kept = fixture.visibleSchemas()
+      .filter((entry) => entry.name !== 'run_code' && !entry.name.startsWith('mcp__jshook__'))
+      .map(projected)
+    assert.equal(sdkTextOf(result), renderSectioned(kept), '裁剪结果必须直接保留宿主已投影的原文')
+    assert.equal(sdkTextOf(result).includes('sandbox_permissions'), false)
+    assert.equal(sdkTextOf(result).includes('justification'), false)
+    const toolStep = { agent: fixture.agent, declarations: [{ name: 'run_code' }] }
+    const searched = await fixture.registered.get('tool_search').execute(
+      { query: 'select:mcp__jshook__tool_0' },
+      { agent: fixture.agent, toolStep },
+    )
+    const signature = searched.matches[0].signature
+    assert.equal(typeof signature, 'string')
+    assert.ok(signature.includes('path'))
+    assert.equal(signature.includes('sandbox_permissions'), false, '签名必须跟随宿主实际隐藏的内层字段')
+    assert.equal(signature.includes('justification'), false)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
 test('ptc 模式：必须启用（把 inert 判据写成"非 native"会在这里红）', async () => {
   // 这条是 S6 的护栏：正确判据是"只有 both 才 inert"。写成 `mode !== 'native'` 会让 PTC
   // 会话连目录/引导/守卫都没有——那等于把这个功能最大的受益面关掉。
@@ -1011,7 +1111,11 @@ test('裁手册：已发现的工具进入独立增量段，基础手册保持�
     assert.equal(discovered.order, 5001)
     assert.equal(discovered.interpolate, false)
     assert.ok(discovered.text.includes('mcp__jshook__tool_3'))
-    assert.ok(discovered.text.includes('interface ToolArgsMap {'))
+    assert.ok(
+      discovered.text.includes('interface ToolArgsMap {')
+        || discovered.text.includes('Available `run_code` tool `mcp__jshook__tool_3`:'),
+      '单工具段必须保留宿主当前版本的声明结构',
+    )
     assert.equal(result.sections.some((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_4'), false)
   } finally {
     fixture.cleanup()
@@ -1029,14 +1133,23 @@ test('裁手册：单工具片段提取不受支持时回退单段裁剪并记�
     ptcRuntime: PTC_RUNTIME,
     loaderModule: nonTsSingle,
   })
+  const sectioned = fixture.hostSdkText().includes('Available `run_code` tool `')
   try {
     await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
     const result = await assemble(fixture, ptcAssembly(fixture))
-    const base = sdkTextOf(result)
-    assert.ok(base.includes('mcp__jshook__tool_3'), '回退到单段裁剪后已发现工具仍留在手册里')
-    assert.equal(base.includes('mcp__jshook__tool_4'), false)
-    assert.equal(result.sections.some((section) => section.name.startsWith('tools:sdk:discovered:')), false, '回退模式不得产出半截增量段')
-    assert.ok(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'), '回退必须记录一次诊断')
+    if (sectioned) {
+      const discovered = result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
+      assert.ok(discovered?.text, '0.4 权威原文拆段不依赖单工具重渲染，应产出增量段')
+      assert.equal(sdkTextOf(result).includes('mcp__jshook__tool_3'), false)
+      assert.equal(sdkTextOf(result).includes('mcp__jshook__tool_4'), false)
+      assert.equal(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'), false)
+    } else {
+      const base = sdkTextOf(result)
+      assert.ok(base.includes('mcp__jshook__tool_3'), '回退到单段裁剪后已发现工具仍留在手册里')
+      assert.equal(base.includes('mcp__jshook__tool_4'), false)
+      assert.equal(result.sections.some((section) => section.name.startsWith('tools:sdk:discovered:')), false, '回退模式不得产出半截增量段')
+      assert.ok(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'), '回退必须记录一次诊断')
+    }
   } finally {
     fixture.cleanup()
   }
@@ -1057,11 +1170,13 @@ test('0.3 单工具片段缓存：同一 revision 的重复组装不重复渲染
     ptcRuntime: PTC_RUNTIME,
     loaderModule: counting,
   })
+  const sectioned = fixture.hostSdkText().includes('Available `run_code` tool `')
   try {
     await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
     await assemble(fixture, ptcAssembly(fixture))
     const afterFirst = singleCalls.length
-    assert.ok(afterFirst >= 1, '首次组装必须渲染单工具')
+    if (sectioned) assert.equal(afterFirst, 0, '0.4 直接拆权威原文，不得重渲染单工具')
+    else assert.ok(afterFirst >= 1, '首次组装必须渲染单工具')
     const firstSection = (await assemble(fixture, ptcAssembly(fixture)))
       .sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
     assert.ok(firstSection)
@@ -1079,6 +1194,7 @@ test('裁手册：requireDiscovery=false 时仍撤回已提交的单工具 SDK �
     ptcRuntime: PTC_RUNTIME,
     projections,
   })
+  const sectioned = fixture.hostSdkText().includes('Available `run_code` tool `')
   try {
     await fixture.cleanup.ready
     await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
@@ -1118,6 +1234,7 @@ test('裁手册：split-unsupported 回退单段时仍撤回已提交的单工�
     loaderModule: mutableRenderer,
     projections,
   })
+  const sectioned = fixture.hostSdkText().includes('Available `run_code` tool `')
   try {
     await fixture.cleanup.ready
     await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
@@ -1125,21 +1242,28 @@ test('裁手册：split-unsupported 回退单段时仍撤回已提交的单工�
       { name: 'tools:sdk:discovered:mcp__jshook__tool_3', order: 5001, text: 'old discovered section' },
     ], 1))
     const result = await assemble(fixture, ptcAssembly(fixture))
-    const base = sdkTextOf(result)
-    assert.ok(base.includes('mcp__jshook__tool_3'), '回退单段后已发现工具留在基础手册里')
-    assert.equal(base.includes('mcp__jshook__tool_4'), false)
-    const withdrawal = result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
-    assert.ok(withdrawal, '回退单段时必须显式撤回旧的单工具 SDK 段')
-    assert.equal(withdrawal.text, '')
-    assert.equal(
-      withdrawal.replacement,
-      'The SDK binding for "mcp__jshook__tool_3" is now included in the base tools:sdk section; call it directly.',
-    )
-    const liveDiscovered = result.sections.filter(
-      (section) => section.name.startsWith('tools:sdk:discovered:') && section.text.trim() !== '',
-    )
-    assert.deepEqual(liveDiscovered, [], '旧单工具段不得与回退后的单段基础声明双份共存')
-    assert.ok(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'))
+    if (sectioned) {
+      const live = result.sections.filter((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3').at(-1)
+      assert.ok(live?.text, '0.4 拆段成功时应保留新的单工具段')
+      assert.equal(sdkTextOf(result).includes('mcp__jshook__tool_3'), false)
+      assert.equal(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'), false)
+    } else {
+      const base = sdkTextOf(result)
+      assert.ok(base.includes('mcp__jshook__tool_3'), '回退单段后已发现工具留在基础手册里')
+      assert.equal(base.includes('mcp__jshook__tool_4'), false)
+      const withdrawal = result.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
+      assert.ok(withdrawal, '回退单段时必须显式撤回旧的单工具 SDK 段')
+      assert.equal(withdrawal.text, '')
+      assert.equal(
+        withdrawal.replacement,
+        'The SDK binding for "mcp__jshook__tool_3" is now included in the base tools:sdk section; call it directly.',
+      )
+      const liveDiscovered = result.sections.filter(
+        (section) => section.name.startsWith('tools:sdk:discovered:') && section.text.trim() !== '',
+      )
+      assert.deepEqual(liveDiscovered, [], '旧单工具段不得与回退后的单段基础声明双份共存')
+      assert.ok(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'))
+    }
   } finally {
     fixture.cleanup()
   }
@@ -1191,9 +1315,30 @@ test('0.3 SDK 拆段缓存：稳态与连续发现只渲染新增单工具，rev
     ptcRuntime: PTC_RUNTIME,
     loaderModule: counting,
   })
+  const sectioned = fixture.hostSdkText().includes('Available `run_code` tool `')
   try {
     await assemble(fixture, ptcAssembly(fixture))
     const baseline = rendered.length
+    if (sectioned) {
+      assert.equal(baseline, 0, '0.4 从权威原文拆段，不调用 SDK 渲染器')
+      const search = fixture.registered.get('tool_search')
+      await search.execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+      const discovered = await assemble(fixture, ptcAssembly(fixture))
+      assert.ok(discovered.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')?.text)
+      assert.equal(rendered.length, 0)
+      await search.execute({ query: 'select:mcp__jshook__tool_4' }, { agent: fixture.agent })
+      const more = await assemble(fixture, ptcAssembly(fixture))
+      assert.ok(more.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_4')?.text)
+      assert.equal(rendered.length, 0)
+      fixture.setSchemas(fixture.visibleSchemas().map((entry) => (
+        entry.name === 'mcp__jshook__tool_0' ? { ...entry, description: 'revised capability description' } : entry
+      )))
+      const rebuilt = await assemble(fixture, ptcAssembly(fixture))
+      assert.ok(rebuilt.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')?.text)
+      assert.ok(rebuilt.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_4')?.text)
+      assert.equal(rendered.length, 0)
+      return
+    }
     assert.equal(baseline, 2, '首次组装只渲染全集与基础段各一次')
     await assemble(fixture, ptcAssembly(fixture))
     assert.equal(rendered.length, baseline, '稳态重复组装不得再调用 render')
@@ -1294,9 +1439,20 @@ test('0.3 SDK 缓存：split-unsupported 回退单段路径稳态零渲染且不
     ptcRuntime: PTC_RUNTIME,
     loaderModule: unsupportedRenderer,
   })
+  const sectioned = fixture.hostSdkText().includes('Available `run_code` tool `')
   try {
     await fixture.registered.get('tool_search').execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
     const first = await assemble(fixture, ptcAssembly(fixture))
+    if (sectioned) {
+      const live = first.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')
+      assert.ok(live?.text, '0.4 直接拆权威原文，不应进入 legacy 单段回退')
+      assert.equal(sdkTextOf(first).includes('mcp__jshook__tool_3'), false)
+      assert.equal(rendered.length, 0)
+      const second = await assemble(fixture, ptcAssembly(fixture))
+      assert.ok(second.sections.find((section) => section.name === 'tools:sdk:discovered:mcp__jshook__tool_3')?.text)
+      assert.equal(rendered.length, 0)
+      return
+    }
     const base = sdkTextOf(first)
     assert.ok(base.includes('mcp__jshook__tool_3'), '回退单段保留已发现工具')
     assert.equal(base.includes('mcp__jshook__tool_4'), false)

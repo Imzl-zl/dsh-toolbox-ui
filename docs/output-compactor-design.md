@@ -262,7 +262,7 @@ scripts/
 
 | 场景 | 行为 |
 |---|---|
-| DSH `0.2.2-rc.4` / `0.2.2-rc.5` / `0.3.0-rc.4` | 按结构化 `value` 形状动态判定，不写版本号分支；`tools/post-execute` 在两代宿主契约一致，宿主矩阵三腿共用一套适配 |
+| DSH `0.3.0-rc.3` / `0.3.0-rc.5` / `0.4.0-alpha.1` | 按结构化 `value` 形状动态判定，不写版本号分支；`tools/post-execute` 与输出形状在三条宿主腿上一致，宿主矩阵共用一套适配 |
 | 非零退出码 | 保留原 `exitCode` 与 `[exit code: N]`，不转成 `isError: true` |
 | 超时 / 取消 / 信号 / 沙箱拒绝 / 流截断 | 全部直接 bypass，保留原 spill 路径与提示 |
 | 后台 job / 远程执行主机 / 未知 shell 工具 | 首版全部 bypass |
@@ -330,7 +330,7 @@ scripts/
   - Git（3）：`git-diff-v1`（≤2 KB 小 diff 保留、lockfile 单行折叠、大 hunk 保留全部路径/hunk 头/精确增删数）、`git-log-v1`、`git-status-v1`；
   - 类型与静态检查（4）：`tsc-v1`、`eslint-v1`、`ruff-v1`、`cargo-check-v1`。
 - **实测体积与性能**：`lib/compactor/core.wasm` **209,301 bytes**（纯 Rust、零 `regex`），60.9 KB 样本延迟 **p50 1.78 ms / p95 2.90 ms**；`@deepseek-ai/dsh-token-meter` 真实 CLI 样本（含召回提示行）全部正净收益（核心高频项节省 **46%–88%**）。
-- **全量校验**：`cargo test`（36/36）、`npm test`（1,533/1,533）、`host-matrix` `0.3.0-rc.2` 与 `0.3.0-rc.4` 全绿。
+- **全量校验**：`cargo test`（69/69）、`npm test`（1,548/1,548）、`wasm:check` / `client:check` / `contract:check` 全绿；同一个 `npm pack` tgz 在 `host-matrix` 的 `0.3.0-rc.3`、`0.3.0-rc.5`、`0.4.0-alpha.1` 三条隔离腿上各跑出 1,548/1,548、0 skip。
 
 ### 9.2 本机真实会话分布与源码对照核查
 

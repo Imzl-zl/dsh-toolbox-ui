@@ -31,3 +31,5 @@ The maintainer explicitly confirmed on 2026-12-23 to drop `0.2.x` support and na
 - Benefit: new capabilities (`lib/compactor/*`) directly consume `0.3` host primitives (`dshPath`, `dshCachePath`, `TypertRemoteService`, `dsh-tool-registry-*`) without legacy fallback branches.
 - Benefit: CI host matrix verifies both ends of the `0.3` window (`0.3.0-rc.2` and `0.3.0-rc.4`) cleanly.
 - Cost: DSH `0.2.x` hosts are rejected at install/compatibility check time and stay on `2.1.0`.
+
+Superseded on the supported host and Cordis/Loader version window by [0023-support-dsh-rc3-through-04-alpha.md](0023-support-dsh-rc3-through-04-alpha.md).

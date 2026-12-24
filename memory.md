@@ -2,12 +2,13 @@
 
 ## 当前基线
 
-- 当前分支为 `main`，发布版本 `v2.1.0`（提交 `6a414d6`）。
-- 支持窗口为 `>=0.2.2-rc.4 <0.4.0`；同一份包覆盖 `0.2.2-rc.4`、`0.2.2-rc.5` 与 `0.3.0-rc.4`，矩阵清单在 `scripts/host-presets.mjs` 和 CI 中。
-- v2.1.0 包含 MCP 服务器说明按需加载、项目 MCP 资源工具归属修复、项目 deferred 工具首轮隐藏和 Health Vietnam 目录项；用户可见变化见 [v2.1.0 发布说明](.github/release-notes/v2.1.0.md)。
-- MCP 说明按需加载只适用于 DSH 0.3；PTC 同程序发现并调用时，说明会在下一次顶层请求才进入提示词。当前边界见 [MCP 说明按需加载 ADR](docs/adr/0019-mcp-instruction-deferral.md)。
+- 开发分支为 `feat/dsh-04-alpha-compat`，基线叠在未合并的 PR #43 `feat/output-compactor`（`2599977`）上；主工作树 `main` 未修改。
+- 支持窗口为 `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；开发基线与 lockfile 为 `0.4.0-alpha.1`，矩阵清单在 `scripts/host-presets.mjs` 和 CI 中，覆盖 `0.3.0-rc.3`、`0.3.0-rc.5`、`0.4.0-alpha.1`。决策见 [ADR 0023](docs/adr/0023-support-dsh-rc3-through-04-alpha.md)。
+- 0.4-alpha 契约适配按能力探测：`getRegistration()/registered()`、两种 `renderToolsSdk` 布局、可选 `projectBindingSchema`、`assistant/attempt` 的 finish-closed usage 折叠；关联服务先取 `remote:<ns>` 再兼容旧点号名。
+- 验证状态：`cargo test` 69/69；`wasm:check` / `client:check` / `contract:check` 通过；`npm test` 1,548/1,548；同一个 `npm pack` tgz（96 files / 1,088,622 B，SHA-256 `1fdd94eb864529264b551fbe084a641a7b9dfd87220c2c1121713981041e9d26`）在三条矩阵腿各 1,548/1,548、0 skip。
+- 工具清单快照保留历史发行证据（8 个标签、102 个工具名）：rc.3/rc.5 仍含 `ralph`/`workflow`/`structured_output`，alpha.1 删除它们并把 `change_host`/`list_host` 迁到 `@deepseek-ai/dsh-exec-host-policy`；因此当前 UI 名册不删旧名。
 
 ## 工作树与历史
 
-- 当前工作树包含本次协作文件迁移产生的未提交改动，尚未提交或推送。
+- 本轮改动仍未提交、未推送；PR #43 开始时为 OPEN，因此没有直接改动 `main` 或 `feat/output-compactor`。
 - `.tasks/` 中的任务状态和提示词是历史流水，不作为当前交接真源；当前状态以本文件、代码、CI 和发布说明为准。

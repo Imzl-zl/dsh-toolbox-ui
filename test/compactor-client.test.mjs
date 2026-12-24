@@ -220,7 +220,7 @@ test('apply() wires remotes.compactor to remote.outputCompactor and degrades cle
       },
     },
     get(name) {
-      if (name === 'remote.outputCompactor' && includeCompactor) return fakeCompactorSvc
+      if (name === 'remote:outputCompactor' && includeCompactor) return fakeCompactorSvc
       return undefined
     },
     effect(factory) { factory(); return () => {} },
