@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde_json::json;
 
 use crate::ansi::clean_terminal_text;
@@ -24,6 +26,7 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
     let lines: Vec<&str> = clean.lines().collect();
 
     let mut msbuild_items: Vec<DiagnosticItem> = Vec::new();
+    let mut msbuild_seen: HashSet<(String, Option<usize>, Option<usize>, String, Option<String>, String)> = HashSet::new();
     let mut msbuild_warnings: Option<usize> = None;
     let mut msbuild_errors: Option<usize> = None;
     let mut saw_msbuild_result = false;
@@ -38,7 +41,15 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
         } else if let Some(e) = parse_msbuild_summary_count(t, "Error(s)") {
             msbuild_errors = Some(e);
         } else if let Some(diag) = parse_msbuild_diag(line) {
-            if !msbuild_items.contains(&diag) {
+            let key = (
+                diag.file.clone(),
+                diag.line,
+                diag.col,
+                diag.severity.clone(),
+                diag.code.clone(),
+                diag.message.clone(),
+            );
+            if msbuild_seen.insert(key) {
                 msbuild_items.push(diag);
             }
         }
@@ -48,8 +59,19 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
         let errors = msbuild_items.iter().filter(|d| d.severity == "error").count();
         let warnings = msbuild_items.iter().filter(|d| d.severity == "warning").count();
         if let Some(exp_e) = msbuild_errors {
-            if exp_e > 0 && errors == 0 {
-                return TransformResponse::keep(&request.filter, "msbuild-unparsed-errors");
+            if exp_e != errors {
+                return TransformResponse::keep(
+                    &request.filter,
+                    format!("msbuild-error-count-mismatch:declared={exp_e},parsed={errors}"),
+                );
+            }
+        }
+        if let Some(exp_w) = msbuild_warnings {
+            if exp_w != warnings {
+                return TransformResponse::keep(
+                    &request.filter,
+                    format!("msbuild-warning-count-mismatch:declared={exp_w},parsed={warnings}"),
+                );
             }
         }
         let header = format!("dotnet-build: {errors} errors, {warnings} warnings");
@@ -85,6 +107,20 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
             if diag.severity == "error" || diag.severity == "warning" {
                 items.push(diag);
             }
+            continue;
+        }
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.contains("undefined reference")
+            || lower.starts_with("ld:")
+            || lower.contains("collect2: error:")
+            || lower.starts_with("cmake error")
+            || lower.starts_with("make: ***")
+            || lower.starts_with("ninja: build stopped")
+            || lower.starts_with("clang: error:")
+            || lower.starts_with("gcc: error:")
+        {
+            return TransformResponse::keep(&request.filter, "unparsed-linker-or-build-error");
         }
     }
 

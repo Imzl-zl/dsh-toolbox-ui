@@ -45,8 +45,15 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
 
     for &raw in &lines {
         let t = raw.trim();
-        if t.is_empty() || is_box_or_rule(t) {
-            in_diag = false;
+        if in_diag {
+            if t.is_empty() {
+                in_diag = false;
+                continue;
+            }
+            diag_lines.push(t.to_string());
+            if t.starts_with("╵") {
+                in_diag = false;
+            }
             continue;
         }
         if t.starts_with("Error:") || t.starts_with("Warning:") || t.starts_with("╷") || t.starts_with("│ Error:") || t.starts_with("│ Warning:") {
@@ -54,12 +61,11 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
             diag_lines.push(t.to_string());
             continue;
         }
-        if in_diag {
-            diag_lines.push(t.to_string());
-            if t.starts_with("╵") {
-                in_diag = false;
-            }
+        if t.is_empty() || is_box_or_rule(t) {
             continue;
+        }
+        if t.starts_with("Changes to Outputs:") {
+            return TransformResponse::keep(&request.filter, "terraform-output-changes-preserved");
         }
         if t.starts_with("Plan: ") || t.starts_with("No changes.") {
             summary_lines.push(t.to_string());
@@ -69,6 +75,7 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
             && (t.contains(" will be ")
                 || t.contains(" must be ")
                 || t.contains(" has changed")
+                || t.contains(" has been ")
                 || t.contains(" will be read"))
         {
             actions.push(t.to_string());
@@ -83,6 +90,9 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
 
     if summary_lines.is_empty() && actions.is_empty() && diag_lines.is_empty() {
         return TransformResponse::keep(&request.filter, "no-terraform-summary");
+    }
+    if summary_lines.iter().any(|s| s.starts_with("Plan: ") && !s.starts_with("Plan: 0 to add, 0 to change, 0 to destroy")) && actions.is_empty() {
+        return TransformResponse::keep(&request.filter, "terraform-plan-missing-actions");
     }
 
     let mut out = String::new();

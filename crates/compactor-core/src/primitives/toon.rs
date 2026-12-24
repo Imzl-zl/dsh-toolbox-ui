@@ -1,4 +1,4 @@
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 
 const MIN_TABLE_ROWS: usize = 3;
 const MIN_TABLE_COLS: usize = 2;
@@ -29,6 +29,53 @@ fn encode_key(key: &str, out: &mut String) {
     }
 }
 
+fn looks_like_json_number(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    let mut i = 0usize;
+    if bytes[i] == b'-' {
+        i += 1;
+        if i >= bytes.len() {
+            return false;
+        }
+    }
+    if bytes[i] == b'0' {
+        i += 1;
+    } else if bytes[i].is_ascii_digit() {
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+    } else {
+        return false;
+    }
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        let frac_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == frac_start {
+            return false;
+        }
+    }
+    if i < bytes.len() && (bytes[i] == b'e' || bytes[i] == b'E') {
+        i += 1;
+        if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
+            i += 1;
+        }
+        let exp_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == exp_start {
+            return false;
+        }
+    }
+    i == bytes.len()
+}
+
 fn is_safe_unquoted_value_str(s: &str) -> bool {
     if s.is_empty() {
         return false;
@@ -41,7 +88,7 @@ fn is_safe_unquoted_value_str(s: &str) -> bool {
     if matches!(s, "null" | "true" | "false") {
         return false;
     }
-    if serde_json::from_str::<Number>(s).is_ok() {
+    if looks_like_json_number(s) {
         return false;
     }
     s.chars().all(|ch| {
@@ -66,6 +113,23 @@ fn encode_cell_value(val: &Value, out: &mut String) {
                 out.push_str(&compact);
             }
         }
+    }
+    #[test]
+    fn preserves_arbitrary_precision_integers_and_quotes_overflow_exponent_strings() {
+        let raw = r#"[
+            {"id":18446744073709551616,"exp":"1e400","note":"a"},
+            {"id":18446744073709551617,"exp":"-1e500","note":"b"},
+            {"id":18446744073709551618,"exp":"42","note":"c"}
+        ]"#;
+        let original: Value = serde_json::from_str(raw).unwrap();
+        let (encoded, _) = encode_toon(&original).expect("encode");
+        assert!(encoded.contains("18446744073709551616"));
+        assert!(encoded.contains("18446744073709551617"));
+        assert!(encoded.contains("18446744073709551618"));
+        assert!(encoded.contains("\"1e400\""));
+        assert!(encoded.contains("\"-1e500\""));
+        let decoded = decode_toon(&encoded).expect("decode");
+        assert_eq!(decoded, original);
     }
 }
 
@@ -208,6 +272,7 @@ pub fn encode_toon(value: &Value) -> Option<(String, ToonStats)> {
 
 #[cfg(test)]
 pub fn decode_toon(input: &str) -> Result<Value, String> {
+    use serde_json::Number;
     fn scan_json_string(s: &str) -> Result<(String, &str), String> {
         if !s.starts_with('"') {
             return Err(format!("expected quoted string at: {s}"));

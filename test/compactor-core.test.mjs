@@ -1003,6 +1003,7 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     ['uv run mypy src/', 'python-types-v1'],
     ['pyright src/', 'python-types-v1'],
     ['basedpyright src/', 'python-types-v1'],
+    ['python -m pyright src/', 'python-types-v1'],
     ['npx biome check .', 'js-lint-v1'],
     ['npx oxlint src/', 'js-lint-v1'],
     ['golangci-lint run ./...', 'go-diag-v1'],
@@ -1020,14 +1021,17 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     ['docker ps -a', 'docker-v1'],
     ['docker images', 'docker-v1'],
     ['docker compose ps', 'docker-v1'],
+    ['docker compose -f compose.prod.yml ps', 'docker-v1'],
     ['docker build -t myapp .', 'docker-v1'],
     ['kubectl get pods -A', 'kubectl-v1'],
+    ['kubectl -n prod get pods', 'kubectl-v1'],
     ['kubectl events -n prod', 'kubectl-v1'],
     ['helm list -A', 'kubectl-v1'],
     ['gh pr list --limit 20', 'gh-cli-v1'],
     ['gh pr checks 42', 'gh-cli-v1'],
     ['gh run list', 'gh-cli-v1'],
     ['terraform plan', 'terraform-v1'],
+    ['terraform -chdir=infra plan', 'terraform-v1'],
     ['cd D:\\repo && pytest -q', 'pytest-v1'],
     ['Set-Location app; $env:CI="1"; pnpm test', 'node-test-v1'],
     ['RUST_LOG=info cargo test --lib 2>&1', 'cargo-test-v1'],
@@ -1075,14 +1079,29 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
   assert.equal(matchCommandTemplate('pwsh', 'mvn test && echo done', withGeneric).filter, 'terminal-clean-v1')
   assert.equal(matchCommandTemplate('pwsh', 'pytest -q | Select-Object -Last 20', withGeneric).filter, 'terminal-clean-v1')
   assert.equal(matchCommandTemplate('job_output', undefined, withGeneric).filter, 'terminal-clean-v1')
-  assert.deepEqual(matchCommandTemplate('pwsh', 'cd app && pytest -q', withGeneric).filters, ['pytest-v1', 'terminal-clean-v1'])
+  assert.deepEqual(matchCommandTemplate('pwsh', 'cd app && pytest -q', withGeneric).filters, ['pytest-v1'])
   // With json-toon-v1 enabled: mcp__* and --json shell commands route to json-toon-v1, while file readers and read stay untouched!
   const withAll = [...SUPPORTED_FILTERS]
   assert.equal(matchCommandTemplate('mcp__github__list_prs', undefined, withAll).filter, 'json-toon-v1')
   assert.equal(matchCommandTemplate('pwsh', 'gh pr list --json number,title', withAll).filter, 'json-toon-v1')
   assert.equal(matchCommandTemplate('pwsh', 'kubectl get pods -o json', withAll).filter, 'json-toon-v1')
   assert.equal(matchCommandTemplate('read', 'data.json', withAll).matched, false)
-  for (const fileReadCmd of ['Get-Content README.md', 'cat src/index.js', 'cd app && head -n 50 a.txt', 'type foo.json', 'cat data.json; echo done']) {
+  // Bypass flags and unclosed quotes must stay bypassed even with terminal-clean-v1 + json-toon-v1 enabled!
+  for (const strictBypass of ['git status --porcelain', 'git diff --stat', 'pytest --help', 'pytest --collect-only', 'pytest "unclosed']) {
+    assert.equal(matchCommandTemplate('pwsh', strictBypass, withAll).matched, false, `must stay bypassed even with fallbacks: ${strictBypass}`)
+  }
+  for (const fileReadCmd of [
+    'Get-Content README.md',
+    '(Get-Content data.json)',
+    '& Get-Content data.json',
+    'Get-ChildItem *.json | Get-Content',
+    'cat src/index.js',
+    'LANG=C cat data.json',
+    'echo ok || cat data.json',
+    'cd app && head -n 50 a.txt',
+    'type foo.json',
+    'cat data.json; echo done',
+  ]) {
     assert.equal(isFileReadCommand(fileReadCmd), true, `should classify as file read: ${fileReadCmd}`)
     assert.equal(matchCommandTemplate('pwsh', fileReadCmd, withAll).matched, false, `must NEVER touch file reader: ${fileReadCmd}`)
   }
@@ -1163,4 +1182,113 @@ test('domain selectors slice test:, file:, hunk:, and commit: blocks cleanly per
   }, 'file:src/lib.rs')
   assert.equal(cargoCheckFileSlice.ok, true)
   assert.match(cargoCheckFileSlice.text, /error\[E0308\]/)
+
+  const gccStderrSlice = selectFromSidecar({
+    filter: 'native-build-v1',
+    originalStdout: '',
+    originalStderr: fixtures['native-build-v1'].stderr,
+    originalContent: `[stderr]\n${fixtures['native-build-v1'].stderr}`,
+  }, 'file:src/engine/parser.cpp')
+  assert.equal(gccStderrSlice.ok, true)
+  assert.match(gccStderrSlice.text, /cannot convert/)
+})
+
+test('audit regression: fail-closed invariants hold on MSBuild unparsed errors, Playwright noisy logs, Maven multi-module, Terraform diagnostics, Webpack 5 assets, and ESC+UTF8', () => {
+  const wasm = createWasmCompactor()
+  try {
+    // 1. MSBuild with unparsed project-level error must fail-closed (keep)
+    const msbuildPartial = wasm.transform({
+      filter: 'native-build-v1',
+      tool: 'pwsh',
+      stdout: 'C:\\repo\\Program.cs(14,9): error CS1002: ; expected [App.csproj]\nBuild FAILED.\n    0 Warning(s)\n    5 Error(s)\n',
+      stderr: '',
+      exitCode: 1,
+    })
+    assert.equal(msbuildPartial.decision, 'keep')
+
+    // 2. Playwright log mentioning "0 failed retries" before real "1 failed" must NOT drop the failure
+    const pwNoisy = wasm.transform({
+      filter: 'js-e2e-test-v1',
+      tool: 'pwsh',
+      stdout: 'Running 5 tests using 2 workers\n  0 failed retries before abort\n  1) [chromium] › a.spec.ts:5:1 › login fails\n    Error: boom\n\n  1 failed\n  4 passed (2.1s)\n',
+      stderr: '',
+      exitCode: 1,
+    })
+    assert.equal(pwNoisy.decision, 'replace')
+    assert.match(pwNoisy.streams.stdout, /playwright: 1 failed, 4 passed/)
+    assert.match(pwNoisy.streams.stdout, /login fails/)
+
+    // 3. Maven multi-module: failure in module A followed by passing module B must preserve module A failure
+    const mvnMulti = wasm.transform({
+      filter: 'jvm-test-v1',
+      tool: 'pwsh',
+      stdout: [
+        '[INFO] Running com.a.ModATest',
+        '[INFO] Results:',
+        '[ERROR] Failures:',
+        '[ERROR]   ModATest.broken:12 boom',
+        '[ERROR] Tests run: 5, Failures: 1, Errors: 0, Skipped: 0',
+        '[INFO] Running com.b.ModBTest',
+        '[INFO] Results:',
+        '[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0',
+        '[INFO] BUILD FAILURE',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 1,
+    })
+    assert.equal(mvnMulti.decision, 'replace')
+    assert.match(mvnMulti.streams.stdout, /maven-test: 1 failed/)
+    assert.match(mvnMulti.streams.stdout, /ModATest\.broken:12/)
+
+    // 4. Terraform diagnostic block with bare │ separator preserves location line
+    const tfErr = wasm.transform({
+      filter: 'terraform-v1',
+      tool: 'pwsh',
+      stdout: [
+        ...Array.from({ length: 8 }, (_, i) => `aws_s3_bucket.b_${i}: Refreshing state... [id=${i}]`),
+        '╷',
+        '│ Error: Invalid reference',
+        '│',
+        '│   on main.tf line 42, in resource "aws_instance" "web":',
+        '│   42:   ami = var.missing',
+        '╵',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 1,
+    })
+    assert.equal(tfErr.decision, 'replace')
+    assert.match(tfErr.streams.stdout, /on main\.tf line 42/)
+
+    // 5. Webpack 5 preserves asset bundle size lines
+    const wpOut = wasm.transform({
+      filter: 'web-build-v1',
+      tool: 'pwsh',
+      stdout: [
+        'asset main.a1b2c3.js 142 KiB [emitted] (name: main)',
+        'asset vendor.d4e5f6.js 512 KiB [emitted] (name: vendor)',
+        'orphan modules 240 KiB [orphan] 82 modules',
+        'runtime modules 2.1 KiB 6 modules',
+        'cacheable modules 840 KiB 190 modules',
+        'webpack 5.95.0 compiled successfully in 1840 ms',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(wpOut.decision, 'replace')
+    assert.match(wpOut.streams.stdout, /asset main\.a1b2c3\.js 142 KiB/)
+    assert.match(wpOut.streams.stdout, /asset vendor\.d4e5f6\.js 512 KiB/)
+
+    // 6. ESC followed by multibyte UTF-8 never panics WASM
+    const escUtf8 = wasm.transform({
+      filter: 'terminal-clean-v1',
+      tool: 'pwsh',
+      stdout: '\x1b中文测试\x1b🚀ok\n',
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(escUtf8.decision, 'replace')
+    assert.equal(escUtf8.streams.stdout, '文测试ok\n')
+  } finally {
+    wasm.dispose()
+  }
 })

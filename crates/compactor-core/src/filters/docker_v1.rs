@@ -92,25 +92,30 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
     let Some(combined) = combine_streams(request) else {
         return TransformResponse::keep(&request.filter, "empty-output");
     };
+
+    if !request.stdout.trim().is_empty() {
+        let clean_stdout = clean_terminal_text(&request.stdout);
+        let stdout_lines: Vec<&str> = clean_stdout.lines().collect();
+        if let Some(table) = parse_column_table(&stdout_lines, &["CONTAINER ID", "REPOSITORY", "NAME"]) {
+            let first_upper = table.headers[0].to_ascii_uppercase();
+            let prefix = if first_upper == "REPOSITORY" {
+                "docker-images"
+            } else {
+                "docker-ps"
+            };
+            let rendered = render_compact_table(prefix, &table);
+            return finish_replace(
+                request,
+                rendered,
+                request.stderr.clone(),
+                json!({ "kind": prefix, "rows": table.rows.len(), "columns": table.headers.len(), "lossless": true }),
+                Vec::new(),
+            );
+        }
+    }
+
     let clean = clean_terminal_text(&combined);
     let lines: Vec<&str> = clean.lines().collect();
-
-    if let Some(table) = parse_column_table(&lines, &["CONTAINER ID", "REPOSITORY", "NAME"]) {
-        let first_upper = table.headers[0].to_ascii_uppercase();
-        let prefix = if first_upper == "REPOSITORY" {
-            "docker-images"
-        } else {
-            "docker-ps"
-        };
-        let rendered = render_compact_table(prefix, &table);
-        return finish_replace(
-            request,
-            rendered,
-            String::new(),
-            json!({ "kind": prefix, "rows": table.rows.len(), "columns": table.headers.len(), "lossless": true }),
-            Vec::new(),
-        );
-    }
 
     if let Some(res) = try_docker_build(request, &lines) {
         return res;

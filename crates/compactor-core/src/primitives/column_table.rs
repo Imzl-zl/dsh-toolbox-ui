@@ -8,24 +8,27 @@ pub struct ColumnTable {
 pub fn split_multi_space_cells(line: &str) -> Vec<(usize, String)> {
     if line.contains('\t') {
         let mut out = Vec::new();
-        let mut offset = 0usize;
+        let mut char_offset = 0usize;
         for part in line.split('\t') {
             let trimmed = part.trim();
             if !trimmed.is_empty() {
-                out.push((offset, trimmed.to_string()));
+                out.push((char_offset, trimmed.to_string()));
             }
-            offset += part.len() + 1;
+            char_offset += part.chars().count() + 1;
         }
         return out;
     }
     let bytes = line.as_bytes();
     let mut out = Vec::new();
     let mut idx = 0usize;
+    let mut char_col = 0usize;
     while idx < bytes.len() && bytes[idx] == b' ' {
         idx += 1;
+        char_col += 1;
     }
     while idx < bytes.len() {
         let start = idx;
+        let start_col = char_col;
         let mut end = idx;
         while end < bytes.len() {
             if bytes[end] == b' ' {
@@ -39,15 +42,18 @@ pub fn split_multi_space_cells(line: &str) -> Vec<(usize, String)> {
                 end = sp;
                 continue;
             }
-            end += 1;
+            let ch = line[end..].chars().next().unwrap();
+            end += ch.len_utf8();
         }
         let cell = line[start..end].trim();
         if !cell.is_empty() {
-            out.push((start, cell.to_string()));
+            out.push((start_col, cell.to_string()));
         }
+        char_col += line[start..end].chars().count();
         idx = end;
         while idx < bytes.len() && bytes[idx] == b' ' {
             idx += 1;
+            char_col += 1;
         }
     }
     out

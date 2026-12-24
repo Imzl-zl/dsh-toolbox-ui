@@ -20,33 +20,58 @@ fn try_playwright(request: &TransformRequest, lines: &[&str]) -> Option<Transfor
     let mut skipped = 0usize;
     let mut flaky = 0usize;
     let mut saw_summary = false;
+    let mut in_tail_summary = false;
 
     for &line in lines.iter().rev() {
         let t = line.trim();
         if t.is_empty() {
+            if in_tail_summary {
+                break;
+            }
             continue;
         }
         if let Some((num, after)) = parse_usize_prefix(t) {
-            let word = after.split_whitespace().next().unwrap_or("");
+            let mut words = after.split_whitespace();
+            let word = words.next().unwrap_or("");
+            let tail_ok = match words.next() {
+                None => true,
+                Some(next_w) => next_w.starts_with('(') && next_w.ends_with(')'),
+            };
+            if !tail_ok {
+                if in_tail_summary {
+                    break;
+                }
+                continue;
+            }
             match word {
                 "failed" => {
                     failed = num;
                     saw_summary = true;
+                    in_tail_summary = true;
                 }
                 "passed" => {
                     passed = num;
                     saw_summary = true;
+                    in_tail_summary = true;
                 }
                 "skipped" => {
                     skipped = num;
                     saw_summary = true;
+                    in_tail_summary = true;
                 }
                 "flaky" => {
                     flaky = num;
                     saw_summary = true;
+                    in_tail_summary = true;
                 }
-                _ => {}
+                _ => {
+                    if in_tail_summary {
+                        break;
+                    }
+                }
             }
+        } else if in_tail_summary {
+            break;
         }
     }
     if !saw_summary {
@@ -168,7 +193,15 @@ fn try_mocha(request: &TransformRequest, lines: &[&str]) -> Option<TransformResp
     for (idx, &line) in lines.iter().enumerate() {
         let t = line.trim();
         if let Some((num, after)) = parse_usize_prefix(t) {
-            let word = after.split_whitespace().next().unwrap_or("");
+            let mut words = after.split_whitespace();
+            let word = words.next().unwrap_or("");
+            let rest_ok = match words.next() {
+                None => true,
+                Some(w) => w.starts_with('(') && w.ends_with(')') && words.next().is_none(),
+            };
+            if !rest_ok {
+                continue;
+            }
             match word {
                 "passing" => {
                     passing = num;

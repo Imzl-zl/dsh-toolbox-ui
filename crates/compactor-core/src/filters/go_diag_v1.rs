@@ -45,6 +45,15 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
     for &line in &lines {
         if let Some(diag) = parse_go_diag_line(line) {
             items.push(diag);
+            continue;
+        }
+        let t = line.trim();
+        if t.starts_with("go: ")
+            || t.starts_with("FAIL\t")
+            || t.contains("undefined reference")
+            || t.starts_with("cgo:")
+        {
+            return TransformResponse::keep(&request.filter, "unparsed-go-build-error");
         }
     }
 

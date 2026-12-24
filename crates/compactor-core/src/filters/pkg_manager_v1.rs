@@ -34,7 +34,6 @@ fn is_pkg_progress_noise(trimmed: &str) -> bool {
         "➤ YN0000: └",
         "   ━━━━━━━━━━━━━━━━",
         "━━━",
-        "|",
     ] {
         if trimmed.starts_with(prefix) {
             return true;

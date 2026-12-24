@@ -210,6 +210,13 @@ fn try_apply_nextest(request: &TransformRequest, clean_out: &str, clean_err: &st
         .rev()
         .find_map(|line| parse_nextest_summary(line))?;
     let (total_run, passed, failed, skipped) = summary;
+    let has_compiler_warnings = clean_err.lines().any(|l| {
+        let t = l.trim();
+        t.starts_with("warning:") || t.starts_with("warning[")
+    });
+    if has_compiler_warnings {
+        return Some(TransformResponse::keep(&request.filter, "nextest-compiler-warnings-preserved"));
+    }
 
     let mut header_parts = Vec::new();
     if failed > 0 {

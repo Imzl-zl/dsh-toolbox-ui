@@ -40,21 +40,71 @@ fn parse_maven_results_line(line: &str) -> Option<(usize, usize, usize, usize)> 
 }
 
 fn try_maven(request: &TransformRequest, lines: &[&str]) -> Option<TransformResponse> {
-    let mut results_idx = None;
+    let mut result_starts: Vec<usize> = Vec::new();
     for (idx, &line) in lines.iter().enumerate() {
         let t = line.trim();
         if t == "[INFO] Results:" || t == "Results:" {
-            results_idx = Some(idx);
+            result_starts.push(idx);
         }
     }
-    let start = results_idx?;
-    let mut summary = None;
-    for &line in &lines[start..] {
-        if let Some(parsed) = parse_maven_results_line(line) {
-            summary = Some(parsed);
+    if result_starts.is_empty() {
+        return None;
+    }
+    let mut run = 0usize;
+    let mut fail_cnt = 0usize;
+    let mut err_cnt = 0usize;
+    let mut skipped = 0usize;
+    let mut parsed_sections = 0usize;
+    let mut failures: Vec<TestFailure> = Vec::new();
+
+    for (sec_i, &start) in result_starts.iter().enumerate() {
+        let end = result_starts.get(sec_i + 1).copied().unwrap_or(lines.len());
+        let mut section_summary = None;
+        let mut in_section = false;
+        for &line in &lines[start..end] {
+            if let Some(parsed) = parse_maven_results_line(line) {
+                section_summary = Some(parsed);
+                in_section = false;
+                continue;
+            }
+            let t = line.trim();
+            let body = t
+                .strip_prefix("[ERROR]")
+                .or_else(|| t.strip_prefix("[INFO]"))
+                .unwrap_or(t)
+                .trim();
+            if body == "Failures:" || body == "Errors:" {
+                in_section = true;
+                continue;
+            }
+            if body.is_empty() || body.starts_with("Tests run:") || body.starts_with("BUILD ") || body.starts_with("---") {
+                in_section = false;
+                continue;
+            }
+            if in_section {
+                let (name, detail) = match body.split_once(' ') {
+                    Some((n, d)) => (n.trim().to_string(), vec![d.trim().to_string()]),
+                    None => (body.to_string(), Vec::new()),
+                };
+                failures.push(TestFailure {
+                    name,
+                    location: None,
+                    details: detail,
+                    omitted_lines: 0,
+                });
+            }
+        }
+        if let Some((r, f, e, s)) = section_summary {
+            parsed_sections += 1;
+            run += r;
+            fail_cnt += f;
+            err_cnt += e;
+            skipped += s;
         }
     }
-    let (run, fail_cnt, err_cnt, skipped) = summary?;
+    if parsed_sections == 0 {
+        return None;
+    }
     let total_bad = fail_cnt + err_cnt;
     let passed = run.saturating_sub(total_bad + skipped);
     let header = format!(
@@ -73,37 +123,6 @@ fn try_maven(request: &TransformRequest, lines: &[&str]) -> Option<TransformResp
                 selector_hint: "lines:1:120".to_string(),
             }],
         ));
-    }
-
-    let mut failures: Vec<TestFailure> = Vec::new();
-    let mut in_section = false;
-    for &line in &lines[start..] {
-        let t = line.trim();
-        let body = t
-            .strip_prefix("[ERROR]")
-            .or_else(|| t.strip_prefix("[INFO]"))
-            .unwrap_or(t)
-            .trim();
-        if body == "Failures:" || body == "Errors:" {
-            in_section = true;
-            continue;
-        }
-        if body.is_empty() || body.starts_with("Tests run:") {
-            in_section = false;
-            continue;
-        }
-        if in_section {
-            let (name, detail) = match body.split_once(' ') {
-                Some((n, d)) => (n.trim().to_string(), vec![d.trim().to_string()]),
-                None => (body.to_string(), Vec::new()),
-            };
-            failures.push(TestFailure {
-                name,
-                location: None,
-                details: detail,
-                omitted_lines: 0,
-            });
-        }
     }
 
     if failures.len() != total_bad {
@@ -149,11 +168,15 @@ fn try_gradle(request: &TransformRequest, lines: &[&str]) -> Option<TransformRes
             build_line = Some(t.to_string());
         }
         if let Some((completed, after)) = parse_usize_prefix(t) {
-            if let Some(rest) = after.trim_start().strip_prefix("tests completed,") {
+            if let Some(rest) = after
+                .trim_start()
+                .strip_prefix("tests completed,")
+                .or_else(|| after.trim_start().strip_prefix("test completed,"))
+            {
                 if let Some((f, after_f)) = parse_usize_prefix(rest) {
                     if after_f.trim_start().starts_with("failed") {
-                        total_completed = Some(completed);
-                        total_failed = Some(f);
+                        total_completed = Some(total_completed.unwrap_or(0) + completed);
+                        total_failed = Some(total_failed.unwrap_or(0) + f);
                     }
                 }
             }
@@ -211,7 +234,9 @@ fn try_gradle(request: &TransformRequest, lines: &[&str]) -> Option<TransformRes
     if failures.is_empty() {
         return None;
     }
-    let expected_failed = total_failed.unwrap_or(failures.len());
+    let Some(expected_failed) = total_failed else {
+        return Some(TransformResponse::keep(&request.filter, "missing-gradle-failure-count"));
+    };
     if expected_failed != failures.len() {
         return Some(TransformResponse::keep(
             &request.filter,

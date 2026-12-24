@@ -27,7 +27,6 @@ fn is_bundler_progress_noise(trimmed: &str) -> bool {
         "CJS Build start",
         "ESM Build start",
         "DTS Build start",
-        "asset ",
         "orphan modules",
         "runtime modules",
         "cacheable modules",

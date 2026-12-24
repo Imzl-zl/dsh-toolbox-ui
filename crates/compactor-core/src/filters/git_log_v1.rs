@@ -38,7 +38,11 @@ fn compact_date(raw: &str) -> String {
     }
     // ISO date: "2026-12-21 19:48:45 +0800" -> "2026-12-21"
     if let Some(first) = parts.first() {
-        if first.len() >= 10 && first.as_bytes()[4] == b'-' && first.as_bytes()[7] == b'-' {
+    if first.len() >= 10
+        && first.is_char_boundary(10)
+        && first.as_bytes()[4] == b'-'
+        && first.as_bytes()[7] == b'-'
+    {
             return first[..10].to_string();
         }
     }

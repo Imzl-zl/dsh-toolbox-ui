@@ -1,5 +1,6 @@
 use serde_json::json;
 
+use crate::ansi::strip_ansi_sequences;
 use crate::primitives::text::finish_replace;
 use crate::protocol::{LossItem, TransformRequest, TransformResponse};
 
@@ -16,53 +17,8 @@ struct CleanStats {
 }
 
 fn strip_ansi_preserving_cr(input: &str, stats: &mut CleanStats) -> String {
-    let bytes = input.as_bytes();
-    let mut out = String::with_capacity(input.len());
-    let mut idx = 0usize;
-    while idx < bytes.len() {
-        if bytes[idx] == 0x1b {
-            let start = idx;
-            idx += 1;
-            if idx >= bytes.len() {
-                stats.ansi_removed += idx - start;
-                break;
-            }
-            match bytes[idx] {
-                b'[' => {
-                    idx += 1;
-                    while idx < bytes.len() {
-                        let b = bytes[idx];
-                        idx += 1;
-                        if (0x40..=0x7e).contains(&b) {
-                            break;
-                        }
-                    }
-                }
-                b']' => {
-                    idx += 1;
-                    while idx < bytes.len() {
-                        let b = bytes[idx];
-                        idx += 1;
-                        if b == 0x07 {
-                            break;
-                        }
-                        if b == 0x1b && idx < bytes.len() && bytes[idx] == b'\\' {
-                            idx += 1;
-                            break;
-                        }
-                    }
-                }
-                _ => {
-                    idx += 1;
-                }
-            }
-            stats.ansi_removed += idx - start;
-            continue;
-        }
-        let ch = input[idx..].chars().next().unwrap();
-        out.push(ch);
-        idx += ch.len_utf8();
-    }
+    let (out, removed) = strip_ansi_sequences(input, true);
+    stats.ansi_removed += removed;
     out
 }
 
@@ -80,7 +36,11 @@ fn elide_base64_in_line(line: &str, stats: &mut CleanStats) -> String {
     while idx < bytes.len() {
         // Check data:<mime>;base64,<payload>
         if line[idx..].starts_with("data:") {
-            if let Some(rel) = line[idx..].find(";base64,") {
+            let mut window_end = (idx + 88).min(bytes.len());
+            while window_end < bytes.len() && !line.is_char_boundary(window_end) {
+                window_end += 1;
+            }
+            if let Some(rel) = line[idx..window_end].find(";base64,") {
                 if rel <= 80 {
                     let payload_start = idx + rel + ";base64,".len();
                     let mut payload_end = payload_start;
