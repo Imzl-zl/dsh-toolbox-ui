@@ -122,8 +122,8 @@ test('the skills namespace is separate from the MCP namespace in the wire contra
   for (const invocation of TYPERT.invocations) {
     byNamespace.set(invocation.namespace, (byNamespace.get(invocation.namespace) ?? 0) + 1)
   }
-  assert.deepEqual([...byNamespace.keys()].sort(), ['skillsManager', 'toolboxMcp'],
-    `manifest 应恰好含两个 namespace，实际：${JSON.stringify([...byNamespace.keys()])}`)
+  assert.deepEqual([...byNamespace.keys()].sort(), ['outputCompactor', 'skillsManager', 'toolboxMcp'],
+    `manifest 应恰好含三个 namespace，实际：${JSON.stringify([...byNamespace.keys()])}`)
   // 每个 endpoint（namespace/method）唯一。
   const endpoints = TYPERT.invocations.map((invocation) => `${invocation.namespace}/${invocation.method}`)
   assert.equal(new Set(endpoints).size, endpoints.length, 'endpoint（namespace/method）必须唯一')

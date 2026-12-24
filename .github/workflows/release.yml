@@ -78,7 +78,7 @@ jobs:
       # 要么把正式版标成 pre-release（`releases/latest` 不指向它）。
       #
       # 为什么 RC 必须显式 `--tag next`：npm 对预发布版本同样默认写 `latest`，但 RC 不能占据
-      # 稳定版的升级入口。支持窗口是 `>=0.2.2-rc.4 <0.4.0`；0.2.1 及更早不再支持，那批用户
+      # 稳定版的升级入口。支持窗口是 `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；更早版本不支持，那批用户
       # 继续显式使用 `1.16.4`，不会收到 2.x 的预发布或正式版升级。
       - name: Decide the npm dist-tag and Release channel
         id: channel

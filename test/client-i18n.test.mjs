@@ -46,6 +46,9 @@ const testSurface = [
   // 源码扫描只认 t('字面量')，必须显式登记进可达集，否则新增 code 词条会被当成死词条、或被漏翻。
   'HOST_MCP_CODE_LABELS',
   'BUILTIN_LABELS',
+  'COMPACTOR_MODE_OPTIONS',
+  'COMPACTOR_CATEGORY_LABELS',
+  'COMPACTOR_FILTER_META',
   'toolLabel',
   'toolMatchesText',
   'toolLoadingRow',
@@ -160,6 +163,7 @@ test('switching the active locale flips every table-driven label', () => {
   // ② English：这些**表里的**文案必须跟着变
   i18n.setLocaleActiveForTest('en')
   assert.equal(render(i18n.ABILITY_TABS.find((tab) => tab.id === 'skills').label), 'Skills')
+  assert.equal(render(i18n.ABILITY_TABS.find((tab) => tab.id === 'compactor').label), 'Slim')
   assert.equal(render(i18n.SKILL_MODES.find((mode) => mode.id === 'manage').label), 'Installed')
   assert.equal(render(i18n.SKILL_MODES.find((mode) => mode.id === 'market').label), 'Market')
   assert.equal(render(i18n.SORT_LABELS.name), 'By name')
@@ -243,6 +247,10 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     ...Object.values(i18n.CONTEXT_SHORT_LABELS ?? {}),
     // 宿主管辖 MCP 的结构化 code → 中文源文（host.error / lastErrorCode / toolListReasonCode）。
     ...Object.values(i18n.HOST_MCP_CODE_LABELS ?? {}),
+    // 输出精简面的模式与过滤器元数据表（t(option.label) / t(option.description) / t(meta.label)）。
+    ...(i18n.COMPACTOR_MODE_OPTIONS ?? []).flatMap((option) => [option.label, option.description]),
+    ...Object.values(i18n.COMPACTOR_CATEGORY_LABELS ?? {}),
+    ...Object.values(i18n.COMPACTOR_FILTER_META ?? {}).flatMap((meta) => [meta.label, meta.description]),
   ]
   const reachable = new Set([
     ...calledTranslationKeys(),
@@ -569,9 +577,9 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     const englishKeys = Object.keys(dictionaries.en).sort()
     const russianKeys = Object.keys(dictionaries.ru).sort()
     assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
-    assert.equal(englishKeys.length, 902, '俄语分母跟着当前源码（本轮内置工具别名新增 21 条），不要沿用旧版本的固定数')
+    assert.equal(englishKeys.length, 1052, '俄语分母跟着当前源码（含生态家族扩展、TOON 与每日节省 Token 图表词条），不要沿用旧版本的固定数')
     const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
-    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 170, '当前 main 有 170 个带占位符词条')
+    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 207, '当前分支有 207 个带占位符词条')
     let cyrillicCount = 0
     for (const key of englishKeys) {
       const translation = dictionaries.ru[key]

@@ -58,7 +58,7 @@ test('host tool manifest snapshot: 结构稳定、有序、自洽且覆盖完整
   const seenCommits = new Set()
   const union = new Set()
   for (const release of snapshot.releases) {
-    assert.match(release.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/, `${release.tag} 版本`)
+    assert.match(release.version, /^\d+\.\d+\.\d+(?:-(?:alpha|rc)\.\d+)?$/, `${release.tag} 版本`)
     assert.match(release.commit, /^[0-9a-f]{40}$/, `${release.tag} 提交 SHA`)
     assert.equal(seenCommits.has(release.commit), false, `${release.tag} 提交不得重复`)
     seenCommits.add(release.commit)
@@ -285,6 +285,79 @@ test('补充来源消失或无法解析时生成失败（不静默接受空来�
   // 标签与源码版本不一致必须拒绝。
   git(['tag', 'dsh-v0.3.0-rc.8'])
   await assert.rejects(() => Promise.resolve().then(() => buildRelease(dir, 'dsh-v0.3.0-rc.8')), /标签与源码版本不匹配/)
+})
+
+test('已审查补充工具在上游删除后从该版本证据中消失，不伪装成仍在注册', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-host-manifest-optional-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await mkdir(join(dir, 'docs'), { recursive: true })
+  for (const path of ['packages/demo/src', 'packages/cua/src', 'packages/subagent/src']) {
+    await mkdir(join(dir, path), { recursive: true })
+  }
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.4.0-alpha.1' }))
+  await writeFile(join(dir, 'docs', 'tool-catalog.md'), [
+    '| Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |',
+    '| --- | --- | --- | --- | --- | --- |',
+    '| `@deepseek-ai/dsh-tool-demo` | `demo_a` | - | - | - | - |',
+    '',
+    '## `@deepseek-ai/dsh-tool-demo`',
+    '',
+    '### `demo_a`',
+    '```json',
+    '{"type":"object","properties":{}}',
+    '```',
+  ].join('\n'))
+  await writeFile(join(dir, 'packages', 'demo', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-tool-demo' }))
+  await writeFile(join(dir, 'packages', 'demo', 'src', 'index.ts'), 'export const x = 1\n')
+  await writeFile(join(dir, 'packages', 'cua', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-cua' }))
+  await writeFile(join(dir, 'packages', 'cua', 'src', 'index.ts'), "defineTool({ name: 'cua' })\n")
+  await writeFile(join(dir, 'packages', 'subagent', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-subagent' }))
+  await writeFile(join(dir, 'packages', 'subagent', 'src', 'index.ts'), 'export const structuredOutputWasRemoved = true\n')
+  const git = (args) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' })
+  git(['init', '-q'])
+  git(['config', 'core.autocrlf', 'false'])
+  git(['add', '.'])
+  git(['-c', 'user.name=manifest-test', '-c', 'user.email=manifest-test@example.com', 'commit', '-qm', 'fixture'])
+  const release = buildRelease(dir, 'HEAD', { allowNonTag: true })
+  assert.deepEqual(release.reviewedExclusions, [])
+  assert.deepEqual(release.supplements.map((entry) => [entry.package, entry.names]), [['@deepseek-ai/dsh-cua', ['cua']]])
+})
+
+test('退休版本之前补充工具抽取失败仍显式报错，不能借 optional 吞掉解析回归', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-host-manifest-before-retirement-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await mkdir(join(dir, 'docs'), { recursive: true })
+  for (const path of ['packages/demo/src', 'packages/cua/src', 'packages/subagent/src']) {
+    await mkdir(join(dir, path), { recursive: true })
+  }
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.3.0-rc.9' }))
+  await writeFile(join(dir, 'docs', 'tool-catalog.md'), [
+    '| Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |',
+    '| --- | --- | --- | --- | --- | --- |',
+    '| `@deepseek-ai/dsh-tool-demo` | `demo_a` | - | - | - | - |',
+    '',
+    '## `@deepseek-ai/dsh-tool-demo`',
+    '',
+    '### `demo_a`',
+    '```json',
+    '{"type":"object","properties":{}}',
+    '```',
+  ].join('\n'))
+  await writeFile(join(dir, 'packages', 'demo', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-tool-demo' }))
+  await writeFile(join(dir, 'packages', 'demo', 'src', 'index.ts'), 'export const x = 1\n')
+  await writeFile(join(dir, 'packages', 'cua', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-cua' }))
+  await writeFile(join(dir, 'packages', 'cua', 'src', 'index.ts'), "defineTool({ name: 'cua' })\n")
+  await writeFile(join(dir, 'packages', 'subagent', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-subagent' }))
+  await writeFile(join(dir, 'packages', 'subagent', 'src', 'index.ts'), 'export const structuredOutputWasRemoved = true\n')
+  const git = (args) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' })
+  git(['init', '-q'])
+  git(['config', 'core.autocrlf', 'false'])
+  git(['add', '.'])
+  git(['-c', 'user.name=manifest-test', '-c', 'user.email=manifest-test@example.com', 'commit', '-qm', 'fixture'])
+  await assert.rejects(
+    () => Promise.resolve().then(() => buildRelease(dir, 'HEAD', { allowNonTag: true })),
+    /补充来源无法解析出工具名.*dsh-subagent/,
+  )
 })
 
 test('manifest CLI 用 0/1/2 区分 clean、drift、error，并在错误时仍写报告', async (t) => {

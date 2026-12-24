@@ -148,8 +148,13 @@ test('an unsupported owned configuration has a visible edit limitation in the ov
 test('MCP search uses projected text and can search a source expression without a TypeError', OPTIONS, async (t) => {
   const fx = client(t)
   const row = project({ command: expr('process.execPath'), args: [] })
-  const props = { floating: true, onClose() {}, timer: { interval: () => () => {}, timeout: () => () => {} }, callSkills: async () => ({ ok: true, skills: [] }),
-    call: async (method) => method === 'list' ? { ok: true, servers: [row], revision: 'expression-row-1' } : method === 'listWorkspaces' ? { ok: true, workspaces: [], revision: 'workspaces-1' } : { ok: true, tools: [] } }
+  const props = {
+    floating: true, onClose() {}, timer: { interval: () => () => {}, timeout: () => () => {} },
+    remotes: {
+      skills: async () => ({ ok: true, skills: [] }),
+      mcp: async (method) => method === 'list' ? { ok: true, servers: [row], revision: 'expression-row-1' } : method === 'listWorkspaces' ? { ok: true, workspaces: [], revision: 'workspaces-1' } : { ok: true, tools: [] },
+    },
+  }
   fx.render(fx.McpTab, props)
   let tree = await fx.settle(fx.McpTab, props)
   const list = find(tree, (node) => node.type === fx.ServerList)

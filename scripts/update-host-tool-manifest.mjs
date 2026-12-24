@@ -5,7 +5,7 @@
 // 用法：
 //   node scripts/update-host-tool-manifest.mjs --source <host-repo> --write
 //   node scripts/update-host-tool-manifest.mjs --source <host-repo>
-//   node scripts/update-host-tool-manifest.mjs --source <host-repo> --ref dsh-v0.3.0-rc.4 --label "npm 0.3.0-rc.4" --report drift.md
+//   node scripts/update-host-tool-manifest.mjs --source <host-repo> --ref dsh-v0.4.0-alpha.1 --label "npm 0.4.0-alpha.1" --report drift.md
 // 默认只读/检查；只有显式 --write 才更新 test/fixtures/host-tool-names.json。
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -13,11 +13,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
+import { compareVersions } from '../lib/update-hint.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const SNAPSHOT_PATH = join(ROOT, 'test', 'fixtures', 'host-tool-names.json')
 
-// 支持窗口 `>=0.2.2-rc.4 <0.4.0` 内已发行的标签（证据按代保留，不随开发基线前移删除旧名）。
+// 已发行标签的审计证据按代保留；当前支持窗口只决定发布准入，不删除历史工具名证据。
 export const RELEASE_TAGS = Object.freeze([
   'dsh-v0.2.2-rc.4',
   'dsh-v0.2.2-rc.5',
@@ -25,6 +26,8 @@ export const RELEASE_TAGS = Object.freeze([
   'dsh-v0.3.0-rc.2',
   'dsh-v0.3.0-rc.3',
   'dsh-v0.3.0-rc.4',
+  'dsh-v0.3.0-rc.5',
+  'dsh-v0.4.0-alpha.1',
 ])
 
 // 目录生成器不启动 / 不收录的工具包：按包名定位源码目录，不假设目录路径在版本间不变。
@@ -43,8 +46,9 @@ export const SUPPLEMENT_SPECS = Object.freeze([
   {
     package: '@deepseek-ai/dsh-subagent',
     role: 'reviewed-exclusion',
+    retiredIn: '0.4.0-alpha.1',
     extractor: 'structured-identifier',
-    reason: '子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项',
+    reason: '子代理协议在子会话作用域临时注册的一次性结构化输出工具；不属于用户可配置的延迟加载项（0.4.0-alpha.1 已移除该协议）',
   },
 ])
 
@@ -558,12 +562,15 @@ export function findPackageDirectories(source, commit, packageName) {
   return [...new Set(dirs)].sort()
 }
 
-function buildSupplements(source, commit) {
+function buildSupplements(source, commit, releaseVersion) {
   const supplements = []
   for (const spec of SUPPLEMENT_SPECS) {
+    const retired = typeof spec.retiredIn === 'string'
+      && typeof releaseVersion === 'string'
+      && compareVersions(releaseVersion, spec.retiredIn) >= 0
     const dirs = findPackageDirectories(source, commit, spec.package)
     if (dirs.length === 0) {
-      if (spec.optional === true) continue
+      if (spec.optional === true || retired) continue
       fail(`补充来源缺失：在 ${commit.slice(0, 10)} 中找不到包 ${spec.package}`)
     }
     if (dirs.length > 1) fail(`补充来源不唯一：包 ${spec.package} 出现在 ${dirs.join(', ')}`)
@@ -582,7 +589,10 @@ function buildSupplements(source, commit) {
         for (const name of extracted) names.add(name)
       }
     }
-    if (names.size === 0) fail(`补充来源无法解析出工具名：${spec.package}（${dir}/src，${commit.slice(0, 10)}）`)
+    if (names.size === 0) {
+      if (retired) continue
+      fail(`补充来源无法解析出工具名：${spec.package}（${dir}/src，${commit.slice(0, 10)}）`)
+    }
     supplements.push({
       package: spec.package,
       role: spec.role,
@@ -604,9 +614,10 @@ export function buildRelease(source, ref, { allowNonTag = false } = {}) {
   }
   if (tagVersion === undefined && !allowNonTag) fail(`只接受发行标签 dsh-v<version>：${ref}`)
   const version = tagVersion ?? null
+  const releaseVersion = typeof rootManifest?.version === 'string' ? rootManifest.version : version
   const catalogText = readBlob(source, commit, 'docs/tool-catalog.md')
   const catalog = parseCatalogMarkdown(catalogText)
-  const supplements = buildSupplements(source, commit)
+  const supplements = buildSupplements(source, commit, releaseVersion)
   const toolSupplementNames = supplements.filter((entry) => entry.role === 'tool').flatMap((entry) => entry.names)
   const excluded = supplements.filter((entry) => entry.role === 'reviewed-exclusion')
   const names = [...new Set([...catalog.names, ...catalog.aliases, ...toolSupplementNames])].sort()

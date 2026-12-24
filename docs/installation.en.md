@@ -7,18 +7,18 @@ This document distinguishes between a regular install and a local development in
 
 ## Requirements
 
-- DeepSeek Harness `>=0.2.2-rc.4 <0.4.0`; verified `0.2.2-rc.4` (Cordis 4.1.0 / Loader 1.1.0), `0.2.2-rc.5` (Cordis 4.1.0 / Loader 1.1.0) and `0.3.0-rc.4` (Cordis 4.2.1 / Loader 1.2.1). One plugin version covers all three host versions — no choosing a plugin line per host.
+- DeepSeek Harness `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`; verified `0.3.0-rc.3`, `0.3.0-rc.5` (Cordis 4.2.1 / Loader 1.2.1), and `0.4.0-alpha.1` (Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3).
 - An initialized `web` profile
 - Node.js and pnpm callable normally by DSH's plugin commands
 
-The plugin declares the DSH host API as `>=0.2.2-rc.4 <0.4.0` in both `peerDependencies` and `engines.dsh`; `@deepseek-ai/cordis` is `>=4.1.0 <4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.1.0 <1.3.0`. The host generation is detected during initialization from **public capabilities** (not guessed from a version number), and generation-specific modules load lazily for the selected host; so one package starts on both 0.2.2 and 0.3 and users never choose. `0.2.1-rc.5` and earlier are **no longer supported** — those users stay on `1.16.4`.
+The plugin declares the DSH host API as `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` in both `peerDependencies` and `engines.dsh`; `@deepseek-ai/cordis` is `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`. `0.3.0-rc.2` and earlier are **outside this version's window**; published historical releases remain available for those hosts.
 
 Historical loader regression notes (`0.2.0` / `0.2.1` are a **past** window, unsupported since this release; both adaptations below are still in the code because they are the facts of that history):
 
 - **Startup-error propagation**: 1.0.3 throws from `Entry.update()` when `apply` fails, so `loader.create()` itself rejects; 1.0.6 only logs it, so `create()` always resolves and the error hangs off the fiber. The plugin waits on `fiber.await()` instead — otherwise adding a server that cannot connect would not roll the patch back.
 - **What a dispose writes**: 1.0.3's unload handler had an `_disposing` early-return guard; 1.0.6 dropped it, so `fiber.entry.parent.tree.write()` really runs — for an include-subtree entry that is `Include.write()`, which writes the base config together with **every remaining patch row**. The plugin marks the entry `disabled` before removing it (the only remaining early-return criterion in that handler); otherwise removing one server would bake its siblings' patch rows into `cordis.yml`.
 
-The development baseline tracks the latest verified RC and mirrors every peer dependency (plus a test-only `@deepseek-ai/dsh-typert-loader`, see [Design and Limitations](design.en.md#how-the-version-range-is-chosen-and-what-it-does-not-cover)); after upgrading DSH, run `pnpm install && npm test` to verify.
+The development baseline tracks the current target host, `0.4.0-alpha.1`, and mirrors every peer dependency (plus a test-only `@deepseek-ai/dsh-typert-loader`, see [Design and Limitations](design.en.md#how-the-version-range-is-chosen-and-what-it-does-not-cover)); after upgrading DSH, run `pnpm install && npm test` to verify.
 
 ## Install
 

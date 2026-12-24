@@ -1049,6 +1049,14 @@ test('0.3 PTC：CUA 说明准入后 compaction rebuild 仍保留完整说明', {
 const SKIP_03_PRESENTATION = '整条契约属于 0.3：section 级 append-only system/message、ToolStep 与 tools:sdk 段的宿主时序；0.2.2 通过 renderPrompt 拼接单一字符串，由 tool-search-02-host.test.mjs 覆盖'
 const CATALOG_DIRECT_CALL_NOTE = 'Tools already loaded in this session can be called directly without searching again.'
 const BASIC_SDK_MARKERS = ['## Writing code for run_code', 'type JsonValue']
+const assertSingleToolSdkSection = (text, name) => {
+  if (text.includes('interface ToolArgsMap {')) {
+    assert.ok(text.includes('interface ToolOutputMap {'))
+    return
+  }
+  assert.ok(text.includes(`Available \`run_code\` tool \`${name}\`:`))
+  assert.match(text, /```ts\ntools(?:\.|\[)/)
+}
 const MANAGED_TOOLS = ['mcp__catalog__echo', 'mcp__catalog__alpha', 'mcp__catalog__beta', 'mcp__catalog__gamma']
 
 test('0.3 PTC：连续多轮发现只追加单工具 SDK 增量段，不重发基础 tools:sdk 与目录', { skip: legSkipReason('0.3', SKIP_03_PRESENTATION) }, async (t) => {
@@ -1113,8 +1121,7 @@ test('0.3 PTC：连续多轮发现只追加单工具 SDK 增量段，不重发�
       `第 ${index + 2} 条 system/message 只能包含当步新发现工具的单工具段`)
     const section = sections.get(`tools:sdk:discovered:${name}`)
     assert.ok(section.text.startsWith(`Loaded deferred SDK binding for \`${name}\``), '单工具段必须有清晰标题')
-    assert.ok(section.text.includes('interface ToolArgsMap {'), '单工具段必须包含 ToolArgsMap 合并块')
-    assert.ok(section.text.includes('interface ToolOutputMap {'), '单工具段必须包含 ToolOutputMap 合并块')
+    assertSingleToolSdkSection(section.text, name)
     const fullText = systemMessageText(event)
     for (const marker of BASIC_SDK_MARKERS) assert.equal(fullText.includes(marker), false, `增量段不得重发基础 SDK 标记：${marker}`)
     assert.equal(fullText.includes('resident_probe'), false, '增量段不得重发常驻工具绑定')
@@ -1185,7 +1192,7 @@ test('0.3 PTC：LRU 淘汰只发单工具撤回，再发现无多余替换提示
   const rediscoverySections = systemSectionsOf(secondTurnMessages[4])
   const restored = rediscoverySections.get('tools:sdk:discovered:mcp__catalog__echo')
   assert.ok(restored?.text, '再发现必须恢复 echo 的单工具段')
-  assert.ok(restored.text.includes('interface ToolArgsMap {'), '恢复段必须包含完整声明块')
+  assertSingleToolSdkSection(restored.text, 'mcp__catalog__echo')
   assert.equal(restored.entry.noticeIndex, undefined, '再发现不得附加替换提示')
   assert.equal(rediscoverySections.has('tools:sdk'), false, '再发现不得重发基础 tools:sdk')
   assert.equal(rediscoverySections.has('tool-search:catalog'), false, '再发现不得重发目录')
@@ -1500,6 +1507,14 @@ test('0.3 PTC：回退单段时显式撤回旧单工具段且无双份声明', {
   assert.equal(messages.length, 2, '前置：初始 head + echo 单工具段')
   assert.ok(systemSectionsOf(messages[1]).get('tools:sdk:discovered:mcp__catalog__echo')?.text)
 
+  const renderer = await ctx.loader.import('@deepseek-ai/dsh-tool-registry-ptc')
+  const probe = renderer.renderToolsSdk([{
+    name: 'probe',
+    description: 'probe',
+    parameters: { type: 'object', properties: {} },
+    output: { type: 'object', properties: {} },
+  }])
+  const sectionedHost = probe.includes('Available `run_code` tool `probe`:')
   await runtime()
   const originalImport = ctx.loader.import.bind(ctx.loader)
   ctx.loader.import = async (name, ...rest) => {
@@ -1518,6 +1533,17 @@ test('0.3 PTC：回退单段时显式撤回旧单工具段且无双份声明', {
   await runtime.ready
   await send(agent, 'fallback to single section')
   messages = systemMessagesOf(await readSessionEvents(agent))
+  if (sectionedHost) {
+    const latest = messages.at(-1)
+    const sections = systemSectionsOf(latest)
+    assert.ok(sections.get('tools:sdk:discovered:mcp__catalog__echo')?.text,
+      '0.4 直接拆权威原文，单工具渲染器故障不应触发 legacy 回退')
+    assert.equal(runtime.status().diagnostics.some((event) => event.code === 'SDK_SPLIT_UNSUPPORTED'), false)
+    await send(agent, 'stable after fallback')
+    assert.ok(systemSectionsOf(systemMessagesOf(await readSessionEvents(agent)).at(-1))
+      .get('tools:sdk:discovered:mcp__catalog__echo')?.text)
+    return
+  }
   assert.equal(messages.length, 3, '回退单段必须追加一条系统变更消息')
   const sections = systemSectionsOf(messages[2])
   const withdrawal = sections.get('tools:sdk:discovered:mcp__catalog__echo')

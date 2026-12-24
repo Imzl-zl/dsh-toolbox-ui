@@ -195,16 +195,18 @@ test('作用域条在第二行里必须吃掉中间那一列的剩余宽度', ()
 })
 
 // ═══ ③ 能力层顺序与职责 ═══════════════════════════════════════════════════
-test('能力层按 MCP、技能、工具、上下文顺序渲染，工具页与上下文页独立承载', () => {
+test('能力层按 MCP、技能、工具、精简、上下文顺序渲染，工具页、精简页与上下文页独立承载', () => {
   const start = clientSource.indexOf('const ABILITY_TABS = [')
   const end = clientSource.indexOf('];', start)
   assert.ok(start > 0 && end > start, '找不到能力层定义')
   const body = clientSource.slice(start, end)
   const ids = [...body.matchAll(/id: '([^']+)'/g)].map((match) => match[1])
-  assert.deepEqual(ids, ['mcp', 'skills', 'tool-loading', 'context'])
+  assert.deepEqual(ids, ['mcp', 'skills', 'tool-loading', 'compactor', 'context'])
   assert.match(body, /id: 'tool-loading',[\s\S]*label: '工具'/)
+  assert.match(body, /id: 'compactor',[\s\S]*label: '精简'/)
   assert.match(body, /id: 'context',[\s\S]*label: '上下文'/)
   assert.match(clientSource, /ability === 'tool-loading'/, '工具标签必须切换到独立工具页')
+  assert.match(clientSource, /ability === 'compactor'[\s\S]{0,80}CompactorFace/, '精简标签必须切换到输出精简面板')
   // 上下文面是**观测**：它必须渲染那块只读面板，而不是复用配置页。
   assert.match(clientSource, /ability === 'context'[\s\S]{0,80}ContextFace/, '上下文标签必须切换到上下文面板')
   assert.match(clientSource, /onToggleDefer: toggleDeferOne/, 'MCP 页必须继续持有服务器延迟开关')
@@ -227,7 +229,7 @@ const renderExportTab = async (internals, rows) => {
     if (method === 'getWorkspaceView') return { ok: true, servers: rows, global: [], exclude: [], revision: 'r1' }
     return { ok: true, servers: rows, revealRevision: '' }
   }
-  const props = { call: callMcp, callSkills: async () => ({ ok: true, skills: [] }), timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
+  const props = { remotes: { mcp: callMcp, skills: async () => ({ ok: true, skills: [] }) }, timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
   internals.__render(internals.McpTab, props)
   await internals.__settle()
   return { props, tree: internals.__render(internals.McpTab, props) }
@@ -346,7 +348,7 @@ test('技能详情操作栏同样走槽位，且只读时主行为禁用', () =>
 // ═══ ④ 通知条统一 + 技能服务降级 ════════════════════════════════════════════
 const renderMcpTab = async (internals, callSkills) => {
   const callMcp = async () => ({ ok: true, servers: [], revealRevision: '' })
-  const props = { call: callMcp, callSkills, timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
+  const props = { remotes: { mcp: callMcp, skills: callSkills }, timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
   internals.__render(internals.McpTab, props)
   await internals.__settle()
   return { tree: internals.__render(internals.McpTab, props), props }
@@ -381,7 +383,7 @@ test('宿主侧摘要 host 经 list/getWorkspaceView 响应的状态接到列表
     if (method === 'getWorkspaceView') return { ok: true, servers: [], global: [], exclude: [], revision: 'r1', host: hostSummary }
     return { ok: true, tools: [] }
   }
-  const props = { call: callMcp, callSkills: async () => ({ ok: true, skills: [] }), timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
+  const props = { remotes: { mcp: callMcp, skills: async () => ({ ok: true, skills: [] }) }, timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
   internals.__render(internals.McpTab, props)
   await internals.__settle()
   const tree = internals.__render(internals.McpTab, props)
@@ -413,7 +415,7 @@ const renderWorkspaceTab = async (internals, view, wsPath = '/tmp/ws-a') => {
     if (method === 'listWorkspaces') return { ok: true, workspaces: [{ path: wsPath, name: 'ws-a', serverCount: 0 }] }
     return { ok: true, servers: [], revealRevision: '' }
   }
-  const props = { call: callMcp, callSkills: async () => ({ ok: true, skills: [] }), timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
+  const props = { remotes: { mcp: callMcp, skills: async () => ({ ok: true, skills: [] }) }, timer: internals.timer, pluginManager: null, floating: true, onClose() {} }
   internals.__render(internals.McpTab, props)
   await internals.__settle()
   // 两条横幅都只在**项目**作用域渲染，而作用域是面板内部状态：像用户那样点一下作用域药丸，
@@ -532,8 +534,10 @@ test('切换到项目时立即作废旧作用域列表，不在请求途中显�
       }
       const skillsCalls = []
       const props = {
-        call: callMcp,
-        callSkills: async (method) => { skillsCalls.push(method); return { ok: true, skills: [] } },
+        remotes: {
+          mcp: callMcp,
+          skills: async (method) => { skillsCalls.push(method); return { ok: true, skills: [] } },
+        },
         timer, pluginManager: null, floating: true, onClose() {},
       }
       const render = () => internals.__render(internals.McpTab, props)
@@ -1280,7 +1284,8 @@ test('项目页有连接诊断入口；展开后才取数，异常连接被标�
   const polls = new Set()
   const calls = []
   const props = {
-    call: async (method, args) => {
+    remotes: {
+      mcp: async (method, args) => {
       calls.push({ method, args })
       if (method === 'list') return { ok: true, servers: [], workspaces: [] }
       if (method === 'listWorkspaces') return { ok: true, workspaces: [{ path: wsPath, name: 'diag' }] }
@@ -1295,8 +1300,9 @@ test('项目页有连接诊断入口；展开后才取数，异常连接被标�
         }
       }
       return { ok: true }
+      },
+      skills: async () => ({ ok: true, skills: [] }),
     },
-    callSkills: async () => ({ ok: true, skills: [] }),
     timer: { interval(run) { const poll = { run }; polls.add(poll); return () => polls.delete(poll) }, timeout() {} },
     pluginManager: null, floating: true, onClose() {},
   }

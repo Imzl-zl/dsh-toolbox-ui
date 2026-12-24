@@ -7,18 +7,18 @@
 
 ## 环境要求
 
-- DeepSeek Harness `>=0.2.2-rc.4 <0.4.0`；已验证 `0.2.2-rc.4`（Cordis 4.1.0 / Loader 1.1.0）、`0.2.2-rc.5`（Cordis 4.1.0 / Loader 1.1.0）与 `0.3.0-rc.4`（Cordis 4.2.1 / Loader 1.2.1）。同一个插件版本覆盖三个宿主版本，不需要按宿主选插件线。
+- DeepSeek Harness `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；已验证 `0.3.0-rc.3`、`0.3.0-rc.5`（Cordis 4.2.1 / Loader 1.2.1）与 `0.4.0-alpha.1`（Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3）。
 - 已初始化的 `web` profile
 - Node.js 和 pnpm 可由 DSH 的插件命令正常调用
 
-插件把 DSH 宿主 API 声明为 `>=0.2.2-rc.4 <0.4.0` 的 peer，并通过 `engines.dsh` 声明同一准入窗口；`@deepseek-ai/cordis` 的 peer 是 `>=4.1.0 <4.3.0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.1.0 <1.3.0`。宿主代次在插件初始化时按**公开能力**识别（不是按版本号猜），代次专有模块按所选宿主懒加载；因此同一个包在 0.2.2 与 0.3 上都能起来，用户不需要选。`0.2.1-rc.5` 及更早**不再支持**——那批用户继续用 `1.16.4`。
+插件把 DSH 宿主 API 声明为 `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` 的 peer，并通过 `engines.dsh` 声明同一准入窗口；`@deepseek-ai/cordis` 的 peer 是 `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`。`0.3.0-rc.2` 及更早**不在本版窗口内**；已发布的历史兼容版本仍可供旧宿主使用。
 
 历史 Loader 回归说明（`0.2.0` / `0.2.1` 是**过去**的窗口，本版起不再支持；下面两条适配仍在代码里，它们是这段历史的事实）：
 
 - **启动错误传播**：1.0.3 在 `Entry.update()` 里对 apply 失败直接 throw，所以 `loader.create()` 自己就 reject；1.0.6 改成只记日志，`create()` 总是 resolve，错误只挂在 fiber 上。插件以 `fiber.await()` 为准，否则"添加一个连不上的服务器"不会回滚 patch。
 - **dispose 时的写盘**：1.0.3 的 unload 处理器有一道 `_disposing` 早退守卫，1.0.6 删掉了它，于是 `fiber.entry.parent.tree.write()` 会真的执行——对 include 子树条目就是 `Include.write()`，会把 base 配置连同**其余 patch 行**一起写回。插件在移除条目前先置 `disabled`（该处理器里唯一还能早退的判据），否则"删一台服务器"会把兄弟服务器的 patch 行烙进 `cordis.yml`。
 
-开发基线跟随已验证的最新 RC，并镜像每一个 peer 依赖（另有一个仅供测试的 `@deepseek-ai/dsh-typert-loader`，见[设计与限制](design.md#版本范围怎么定以及它管不到什么)）；升级 DSH 后运行 `pnpm install && npm test` 验证。
+开发基线跟随当前目标宿主 `0.4.0-alpha.1`，并镜像每一个 peer 依赖（另有一个仅供测试的 `@deepseek-ai/dsh-typert-loader`，见[设计与限制](design.md#版本范围怎么定以及它管不到什么)）；升级 DSH 后运行 `pnpm install && npm test` 验证。
 
 ## 安装
 

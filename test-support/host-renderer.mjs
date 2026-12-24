@@ -7,19 +7,9 @@
 //
 // 缺包时**抛错**，不退化成 `undefined`：退化的结果是裁剪用例静默失效（trim 退回原文），
 // 断言变绿而功能没跑——那正是本项目最不能接受的假绿。
-import { HOST_LEG } from './host-leg.mjs'
 import { TOOLS_SHAPE, ptcRendererModules } from '../lib/host-generation.js'
 
-/** 测试腿 → tools 形状。与 host-leg.mjs 的判据同源（能力，不是版本号）。 */
-const SHAPE_OF_LEG = Object.freeze({
-  '0.3': TOOLS_SHAPE.REGISTRY,
-  '0.2': TOOLS_SHAPE.DEFINITIONS,
-})
-
-const shape = SHAPE_OF_LEG[HOST_LEG]
-if (shape === undefined) {
-  throw new Error(`无法解析宿主 PTC 渲染器：测试腿 "${HOST_LEG}" 不是已知的宿主代次（0.3 / 0.2）`)
-}
+const shape = TOOLS_SHAPE.REGISTRY
 
 const failures = []
 let resolved
@@ -39,10 +29,10 @@ for (const candidate of ptcRendererModules(shape)) {
   break
 }
 if (resolved === undefined) {
-  throw new Error(`无法解析宿主 PTC 渲染器（测试腿 ${HOST_LEG}）：${failures.join('; ')}`)
+  throw new Error(`无法解析宿主 PTC 渲染器：${failures.join('; ')}`)
 }
 
-/** 这一腿真实宿主的 PTC 渲染器模块（0.3 = registry-ptc，0.2.2 = executor-ptc）。 */
+/** 真实 0.3 宿主的 PTC 渲染器模块（@deepseek-ai/dsh-tool-registry-ptc）。 */
 export const rendererModule = resolved
 
 /** 这一腿宿主渲染 `tools:sdk` 手册的函数；测试把它当 oracle（期望值由宿主自己算出来）。 */

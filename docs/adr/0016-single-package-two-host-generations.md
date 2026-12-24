@@ -1,6 +1,6 @@
 # 同一个最新版插件兼容两代宿主，版本差异留在内部边界
 
-Status: implemented
+Status: superseded by [0021-narrow-support-window-to-dsh-03.md](0021-narrow-support-window-to-dsh-03.md)
 
 用户于 2026-12-13 明确确认**单包、同一个插件版本兼容最新与上一代 DSH**；2026-12-14 用户又明确授权把支持下限从 `0.2.1-rc.5` 抬到 `0.2.2-rc.4`（理由见 Decision 第三条）。本篇记录的都是已发生的决定与已验事实，不是计划。
 

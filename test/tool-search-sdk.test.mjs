@@ -138,23 +138,6 @@ test('createSdkRenderer: 用宿主 loader 解析渲染器，并提供 render / t
   assert.equal(sdk.typeOf({ type: 'object' }), 'T:object')
 })
 
-test('createSdkRenderer: 0.2 形状解析 0.2 的渲染器包，并按会话语言选函数', async () => {
-  const seen = []
-  const module = {
-    renderToolsSdk: () => 'ts-handbook',
-    renderToolsSdkPy: () => 'py-handbook',
-    jsonSchemaToTs: () => 'TsType',
-    jsonSchemaToPy: () => 'PyType',
-  }
-  const sdk = createSdkRenderer({ loader: { import: async (name) => { seen.push(name); return module } } }, { shape: TOOLS_SHAPE.DEFINITIONS })
-  await sdk.ready
-  assert.deepEqual(seen, ['@deepseek-ai/dsh-tool-executor-ptc'], '0.2 的 PTC 包里没有 registry 这个名字')
-  assert.equal(sdk.render([], undefined, 'python'), 'py-handbook')
-  assert.equal(sdk.render([], undefined, 'typescript'), 'ts-handbook')
-  assert.equal(sdk.typeOf({ type: 'object' }, 'python'), 'PyType')
-  assert.deepEqual(sdk.status().languages, ['typescript', 'python'], '旧语言行为不许静默删掉')
-})
-
 test('createSdkRenderer: loader 缺席时 0.3 形状退回本包依赖并如实标源（不假装走了宿主）', { skip: legSkipReason('0.3', 'loader 缺席时 0.3 形状退回的是**本包 devDependency** `dsh-tool-registry-ptc`；0.2.2 这一代根本没有这个包，也没有这条回退（设计要求：0.2 形状不回退）') }, async () => {
   const sdk = createSdkRenderer({}, { shape: TOOLS_SHAPE.REGISTRY })
   await sdk.ready
@@ -163,13 +146,6 @@ test('createSdkRenderer: loader 缺席时 0.3 形状退回本包依赖并如实�
   assert.equal(status.source, 'plugin-dependency')
   assert.ok(status.reason.includes('host loader'))
   assert.ok(sdk.render(SCHEMAS).length > 0)
-})
-
-test('createSdkRenderer: 0.2 形状在 loader 缺席时明确 unsupported（本包没有那两份渲染器）', async () => {
-  const sdk = createSdkRenderer({}, { shape: TOOLS_SHAPE.DEFINITIONS })
-  await sdk.ready
-  assert.equal(sdk.status().state, 'unsupported')
-  assert.equal(sdk.render(SCHEMAS), undefined)
 })
 
 test('createSdkRenderer: 渲染器入口缺失时报 unsupported，调用方据此跳过裁剪', async () => {
@@ -201,18 +177,25 @@ const splitSchema = (name, extra = {}) => ({
 const managedMap = (names) => new Map(names.map((name) => [name, { name }]))
 const discoveredMap = (names) => new Map(names.map((name, index) => [name, index + 1]))
 
-test('extractSdkToolFragment: 从 0.3 单工具渲染里只提取两个 declaration merging 块', { skip: SPLIT_SKIP }, () => {
+test('extractSdkToolFragment: 从宿主单工具渲染里提取当前格式的独立段', { skip: SPLIT_SKIP }, () => {
   const single = renderToolsSdk([splitSchema('mcp__srv__a')], 'function-body')
   const fragment = sdk.extractSdkToolFragment(single)
   assert.equal(typeof fragment, 'string')
-  assert.ok(fragment.startsWith('interface ToolArgsMap {\n'), '片段必须以 ToolArgsMap 开头')
-  assert.ok(fragment.includes('\n}\n\ninterface ToolOutputMap {\n'), '两个接口之间必须是固定锚点')
-  assert.ok(fragment.endsWith('\n}'), '片段必须以 ToolOutputMap 的闭合行结束')
-  assert.ok(fragment.includes('mcp__srv__a:'), '片段必须保留该工具的声明成员')
-  assert.equal(fragment.includes('## Writing code for run_code'), false, '片段不得包含手册前言')
-  assert.equal(fragment.includes('type JsonValue'), false, '片段不得包含公共类型前言')
-  assert.equal(fragment.includes('declare const tools'), false, '片段不得包含 tools 声明')
-  assert.equal(fragment.includes('type ToolName'), false, '片段不得包含 ToolName 尾标记')
+  if (single.includes('interface ToolArgsMap {')) {
+    assert.ok(fragment.startsWith('interface ToolArgsMap {\n'), '片段必须以 ToolArgsMap 开头')
+    assert.ok(fragment.includes('\n}\n\ninterface ToolOutputMap {\n'), '两个接口之间必须是固定锚点')
+    assert.ok(fragment.endsWith('\n}'), '片段必须以 ToolOutputMap 的闭合行结束')
+    assert.ok(fragment.includes('mcp__srv__a:'), '片段必须保留该工具的声明成员')
+    assert.equal(fragment.includes('## Writing code for run_code'), false, '片段不得包含手册前言')
+    assert.equal(fragment.includes('type JsonValue'), false, '片段不得包含公共类型前言')
+    assert.equal(fragment.includes('declare const tools'), false, '片段不得包含 tools 声明')
+    assert.equal(fragment.includes('type ToolName'), false, '片段不得包含 ToolName 尾标记')
+  } else {
+    assert.ok(fragment.startsWith('Available `run_code` tool `mcp__srv__a`:'), '片段从该工具标题开始')
+    assert.match(fragment, /```ts\ntools\.mcp__srv__a: \(args:/)
+    assert.equal(fragment.includes('declare class Image'), false, '片段不得包含公共类型前言')
+    assert.equal(fragment.includes('Program-only SDK bindings:'), false, '片段不得包含手册前言')
+  }
 })
 
 test('extractSdkToolFragment: 锚点缺失、空块或尾部标记不匹配都返回 undefined', () => {
@@ -242,13 +225,23 @@ test('extractSdkToolFragment: 锚点缺失、空块或尾部标记不匹配都�
 })
 
 test('renderDiscoveredSdkSection: 输出标题与 fenced ts 代码块', () => {
-  const fragment = 'interface ToolArgsMap {\n  a: {};\n}\n\ninterface ToolOutputMap {\n  a: {};\n}'
-  const text = sdk.renderDiscoveredSdkSection('mcp__srv__a', fragment)
+  const single = [
+    'interface ToolArgsMap {',
+    '  a: {};',
+    '}',
+    '',
+    'interface ToolOutputMap {',
+    '  a: {};',
+    '}',
+    '',
+    'type ToolName = keyof ToolOutputMap',
+  ].join('\n')
+  const text = sdk.renderDiscoveredSdkSection('mcp__srv__a', single)
   assert.equal(text, [
     'Loaded deferred SDK binding for `mcp__srv__a` (extends `ToolArgsMap` and `ToolOutputMap` above):',
     '',
     '```ts',
-    fragment,
+    'interface ToolArgsMap {\n  a: {};\n}\n\ninterface ToolOutputMap {\n  a: {};\n}',
     '```',
   ].join('\n'))
   assert.equal(sdk.SDK_DISCOVERED_PREFIX, 'tools:sdk:discovered:')
@@ -385,8 +378,13 @@ test('splitSdkSections: 基础段不含受管工具，每个已发现受管工�
     assert.equal(section.order, 5001)
     assert.equal(section.interpolate, false)
     assert.equal(section.replacement, '')
-    assert.ok(section.text.includes('interface ToolArgsMap {'))
-    assert.ok(section.text.includes('interface ToolOutputMap {'))
+    const toolName = section.name.slice('tools:sdk:discovered:'.length)
+    if (section.text.includes('interface ToolArgsMap {')) {
+      assert.ok(section.text.includes('interface ToolOutputMap {'))
+    } else {
+      assert.ok(section.text.includes(`Available \`run_code\` tool \`${toolName}\`:`))
+      assert.match(section.text, /```ts\ntools(?:\.|\[)/)
+    }
     assert.equal(section.text.includes('mcp__srv__gamma'), false, '未发现的受管工具不得出现在任何段')
   }
   assert.equal(result.sections[0].text.includes('mcp__srv__beta'), false, '单工具段不得串入其它工具')
@@ -416,17 +414,30 @@ test('splitSdkSections: 特殊名称、Image 返回类型与含注释终止符�
   assert.equal(result.ok, true, `拆段失败：${result.reason}`)
   const byName = new Map(result.sections.map((section) => [section.name, section.text]))
   const myTool = byName.get('tools:sdk:discovered:my-tool')
-  assert.ok(myTool.includes('"my-tool":'), '非标识符名字必须保留带引号键')
-  assert.ok(myTool.includes('*/'), '描述中的注释终止符必须按宿主转义后保留')
-  assert.ok(myTool.includes('*\\/'), '宿主转义形式不得被破坏')
+  const sectioned = !renderToolsSdk(schemas, 'function-body').includes('interface ToolArgsMap {')
+  assert.ok(sectioned ? myTool.includes('tools["my-tool"]') : myTool.includes('"my-tool":'),
+    '非标识符名字必须保留当前宿主的带引号访问形式')
+  assert.ok(myTool.includes('*/'), '描述中的原文必须保留')
+  if (sectioned) assert.equal(myTool.includes('*\\/'), false, '0.4 不再把描述嵌进 JSDoc')
+  else assert.ok(myTool.includes('*\\/'), '0.3 JSDoc 的宿主转义形式不得被破坏')
   assert.equal(myTool.includes('mcp__srv__a'), false)
-  assert.ok(byName.get('tools:sdk:discovered:read_image').includes(': Image;'), 'read_image 返回类型必须是 Image')
-  assert.match(byName.get('tools:sdk:discovered:cua'), /: Image \| /, 'cua 返回类型必须保留 Image 联合')
-  assert.ok(byName.get('tools:sdk:discovered:mcp__srv__a').includes('mcp__srv__a:'))
+  if (sectioned) {
+    assert.ok(byName.get('tools:sdk:discovered:read_image').includes('Promise<Image>'), 'read_image 返回类型必须是 Image')
+    assert.match(byName.get('tools:sdk:discovered:cua'), /Promise<Image \| /, 'cua 返回类型必须保留 Image 联合')
+    assert.ok(byName.get('tools:sdk:discovered:mcp__srv__a').includes('tools.mcp__srv__a:'))
+  } else {
+    assert.ok(byName.get('tools:sdk:discovered:read_image').includes(': Image;'), 'read_image 返回类型必须是 Image')
+    assert.match(byName.get('tools:sdk:discovered:cua'), /: Image \| /, 'cua 返回类型必须保留 Image 联合')
+    assert.ok(byName.get('tools:sdk:discovered:mcp__srv__a').includes('mcp__srv__a:'))
+  }
   assert.equal(result.sections.every((section) => section.order === 5001), true, '未给 sdkOrder 时默认紧随基础段')
-  // 手册前言本身用 `tools["my-tool"]` 举例，所以检查声明成员而不是裸名字。
-  assert.equal(result.baseText.includes('"my-tool":'), false)
-  assert.equal(result.baseText.includes('read_image:'), false)
+  if (sectioned) {
+    assert.equal(result.baseText.includes('Available `run_code` tool `my-tool`'), false)
+    assert.equal(result.baseText.includes('Available `run_code` tool `read_image`'), false)
+  } else {
+    assert.equal(result.baseText.includes('"my-tool":'), false)
+    assert.equal(result.baseText.includes('read_image:'), false)
+  }
 })
 
 test('splitSdkSections: 淘汰/断连/转常驻时按原因生成撤回段', { skip: SPLIT_SKIP }, () => {
@@ -453,7 +464,11 @@ test('splitSdkSections: 淘汰/断连/转常驻时按原因生成撤回段', { s
   })
   assert.equal(result.ok, true, `拆段失败：${result.reason}`)
   const byName = new Map(result.sections.map((section) => [section.name, section]))
-  assert.ok(byName.get('tools:sdk:discovered:kept')?.text.includes('interface ToolArgsMap {'))
+  const kept = byName.get('tools:sdk:discovered:kept')?.text ?? ''
+  assert.ok(
+    kept.includes('interface ToolArgsMap {') || kept.includes('Available `run_code` tool `kept`:'),
+    '存活工具段必须包含当前宿主的完整声明',
+  )
   const expectedReplacements = {
     gone: 'The deferred SDK binding for "gone" is no longer available in this session.',
     resident_probe: 'The SDK binding for "resident_probe" is now included in the base tools:sdk section; call it directly.',
@@ -664,23 +679,130 @@ test('splitSdkSections: 前提失配与拆段失败返回规范化文本供缓�
   assert.equal(mismatch.fullText, canonicalFull, '前提失配必须带回规范化全集供缓存回填')
   assert.equal(mismatch.baseText, canonicalBase, '前提失配时同时带回基础段供缓存回填')
 
-  const unsupported = sdk.splitSdkSections({
-    hostText: canonicalFull,
+  if (canonicalFull.includes('Available `run_code` tool `resident_probe`:')) {
+    const unsupported = sdk.splitSdkSections({
+      hostText: canonicalFull,
+      schemas,
+      managed,
+      discovered,
+      activeSections: [],
+      render: (list, format) => (
+        list.length === 1 && list[0]?.name === 'mcp__srv__kept'
+          ? '# unsupported single tool'
+          : renderToolsSdk(list, format)
+      ),
+      programFormat,
+      sdkOrder: 5000,
+      toolName: 'tool_search',
+    })
+    assert.equal(unsupported.ok, true, '0.4 直接从权威原文拆段，不需要单工具重渲染')
+    assert.equal(unsupported.baseText, canonicalBase)
+  } else {
+    const unsupported = sdk.splitSdkSections({
+      hostText: canonicalFull,
+      schemas,
+      managed,
+      discovered,
+      activeSections: [],
+      render: (list, format) => (
+        list.length === 1 && list[0]?.name === 'mcp__srv__kept'
+          ? '# unsupported single tool'
+          : renderToolsSdk(list, format)
+      ),
+      programFormat,
+      sdkOrder: 5000,
+      toolName: 'tool_search',
+    })
+    assert.equal(unsupported.ok, false)
+    assert.equal(unsupported.reason, 'split-unsupported')
+    assert.equal(unsupported.fullText, canonicalFull)
+    assert.equal(unsupported.baseText, canonicalBase)
+  }
+})
+
+test('splitSdkSections: 0.4 的逐工具 fenced 布局无需 declaration maps 也能拆段', () => {
+  const render04 = (list, programFormat = 'function-body') => {
+    const preamble = [
+      '```ts',
+      'declare class Image { private constructor(); }',
+      'declare function inspect(...values: unknown[]): void;',
+      '```',
+    ].join('\n')
+    const sections = [...list]
+      .sort((left, right) => left.name.localeCompare(right.name))
+      .map((entry) => [
+        `Available \`run_code\` tool \`${entry.name}\`:`,
+        '',
+        entry.description,
+        '```ts',
+        `tools.${entry.name}: (args: { text: string }) => Promise<{ ok?: boolean }>`,
+        '```',
+      ].join('\n'))
+    return [`render:${programFormat}`, preamble, ...sections].join('\n\n')
+  }
+  const schemas = [
+    splitSchema('resident_probe'),
+    splitSchema('mcp__srv__alpha'),
+  ]
+  const managed = managedMap(['mcp__srv__alpha'])
+  const discovered = discoveredMap(['mcp__srv__alpha'])
+  const result = sdk.splitSdkSections({
+    hostText: render04(schemas),
     schemas,
     managed,
     discovered,
     activeSections: [],
-    render: (list, format) => (
-      list.length === 1 && list[0]?.name === 'mcp__srv__kept'
-        ? '# unsupported single tool'
-        : renderToolsSdk(list, format)
-    ),
-    programFormat,
+    render: render04,
+    programFormat: 'function-body',
     sdkOrder: 5000,
     toolName: 'tool_search',
   })
-  assert.equal(unsupported.ok, false)
-  assert.equal(unsupported.reason, 'split-unsupported')
-  assert.equal(unsupported.fullText, canonicalFull)
-  assert.equal(unsupported.baseText, canonicalBase)
+  assert.equal(result.ok, true, `0.4 布局拆段失败：${result.reason}`)
+  assert.equal(result.baseText, render04(schemas.filter((entry) => !managed.has(entry.name))))
+  const section = result.sections.find((entry) => entry.name === 'tools:sdk:discovered:mcp__srv__alpha')
+  assert.ok(section)
+  assert.match(section.text, /Loaded deferred SDK binding for `mcp__srv__alpha`/)
+  assert.match(section.text, /Available `run_code` tool `mcp__srv__alpha`:/)
+  assert.match(section.text, /tools\.mcp__srv__alpha: \(args:/)
+  assert.equal(section.text.includes('resident_probe'), false)
+  assert.equal(section.text.includes('interface ToolArgsMap'), false)
+})
+
+test('parseSectionedSdk: 按宿主排序拆出 preface、section 与真实签名', () => {
+  const schemas = [
+    splitSchema('mcp__srv__tool-b'),
+    splitSchema('alpha'),
+  ]
+  const text = [
+    'Program-only SDK bindings:',
+    '',
+    '```ts',
+    'type JsonValue = unknown',
+    '```',
+    '',
+    'Available `run_code` tool `alpha`:',
+    '',
+    'alpha does work',
+    '```ts',
+    'tools.alpha: (args: { q: string }) => Promise<{ ok?: boolean }>',
+    '```',
+    '',
+    'Available `run_code` tool `mcp__srv__tool-b`:',
+    '',
+    'mcp__srv__tool-b does work',
+    '```ts',
+    'tools["mcp__srv__tool-b"]: (args: { q: string }) => Promise<{ ok?: boolean }>',
+    '```',
+  ].join('\n')
+  const parsed = sdk.parseSectionedSdk(text, schemas)
+  assert.ok(parsed)
+  assert.equal(parsed.preamble, 'Program-only SDK bindings:\n\n```ts\ntype JsonValue = unknown\n```')
+  assert.deepEqual([...parsed.sections.keys()], ['alpha', 'mcp__srv__tool-b'])
+  assert.equal(parsed.signatures.get('alpha'), '(args: { q: string }) => Promise<{ ok?: boolean }>')
+  assert.equal(parsed.signatures.get('mcp__srv__tool-b'), '(args: { q: string }) => Promise<{ ok?: boolean }>')
+  assert.equal(
+    sdk.parseSectionedSdk(text.replace('tool `alpha`', 'tool `beta`'), schemas),
+    undefined,
+    'heading 与 schema 顺序不一致必须拒绝，不能把签名挂错工具',
+  )
 })

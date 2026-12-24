@@ -49,6 +49,7 @@ export const PARTS = [
   '65-context-face.js',    // 上下文面：treemap、图例、明细、轮次（只排布，不估算）
   '70-shell.js',           // 面板外壳与入口（McpTab、悬浮按钮、更新提示）
   '80-skills-face.js',     // 技能面：列表 / 详情 / 市场
+  '85-compactor-face.js',  // 输出精简面：运行模式 / 过滤器白名单 / 统计 / 原文旁存
   '90-contribution.js',    // contribution 描述符 + apply
 ]
 
@@ -69,6 +70,10 @@ export const PART_FORWARD_REFS = {
     '80-skills-face.js': {
       names: ['SkillsPanel'],
       why: 'McpTab 在渲染期渲染技能面组件（h(SkillsPanel, …) 在函数体内），模块求值期不碰它。',
+    },
+    '85-compactor-face.js': {
+      names: ['CompactorFace'],
+      why: 'McpTab 在渲染期渲染输出精简面组件（h(CompactorFace, …) 在函数体内），模块求值期不碰它。',
     },
   },
 }

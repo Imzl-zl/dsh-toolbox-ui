@@ -32,3 +32,6 @@ recipes.json
 # E2E 会话事件原样导出（每条 turn/step/tool 一行，动辄几千行）：结论写在
 # .tasks/architecture-review/LIVE-PRODUCT-E2E.md，原始事件随时可重跑生成，不提交。
 .tasks/**/*-events.json
+
+# Rust/WASM 核心的本地编译缓存（预编译产物落在 lib/compactor/core.wasm，随包发布）。
+crates/**/target/

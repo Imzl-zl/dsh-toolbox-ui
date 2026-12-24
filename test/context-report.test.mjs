@@ -266,6 +266,90 @@ test('foldTurnUsage：同一轮多次请求取末次，不求和', () => {
   assert.equal(billed.prompt, 600, '计费口径才是求和')
 })
 
+test('foldTurnUsage：0.4 已结束 assistant/attempt 后的下一步尝试独立计入', () => {
+  const events = [
+    {
+      type: 'assistant/attempt',
+      time: 1,
+      data: {
+        turn: 1,
+        step: 1,
+        stream: [
+          { type: 'chunk', time: 1, chunk: { type: 'usage', usage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 3, totalTokens: 15 } } },
+          { type: 'chunk', time: 2, chunk: { type: 'finish', reason: { kind: 'max-tokens' } } },
+        ],
+      },
+    },
+    {
+      type: 'assistant/message',
+      time: 3,
+      data: {
+        turn: 1,
+        step: 1,
+        usage: { inputTokens: 4, outputTokens: 5, cacheReadTokens: 1 },
+      },
+    },
+  ]
+  const { turns, billed } = foldTurnUsage(events)
+  assert.equal(turns.length, 1)
+  assert.equal(turns[0].prompt, 5, '逐轮提示词规模取最后一次尝试')
+  assert.equal(turns[0].requests, 2, '已结束 attempt 与恢复请求是两次计费尝试')
+  assert.equal(turns[0].billed, 25)
+  assert.equal(billed.prompt, 18)
+  assert.equal(billed.cacheRead, 4)
+  assert.equal(billed.output, 7)
+  assert.equal(billed.requests, 2)
+})
+
+test('foldTurnUsage：未结束的流式 attempt 被同一尝试的最终消息替换而不是重复计费', () => {
+  const events = [
+    {
+      type: 'assistant/attempt',
+      time: 1,
+      data: {
+        turn: 1,
+        step: 1,
+        stream: [{ type: 'chunk', time: 1, chunk: { type: 'usage', usage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 3, totalTokens: 15 } } }],
+      },
+    },
+    {
+      type: 'assistant/message',
+      time: 2,
+      data: {
+        turn: 1,
+        step: 1,
+        usage: { inputTokens: 4, outputTokens: 5, cacheReadTokens: 1 },
+      },
+    },
+  ]
+  const { turns, billed } = foldTurnUsage(events)
+  assert.equal(turns[0].prompt, 5)
+  assert.equal(turns[0].requests, 1)
+  assert.equal(turns[0].billed, 10)
+  assert.equal(billed.prompt, 5)
+  assert.equal(billed.requests, 1)
+})
+
+test('foldTurnUsage：没有最终消息的流式 usage 仍保留一次计费事实', () => {
+  const events = [
+    {
+      type: 'assistant/attempt',
+      time: 1,
+      data: {
+        turn: 1,
+        step: 1,
+        stream: [{ type: 'chunk', time: 1, chunk: { type: 'usage', usage: { inputTokens: 9, outputTokens: 1, totalTokens: 10 } } }],
+      },
+    },
+    { type: 'step/end', time: 2, data: { turn: 1, step: 1 } },
+  ]
+  const { turns, billed } = foldTurnUsage(events)
+  assert.equal(turns[0].prompt, 9)
+  assert.equal(turns[0].requests, 1)
+  assert.equal(billed.output, 1)
+  assert.equal(billed.requests, 1)
+})
+
 test('foldSessionMeta：标题取最后一个，请求数与步数如实计数', () => {
   const meta = foldSessionMeta(sampleEvents())
   assert.equal(meta.title, '修面板')

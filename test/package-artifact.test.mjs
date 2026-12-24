@@ -26,10 +26,8 @@ const dshHostPackages = [
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-typert-protocol',
 ]
-// 与 package-contract 的兼容窗口一致：只支持 0.2.x（ToolSearch 依赖 per-agent 呈现模式、
-// `tools:sdk` 手册段与会话投影三样 0.2 才有的接口）。
-// 一个包覆盖 0.2.2-rc.4 到 0.3.0-rc.4（上限挡 0.4）：与 package-contract 的窗口常量同义。
-const COMPAT_WINDOW = '>=0.2.2-rc.4 <0.4.0'
+// 支持窗口：DSH 0.3.0-rc.3 起并显式覆盖 0.4.0-alpha.1（与 package-contract 的窗口常量同义）。
+const COMPAT_WINDOW = '>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0'
 
 async function npmPack(packDir) {
   const cwd = fileURLToPath(projectRoot)
@@ -108,6 +106,10 @@ test('packed artifact resolves required DSH peers from the host fallback', async
     // 两份都进 tarball 等于让使用者同时看到"哪份是真的"这个问题。
     assert.equal(paths.some((path) => path.startsWith('package/lib/client/')), false, 'lib/client/ 分片不得随包发布')
     assert.ok(paths.includes('package/lib/client.js'), '单文件客户端产物必须在包里')
+    // 输出精简的预编译 WASM 与校验清单必须随包发布，而 Rust 源码与 target 构建产物不得进 tarball。
+    assert.ok(paths.includes('package/lib/compactor/core.wasm'), 'lib/compactor/core.wasm 必须在包里')
+    assert.ok(paths.includes('package/lib/compactor/core.wasm.json'), 'lib/compactor/core.wasm.json 必须在包里')
+    assert.equal(paths.some((path) => path.startsWith('package/crates/')), false, 'crates/ 不得随包发布')
 
     const hostModules = join(root, 'profiles', 'node_modules')
     await linkPackage(profileModules, 'yaml')
