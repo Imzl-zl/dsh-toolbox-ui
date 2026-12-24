@@ -138,23 +138,6 @@ test('createSdkRenderer: 用宿主 loader 解析渲染器，并提供 render / t
   assert.equal(sdk.typeOf({ type: 'object' }), 'T:object')
 })
 
-test('createSdkRenderer: 0.2 形状解析 0.2 的渲染器包，并按会话语言选函数', async () => {
-  const seen = []
-  const module = {
-    renderToolsSdk: () => 'ts-handbook',
-    renderToolsSdkPy: () => 'py-handbook',
-    jsonSchemaToTs: () => 'TsType',
-    jsonSchemaToPy: () => 'PyType',
-  }
-  const sdk = createSdkRenderer({ loader: { import: async (name) => { seen.push(name); return module } } }, { shape: TOOLS_SHAPE.DEFINITIONS })
-  await sdk.ready
-  assert.deepEqual(seen, ['@deepseek-ai/dsh-tool-executor-ptc'], '0.2 的 PTC 包里没有 registry 这个名字')
-  assert.equal(sdk.render([], undefined, 'python'), 'py-handbook')
-  assert.equal(sdk.render([], undefined, 'typescript'), 'ts-handbook')
-  assert.equal(sdk.typeOf({ type: 'object' }, 'python'), 'PyType')
-  assert.deepEqual(sdk.status().languages, ['typescript', 'python'], '旧语言行为不许静默删掉')
-})
-
 test('createSdkRenderer: loader 缺席时 0.3 形状退回本包依赖并如实标源（不假装走了宿主）', { skip: legSkipReason('0.3', 'loader 缺席时 0.3 形状退回的是**本包 devDependency** `dsh-tool-registry-ptc`；0.2.2 这一代根本没有这个包，也没有这条回退（设计要求：0.2 形状不回退）') }, async () => {
   const sdk = createSdkRenderer({}, { shape: TOOLS_SHAPE.REGISTRY })
   await sdk.ready
@@ -163,13 +146,6 @@ test('createSdkRenderer: loader 缺席时 0.3 形状退回本包依赖并如实�
   assert.equal(status.source, 'plugin-dependency')
   assert.ok(status.reason.includes('host loader'))
   assert.ok(sdk.render(SCHEMAS).length > 0)
-})
-
-test('createSdkRenderer: 0.2 形状在 loader 缺席时明确 unsupported（本包没有那两份渲染器）', async () => {
-  const sdk = createSdkRenderer({}, { shape: TOOLS_SHAPE.DEFINITIONS })
-  await sdk.ready
-  assert.equal(sdk.status().state, 'unsupported')
-  assert.equal(sdk.render(SCHEMAS), undefined)
 })
 
 test('createSdkRenderer: 渲染器入口缺失时报 unsupported，调用方据此跳过裁剪', async () => {

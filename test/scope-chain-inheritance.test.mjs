@@ -9,7 +9,6 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as scope from '@deepseek-ai/dsh-scope'
 import { toolList } from '../test-support/tool-read.mjs'
-import { HOST_LEG } from '../test-support/host-leg.mjs'
 
 // 平台契约：**作用域链上的工具继承**，以及它为什么**不能**被本插件用上。
 //
@@ -187,13 +186,6 @@ test('scope chain: a session inherits its project scope tools, and later registr
 
   disposeLate()
   assert.deepEqual(names(tools, session.key), ['global_shared', 'proj_a'], '撤销注册必须立刻从活会话消失')
-
-  // restrict 只能点名**继承来的**名字（全局层与祖先层），碰不到自己层：
-  // 项目层自己的 proj_a 因此不能被项目作用域点名（它用自己的层持有工具）。
-  // 0.2 宿主把"点名自己层的工具"当配置错误抛错；0.3 允许这样做（"restrict 只作用于继承面"这条护栏
-  // 由插件自己的 deny 计算保证：它只列全局名，见 lib/workspace-runtime.js 的 denyForExclude）。
-  if (HOST_LEG === '0.2') assert.throws(() => project.ctx.tools.restrict({ deny: ['proj_a'] }), /unknown (?:global|inherited) tool/,
-    '项目作用域不得点名自己层里的工具（restrict 只作用于继承面）')
 
   // 点名全局同名工具：全局那份与项目层遮蔽的那份一起被遮掉，且只影响本项目。
   const liftProject = project.ctx.tools.restrict({ deny: ['global_shared'] })

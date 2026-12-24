@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { INTERNAL_ONLY, NAMESPACES, MCP_METHODS, SKILL_METHODS } from '../lib/rpc-contract.js'
+import { COMPACTOR_METHODS, INTERNAL_ONLY, NAMESPACES, MCP_METHODS, SKILL_METHODS } from '../lib/rpc-contract.js'
 import { TYPERT } from '../lib/typert.js'
 
 // 契约单源的守卫。四件事：
@@ -38,7 +38,8 @@ test('生成的产物与 lib/rpc-contract.js 完全一致（--check 的测试内
 test('宿主装配是表驱动的：源码里不留第二份名字清单', async () => {
   const { checkHostFace, readHostRemoteOrder } = await import('../scripts/rpc-contract.mjs')
   const host = read('lib/index.js')
-  assert.deepEqual(checkHostFace(host), [])
+  const compactorHost = read('lib/compactor/index.js')
+  assert.deepEqual(checkHostFace(host, compactorHost), [])
   // R6.1 之前这里是 55 条 `Remote("list")` 字面量，每条再配一行 `__esDecorate` 脚手架——
   // 与 MCP_METHODS/SKILL_METHODS 逐字重复。表里加一个方法要再抄一遍，抄错一个字就静默偏离契约。
   assert.deepEqual(readHostRemoteOrder(host), [],
@@ -54,7 +55,7 @@ test('真宿主里装配出的 Remote 标记与契约表逐方法同序（wire �
   // 但会让整块能力面在 wire 上消失——面板表现为"服务未连接"，而所有直接调 manager 的用例全绿。
   const { remoteMethods } = await import('@deepseek-ai/dsh-typert-protocol')
   const { Context } = await import('@deepseek-ai/cordis')
-  const { McpManagerGateway } = await import('../lib/index.js')
+  const { ToolboxPlugin } = await import('../lib/index.js')
   const root = await mkdtemp(join(tmpdir(), 'dsh-remote-wiring-'))
   const patch = join(root, 'cordis.patch.yml')
   await writeFile(patch, '[]\n')
@@ -72,12 +73,11 @@ test('真宿主里装配出的 Remote 标记与契约表逐方法同序（wire �
         inner.provide('skills', {})
       },
     })
-    await ctx.plugin(McpManagerGateway, {})
-    // 技能网关是本服务的**子插件**（lib/index.js 的构造函数里 `ctx.plugin(SkillsManagerGateway)`）：
-    // 提供了 skills 之后它自己就会激活，这里再挂一次只会撞 "service has been registered"。
+    await ctx.plugin(ToolboxPlugin, {})
     const markers = [
       ...remoteMethods(ctx.get('toolboxMcp')),
       ...remoteMethods(ctx.get('skillsManager')),
+      ...remoteMethods(ctx.get('outputCompactor')),
     ]
     const expected = NAMESPACES.flatMap(({ methods }) => methods.map((method) => method.method))
     assert.deepEqual(markers.map((marker) => marker.method), expected,
@@ -136,7 +136,7 @@ test('表本身自洽：方法名唯一、参数声明合法、mutating 只标�
     }
   }
   // 只读方法绝不能被标成 mutating：标错会让面板以为"读一下也会写盘"。
-  const readOnly = new Set(['list', 'status', 'tools', 'builtins', 'toolSearchSettings', 'toolLoadingSettings',
+  const readOnly = new Set(['list', 'status', 'settings', 'stats', 'tools', 'builtins', 'toolSearchSettings', 'toolLoadingSettings',
     'workspaceToolLoading', 'reveal', 'previewImport', 'scanImportSources', 'previewImportSource',
     'listWorkspaces', 'getWorkspaceView', 'previewWorkspaceImport', 'previewWorkspaceCopy',
     'exportWorkspaceJson', 'exportGlobalJson', 'revealWorkspaceServer', 'projectConnections', 'updateHint', 'whatsNew',
@@ -164,13 +164,14 @@ test('INTERNAL_ONLY 的每条都带理由，且不与线上方法重名', () => 
   }
 })
 
-test('两个命名空间的方法数与 TYPERT 的 invocation 段逐段对得上', () => {
+test('全部命名空间的方法数与 TYPERT 的 invocation 段逐段对得上', () => {
   const byNamespace = new Map()
   for (const invocation of TYPERT.invocations) {
     byNamespace.set(invocation.namespace, (byNamespace.get(invocation.namespace) ?? 0) + 1)
   }
   assert.equal(byNamespace.get('toolboxMcp'), MCP_METHODS.length)
   assert.equal(byNamespace.get('skillsManager'), SKILL_METHODS.length)
+  assert.equal(byNamespace.get('outputCompactor'), COMPACTOR_METHODS.length)
 })
 
 function splitParamOf(param) {

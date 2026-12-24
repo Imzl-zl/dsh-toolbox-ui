@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.4-blue" alt="DSH >= 0.2.2-rc.4">
+  <img src="https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.2-blue" alt="DSH >= 0.3.0-rc.2">
 </p>
 
 <p align="center"><b>中文</b> | <a href="README.en.md">English</a> | <a href="README.ru.md">Русский</a></p>
@@ -178,12 +178,12 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 项目 | 已验证 |
 |---|---|
-| DeepSeek Harness | **同一个插件版本**覆盖 `>=0.2.2-rc.4 <0.4.0`：已验证 `0.2.2-rc.4`（Cordis 4.1.0 / Loader 1.1.0）、`0.2.2-rc.5`（Cordis 4.1.0 / Loader 1.1.0）与 `0.3.0-rc.4`（Cordis 4.2.1 / Loader 1.2.1）。用户不需要判断宿主该装哪条插件线——版本差异在插件内部按宿主自动选择。`0.2.1-rc.5` 及更早**不再支持**，那批用户继续用 `1.16.4`。 |
-| Cordis / loader | `@deepseek-ai/cordis` `>=4.1.0 <4.3.0`、`@deepseek-ai/cordis-plugin-loader` `>=1.1.0 <1.3.0`（窗口两端各实测 4.1.0 / 4.2.1 与 1.1.0 / 1.2.1） |
+| DeepSeek Harness | **同一个插件版本**覆盖 `>=0.3.0-rc.2 <0.4.0`：已验证 `0.3.0-rc.2`（Cordis 4.2.0 / Loader 1.2.0）与 `0.3.0-rc.4`（Cordis 4.2.1 / Loader 1.2.1）。`0.2.x` 及更早**不再支持**（`0.2.2` 用户留在 `2.1.0`，`0.2.1` 用户留在 `1.16.4`）。 |
+| Cordis / loader | `@deepseek-ai/cordis` `>=4.2.0 <4.3.0`、`@deepseek-ai/cordis-plugin-loader` `>=1.2.0 <1.3.0`（窗口两端各实测 4.2.0 / 4.2.1 与 1.2.0 / 1.2.1） |
 | Node.js | DSH 自带/支持的运行时 |
 | 平台 | Windows；Linux/macOS 使用同一 DSH Web 契约 |
 
-一个包名、一个版本、一份制品：从 **0.2.2-rc.4** 到 **0.3.0-rc.4** 用同一个安装包，内部按宿主公开能力自动选择适配实现（0.2.2 的 step-owned toolSet 与独立 executor、0.3 的注册集合与步骤快照）。`0.2.1-rc.5` 及更早不在支持窗口内——那批用户留在 npm 上的 `1.16.4`。正式版发布到 `latest`，带 `-` 的预发布发布到 `next`，因此预发布不会覆盖 `latest`。CI 宿主矩阵逐版本列腿（`0.2.2-rc.4`、`0.2.2-rc.5`、`0.3.0-rc.4`），每条腿按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量，任一腿红都不发版。
+一个包名、一个版本、一份制品：支持窗口为 **`>=0.3.0-rc.2 <0.4.0`**，覆盖 DSH 0.3 注册集合与步骤快照架构。`0.2.x` 及更早不在当前支持窗口内（停在 `0.2.2` 的用户留在 npm 上的 `2.1.0`，`0.2.1` 用户留在 `1.16.4`）。正式版发布到 `latest`，带 `-` 的预发布发布到 `next`，因此预发布不会覆盖 `latest`。CI 宿主矩阵逐版本列腿（`0.3.0-rc.2`、`0.3.0-rc.4`），每条腿按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量，任一腿红都不发版。
 
 ## 开发
 

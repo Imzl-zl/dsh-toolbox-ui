@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { parse } from 'yaml'
-import { DEVELOPMENT_BASELINE, EXECUTOR_PACKAGES, DSH_PACKAGE_PREFIX, HOSTS, matrixDependencyViolations, matrixDevDependencies } from '../scripts/host-presets.mjs'
+import { DEVELOPMENT_BASELINE, DSH_PACKAGE_PREFIX, HOSTS, matrixDependencyViolations, matrixDevDependencies } from '../scripts/host-presets.mjs'
 
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
@@ -22,18 +22,17 @@ const dshHostPackages = [
   '@deepseek-ai/dsh-agent-loop',
   '@deepseek-ai/dsh-app-boot',
   '@deepseek-ai/dsh-atomic-write',
+  '@deepseek-ai/dsh-home-paths',
   '@deepseek-ai/dsh-mcp-client',
   '@deepseek-ai/dsh-scope',
   '@deepseek-ai/dsh-skill',
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-typert-protocol',
 ]
-// 支持窗口是**最近三个宿主版本**：0.2.2 的两个 RC 与 0.3 的当前开发基线。
-// 0.2.1-rc.5 及更早不再支持——那一代的呈现面（presentAs/modeFor/sdkSchemas）在 0.2.2 已被
-// 删除，为一个已出窗口的代次保留整套适配只会让一个包里背三代互斥代码；停在 0.2.1 的用户
-// 继续用 npm 上的 1.16.4。
-const COMPAT_WINDOW = '>=0.2.2-rc.4 <0.4.0'
-const DSH_ENGINE_WINDOW = '>=0.2.2-rc.4 <0.4.0'
+// 支持窗口收窄到 DSH 0.3 线（`>=0.3.0-rc.2 <0.4.0`，见 docs/adr/0021-narrow-support-window-to-dsh-03.md）。
+// 停在 0.2.x 的用户继续使用已发布的 2.1.0。
+const COMPAT_WINDOW = '>=0.3.0-rc.2 <0.4.0'
+const DSH_ENGINE_WINDOW = '>=0.3.0-rc.2 <0.4.0'
 // 开发基线跟随已验证的最新 RC；发布边界由 peer 窗口表达。
 // 精确钉（不带 ^）：pin 的语义就是"这一个版本"。`^0.2.1-rc.5` 会接受同 tuple 的后续
 // 预发布（实测 `^0.2.1-rc.5` 匹配 `0.2.1-rc.6`），只有 lockfile 兜着，重生成 lock 就会漂。
@@ -47,15 +46,15 @@ const DEV_BASELINE = MATRIX_BASELINE || EXPECTED_03_BASELINE
 // 锁文件里解析出的具体版本。**从 DEV_BASELINE 推导**，不要另写一处：这里原本硬编码
 // /^0\.1\.5-rc\.2/，于是 bump 基线时就有了第二个真源。
 const DEV_BASELINE_VERSION = DEV_BASELINE.replace(/^[^0-9]*/, '')
-// Cordis 的已验窗口覆盖 0.2.2 的 4.1.0 与 0.3.0-rc.4 的 4.2.1；上界明确挡住下一代未验证的 4.3。
-const CORDIS_PEER = '>=4.1.0 <4.3.0'
+// Cordis 的已验窗口覆盖 0.3.0-rc.2 的 4.2.0 与 0.3.0-rc.4 的 4.2.1；上界明确挡住下一代未验证的 4.3。
+const CORDIS_PEER = '>=4.2.0 <4.3.0'
 const EXPECTED_CORDIS_DEV_BASELINE = '4.2.1'
 // dev 基线跟随已验证宿主（0.3.0-rc.4）自带的那一代：peer 窗口说的是"能装哪些"，
 // devDependencies 说的是"本地这套用例跑在哪个真实组合上"。两者不是一回事。
 const CORDIS_DEV_BASELINE = process.env.DSH_HOST_MATRIX_CORDIS || EXPECTED_CORDIS_DEV_BASELINE
 // reveal 用 loader 的 interpolate 求值 `!!js` 节点；范围跟随 dsh 自身对它的要求。
-const CORDIS_LOADER_PEER = '>=1.1.0 <1.3.0'
-// 1.1.0（0.2.2 线）与 1.2.1（0.3 线）都在当前支持窗口内；更早 loader 已不在承诺里。
+const CORDIS_LOADER_PEER = '>=1.2.0 <1.3.0'
+// 1.2.0（0.3.0-rc.2）与 1.2.1（0.3.0-rc.4）都在当前支持窗口内；更早 loader 已不在承诺里。
 const EXPECTED_CORDIS_LOADER_DEV_BASELINE = '1.2.1'
 const CORDIS_LOADER_DEV_BASELINE = process.env.DSH_HOST_MATRIX_LOADER || EXPECTED_CORDIS_LOADER_DEV_BASELINE
 // include 随宿主同一代一起换；矩阵腿只从预设里读它。
@@ -73,8 +72,13 @@ test('the explicit 0.3 development baseline and host presets agree with the veri
     include: EXPECTED_CORDIS_INCLUDE_DEV_BASELINE,
     stepToolset: '1',
   }, '开发基线的 Cordis / Loader / Include 必须从同一预设读取并与已验证组合一致')
-  assert.equal(HOSTS['0.2.2-rc.4'].generation, '0.2.2')
-  assert.equal(HOSTS['0.2.2-rc.5'].generation, '0.2.2')
+  assert.deepEqual(HOSTS['0.3.0-rc.2'], {
+    generation: '0.3',
+    cordis: '4.2.0',
+    loader: '1.2.0',
+    include: '1.2.0',
+    stepToolset: '1',
+  })
 })
 
 test('package exposes one Web bundle entry', () => {
@@ -130,7 +134,7 @@ test('package declares the DSH compatibility window and pins development to a ve
   // 不随本包发布，仓里也没有它——模拟 semver 只会得到相反结论（见 docs/design.md §版本范围）。
   // 所以这里只钉结构：换了元组就红，至于某个具体版本能不能装，由宿主那道闸门回答。
   const [lower, upper] = COMPAT_WINDOW.split(' ')
-  assert.equal(lower, '>=0.2.2-rc.4', '下限必须是当前支持窗口的第一个 RC')
+  assert.equal(lower, '>=0.3.0-rc.2', '下限必须是当前支持窗口的第一个 0.3 RC')
   assert.equal(upper, '<0.4.0', '上限必须挡住 0.4（粗上限：只回答"这个大版本没验证过"）')
   assert.equal(packageJson.engines?.dsh, DSH_ENGINE_WINDOW, 'engines.dsh 必须与 peer 支持窗口一致')
   // devDependencies 必须落在 peer 窗口内：否则开发/测试跑的是一个用户装不上的版本组合。
@@ -251,36 +255,22 @@ test('every host leg pins its whole dsh-* surface to its own version and drops w
     }
     assert.ok(preset.generation, `${host} 腿必须声明它属于哪一代包面`)
   }
-  // rc.4 与 rc.5 是**同一代**：同一套 cordis/loader、同一套包面，共用一份 0.2.2 适配实现。
-  // （已用真实安装树核实：四个关键包的 `lib/` 141 个文件逐字节相同。）
-  assert.equal(HOSTS['0.2.2-rc.4'].generation, HOSTS['0.2.2-rc.5'].generation)
-  const leg4 = matrixDevDependencies(packageJson.devDependencies, '0.2.2-rc.4')
-  const leg5 = matrixDevDependencies(packageJson.devDependencies, '0.2.2-rc.5')
-  assert.deepEqual(Object.keys(leg4), Object.keys(leg5), 'rc.4 与 rc.5 必须装同一组包')
-  for (const [name, version] of Object.entries(leg5)) {
-    const expected = version === '0.2.2-rc.5' ? '0.2.2-rc.4' : version
-    assert.equal(leg4[name], expected, `rc.4 与 rc.5 的 ${name} 只应差版本号：差出别的就说明不是同一代`)
+  // 0.3.0-rc.2 与 0.3.0-rc.4 是同一代包面：同一组 dsh-* 包，只差版本号。
+  assert.equal(HOSTS['0.3.0-rc.2'].generation, HOSTS['0.3.0-rc.4'].generation)
+  const leg2 = matrixDevDependencies(packageJson.devDependencies, '0.3.0-rc.2')
+  const leg4 = matrixDevDependencies(packageJson.devDependencies, '0.3.0-rc.4')
+  assert.deepEqual(Object.keys(leg2), Object.keys(leg4), '0.3.0-rc.2 与 0.3.0-rc.4 必须装同一组包')
+  for (const [name, version] of Object.entries(leg4)) {
+    const expected = version === '0.3.0-rc.4' ? '0.3.0-rc.2' : version
+    assert.equal(leg2[name], expected, `rc.2 与 rc.4 的 ${name} 只应差版本号`)
   }
-  // 0.2.2 的两个执行器是 awareness / capability-cues 夹具的外部边界，这一代必须装；
-  // 0.3 用 `dsh-tool-registry-*`，装了就是上面那条 install 红灯。
-  const on022 = matrixDevDependencies(packageJson.devDependencies, '0.2.2-rc.4')
-  for (const name of EXECUTOR_PACKAGES) assert.equal(on022[name], '0.2.2-rc.4')
-  const on03 = matrixDevDependencies(packageJson.devDependencies, '0.3.0-rc.4')
-  for (const name of EXECUTOR_PACKAGES) assert.equal(on03[name], undefined, '0.3 腿必须把执行器从依赖面里删掉')
-  assert.equal(on03['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.4')
-  assert.equal(on022['@deepseek-ai/dsh-tool-registry-native'], undefined, '0.2.2 线上没有这个包')
-  // 幂等 + 可逆：矩阵腿会用**已经收敛过的** package.json 再算一次（host-matrix 在同一棵树上
-  // 迭代时会这样），以及在 0.2.2 的基线上算 0.3 腿（矩阵树里两个合约用例互相参照时）。
-  // 不幂等或不可逆，结果就取决于"上一次算的是哪条腿"——那种绿灯不能信。
+  assert.equal(leg4['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.4')
+  assert.equal(leg2['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.2')
   for (const host of Object.keys(HOSTS)) {
     const once = matrixDevDependencies(packageJson.devDependencies, host)
     assert.deepEqual(matrixDevDependencies(once, host), once, `${host} 腿的依赖面必须幂等`)
   }
-  assert.equal(matrixDevDependencies(on022, '0.3.0-rc.4')['@deepseek-ai/dsh-tool-registry-native'], '0.3.0-rc.4',
-    '从 0.2.2 腿的基线算 0.3 腿时，0.3 专有的包必须被补回来（不能只靠开发基线里有它们）')
-  assert.equal(matrixDevDependencies(on03, '0.2.2-rc.5')['@deepseek-ai/dsh-tool-executor-native'], '0.2.2-rc.5',
-    '反过来也要能把 0.2.2 的执行器补回来')
-  assert.deepEqual(Object.keys(on022), [...Object.keys(on022)].sort(), '依赖面按字母序写回，diff 才稳定')
+  assert.deepEqual(Object.keys(leg2), [...Object.keys(leg2)].sort(), '依赖面按字母序写回，diff 才稳定')
 })
 
 test('upstream drift probes each host package for the target version instead of inheriting 0.3-only devDependencies', async () => {
@@ -673,7 +663,8 @@ test('client moves focus into dialogs so Escape handlers receive keyboard events
 
 test('the three contract faces list the same methods in the same order', async () => {
   const { TYPERT } = await import('../lib/typert.js')
-  const { MCP_METHODS, SKILL_METHODS } = await import('../lib/rpc-contract.js')
+  const { COMPACTOR_METHODS, MCP_METHODS, SKILL_METHODS } = await import('../lib/rpc-contract.js')
+  const compactorIndex = await readFile(new URL('../lib/compactor/index.js', import.meta.url), 'utf8')
   // 三边契约（Host 实现 / lib/typert.js / lib/client.js）里，Host 与 typert.js 之间此前没有
   // 任何自动比对：加了 Remote 却忘了写契约（客户端永远调不到）、或删了实现却留着契约
   //（调用必失败），测试都还是绿的。这条把三边钉在一起，对每个未来方法都生效。
@@ -695,23 +686,29 @@ test('the three contract faces list the same methods in the same order', async (
   // ⚠️ 不能在源码里数 `[]` 就算完：装配点写错（传了别的表、少装配一个 gateway）在这里就红，
   // 而"表里的名字在原型上有没有实现"由下面的第四面用例与装配处的加载期断言各自一道。
   const declared = byPosition(hostIndex, [/applyRemoteMethods\(\s*this,\s*(MCP_METHODS|SKILL_METHODS)\b/g])
+  const compactorDeclared = byPosition(compactorIndex, [/applyRemoteMethods\(\s*(?:this|OutputCompactorGateway),\s*(COMPACTOR_METHODS)\b/g])
   const contract = TYPERT.invocations.map((entry) => entry.method)
   assert.deepEqual(declared, ['MCP_METHODS', 'SKILL_METHODS'],
     '宿主必须恰好两个表驱动装配点（MCP_METHODS + SKILL_METHODS），顺序与 NAMESPACES 一致')
-  const declaredMethods = [MCP_METHODS, SKILL_METHODS].flatMap((methods) => methods.map((entry) => entry.method))
+  assert.deepEqual(compactorDeclared, ['COMPACTOR_METHODS'],
+    'lib/compactor/index.js 必须恰好一个表驱动装配点（COMPACTOR_METHODS）')
+  const declaredMethods = [MCP_METHODS, SKILL_METHODS, COMPACTOR_METHODS].flatMap((methods) => methods.map((entry) => entry.method))
   // 包名不写第二遍：从 package.json 推导。写死字面量时，改包名会让这条正则一条都匹配不到，
   // 于是 descriptors 变成空数组——它照样会红，但理由是「顺序不对」，指向完全错误的地方。
   const escapedName = packageJson.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const mcpPattern = new RegExp(`id: '${escapedName}#toolboxMcp/([A-Za-z0-9_]+)'`, 'g')
   const skillPattern = /^\s+sk\('([A-Za-z0-9_]+)'/gm
+  const compactorPattern = new RegExp(`id: '${escapedName}#outputCompactor/([A-Za-z0-9_]+)'`, 'g')
   const mcpDescriptors = byPosition(client, [mcpPattern])
   const skillDescriptors = byPosition(client, [skillPattern])
-  const descriptors = byPosition(client, [mcpPattern, skillPattern])
+  const compactorDescriptors = byPosition(client, [compactorPattern])
+  const descriptors = byPosition(client, [mcpPattern, skillPattern, compactorPattern])
   assert.ok(declaredMethods.length >= 30, `契约表里的 wire 方法数量异常（${declaredMethods.length}）`)
   // 两个面分别先验「读到了」：只匹配到一个面时 deepEqual 会以「少一半」失败，
   // 而那句话读起来像顺序问题，所以这里先把「哪一面空了」说清楚。
   assert.ok(mcpDescriptors.length >= 30, `client 的 toolboxMcp descriptor 只读到 ${mcpDescriptors.length} 条`)
   assert.ok(skillDescriptors.length >= 9, `client 的 skillsManager descriptor 只读到 ${skillDescriptors.length} 条`)
+  assert.equal(compactorDescriptors.length, COMPACTOR_METHODS.length, `client 的 outputCompactor descriptor 只读到 ${compactorDescriptors.length} 条`)
   assert.deepEqual(contract, declaredMethods, 'lib/typert.js 的 invocation 必须与契约表同序')
   assert.deepEqual(descriptors, declaredMethods, 'lib/client.js 的 descriptor 必须与它们同序')
 })
@@ -724,9 +721,9 @@ test('the gateway prototypes are the fourth contract face: no method falls off t
   //
   // 断言方向：原型上每个方法都必须出现在三份清单里（契约表 / TYPERT / client descriptor）。
   // 均匀缺失时这一条直接红，而三边比对不会。
-  const { McpManagerGateway, SkillsManagerGateway } = await import('../lib/index.js')
-  const { MCP_METHODS: mcpMethods, SKILL_METHODS: skillMethods } = await import('../lib/rpc-contract.js')
-  const declared = [...mcpMethods, ...skillMethods].map((entry) => entry.method)
+  const { McpManagerGateway, OutputCompactorGateway, SkillsManagerGateway } = await import('../lib/index.js')
+  const { COMPACTOR_METHODS: compactorMethods, MCP_METHODS: mcpMethods, SKILL_METHODS: skillMethods } = await import('../lib/rpc-contract.js')
+  const declared = [...mcpMethods, ...skillMethods, ...compactorMethods].map((entry) => entry.method)
   assert.ok(declared.length >= 40, `契约表里的 wire 方法数量异常（${declared.length}）`)
 
   // 仅内部使用、不上面 wire 的方法必须**显式登记**：漏登记一个，这条就红，而红说的正是
@@ -737,6 +734,7 @@ test('the gateway prototypes are the fourth contract face: no method falls off t
   const faces = [
     ...Object.getOwnPropertyNames(McpManagerGateway.prototype),
     ...Object.getOwnPropertyNames(SkillsManagerGateway.prototype),
+    ...Object.getOwnPropertyNames(OutputCompactorGateway.prototype),
   ].filter((name) => name !== 'constructor' && !INTERNAL_ONLY.has(name))
 
   const offWire = faces.filter((name) => !declared.includes(name))

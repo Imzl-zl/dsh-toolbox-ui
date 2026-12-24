@@ -71,8 +71,9 @@ function mcpPanel(fx) {
     calls,
     props: {
       timer: fx.timer, floating: true, onClose() {},
-      callSkills: async () => ({ ok: true, skills: [] }),
-      async call(method, args) {
+      remotes: {
+        skills: async () => ({ ok: true, skills: [] }),
+        async mcp(method, args) {
         calls.push({ method, args })
         if (method === 'listWorkspaces') return { ok: true, workspaces: [{ path: wsPath, name: 'Project', serverCount: 1 }], revision: 'workspaces-1' }
         if (method === 'list') return { ok: true, servers: [globalRow], revision: 'global-1' }
@@ -80,6 +81,7 @@ function mcpPanel(fx) {
         if (method === 'tools') return { ok: true, tools: [] }
         if (method === 'disable' || method === 'updateHint') return { ok: true }
         assert.fail(`unexpected RPC ${method}`)
+        },
       },
     },
   }
@@ -212,9 +214,9 @@ test('the background MCP face does not poll its view while skills are open', asy
 test('an explicit MCP retry still works from another face with polling paused', async (t) => {
   const fx = fixture()
   const { props } = mcpPanel(fx)
-  const fallback = props.call
+  const fallback = props.remotes.mcp
   let reads = 0
-  props.call = async (method, args) => {
+  props.remotes.mcp = async (method, args) => {
     if (method === 'list' && ++reads === 1) return { ok: false, error: 'fixture offline' }
     return fallback(method, args)
   }

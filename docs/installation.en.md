@@ -7,11 +7,11 @@ This document distinguishes between a regular install and a local development in
 
 ## Requirements
 
-- DeepSeek Harness `>=0.2.2-rc.4 <0.4.0`; verified `0.2.2-rc.4` (Cordis 4.1.0 / Loader 1.1.0), `0.2.2-rc.5` (Cordis 4.1.0 / Loader 1.1.0) and `0.3.0-rc.4` (Cordis 4.2.1 / Loader 1.2.1). One plugin version covers all three host versions — no choosing a plugin line per host.
+- DeepSeek Harness `>=0.3.0-rc.2 <0.4.0`; verified `0.3.0-rc.2` (Cordis 4.2.0 / Loader 1.2.0) and `0.3.0-rc.4` (Cordis 4.2.1 / Loader 1.2.1).
 - An initialized `web` profile
 - Node.js and pnpm callable normally by DSH's plugin commands
 
-The plugin declares the DSH host API as `>=0.2.2-rc.4 <0.4.0` in both `peerDependencies` and `engines.dsh`; `@deepseek-ai/cordis` is `>=4.1.0 <4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.1.0 <1.3.0`. The host generation is detected during initialization from **public capabilities** (not guessed from a version number), and generation-specific modules load lazily for the selected host; so one package starts on both 0.2.2 and 0.3 and users never choose. `0.2.1-rc.5` and earlier are **no longer supported** — those users stay on `1.16.4`.
+The plugin declares the DSH host API as `>=0.3.0-rc.2 <0.4.0` in both `peerDependencies` and `engines.dsh`; `@deepseek-ai/cordis` is `>=4.2.0 <4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.2.0 <1.3.0`. `0.2.x` and earlier are **no longer supported** (`0.2.2` users stay on `2.1.0`; `0.2.1` users stay on `1.16.4`).
 
 Historical loader regression notes (`0.2.0` / `0.2.1` are a **past** window, unsupported since this release; both adaptations below are still in the code because they are the facts of that history):
 

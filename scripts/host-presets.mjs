@@ -39,10 +39,6 @@ export const DSH_PACKAGE_PREFIX = '@deepseek-ai/dsh-'
  * "把本代的包补回来"——从一个已经被收敛过的基线（矩阵树里的 package.json 就是）出发仍然幂等。
  */
 const GENERATION_ONLY = Object.freeze({
-  '0.2.2': Object.freeze([
-    '@deepseek-ai/dsh-tool-executor-native',
-    '@deepseek-ai/dsh-tool-executor-ptc',
-  ]),
   '0.3': Object.freeze([
     '@deepseek-ai/dsh-session-data-persisted',
     '@deepseek-ai/dsh-session-store',
@@ -51,20 +47,14 @@ const GENERATION_ONLY = Object.freeze({
   ]),
 })
 
-/** 只在部分代次存在的执行器包全集：矩阵腿没声明装它，就必须从依赖面里删掉（不能混装）。 */
-export const EXECUTOR_PACKAGES = GENERATION_ONLY['0.2.2']
-
 /** 0.3 开发基线（与 package.json 的 devDependencies 与 CI 主腿一致）。 */
 export const DEVELOPMENT_BASELINE = '0.3.0-rc.4'
 
 export const HOSTS = {
-  // 支持窗口的下限：0.2.2 的第一个 RC。与 rc.5 是同一套 cordis `~4.1.0` / loader `~1.1.0`，
-  // 因此共用同一份适配实现与同一套包面。
-  '0.2.2-rc.4': {
-    generation: '0.2.2', cordis: '~4.1.0', loader: '~1.1.0', include: '~1.1.0', stepToolset: '1',
-  },
-  '0.2.2-rc.5': {
-    generation: '0.2.2', cordis: '~4.1.0', loader: '~1.1.0', include: '~1.1.0', stepToolset: '1',
+  // 支持窗口下限：0.3.0-rc.2（带 dshPath/dshCachePath 分类路径与完整 0.3 注册表工具面）。
+  // 宿主自身声明 cordis 4.2.0 / loader·include 1.2.0。
+  '0.3.0-rc.2': {
+    generation: '0.3', cordis: '4.2.0', loader: '1.2.0', include: '1.2.0', stepToolset: '1',
   },
   // 0.3 是主验证目标：注册集合 + ToolStep 那一代。宿主自身声明 cordis ~4.2.1 / loader·include ~1.2.1。
   '0.3.0-rc.4': {

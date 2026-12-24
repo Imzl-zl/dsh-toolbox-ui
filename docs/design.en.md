@@ -159,7 +159,7 @@ It is a **blocking** modal (the overlay covers the panel), and that is intention
 
 ## Compatibility and dependency details
 
-The DSH host API is declared through `peerDependencies` and `engines.dsh` as `>=0.2.2-rc.4 <0.4.0`; `@deepseek-ai/cordis` is `>=4.1.0 <4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.1.0 <1.3.0`. Current release admission covers `0.2.2-rc.4` / `0.2.2-rc.5` / `0.3.0-rc.4`: one package name, one version, one artifact, adapting from the host's public capabilities so users never choose a plugin line.
+The DSH host API is declared through `peerDependencies` and `engines.dsh` as `>=0.3.0-rc.2 <0.4.0`; `@deepseek-ai/cordis` is `>=4.2.0 <4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.2.0 <1.3.0`. Current release admission covers `0.3.0-rc.2` / `0.3.0-rc.4` (see `docs/adr/0021-narrow-support-window-to-dsh-03.md`).
 
 **Why the floor is 0.2.2**: the three foundations of ToolSearch exist on both supported host generations, while 0.2.1 and earlier lack exactly these —
 
@@ -167,7 +167,7 @@ The DSH host API is declared through `peerDependencies` and `engines.dsh` as `>=
 2. **The PTC manual section `tools:sdk`**: under PTC the model reads this generated document rather than a function list, and only being able to edit it (it lives in `assembly.sections`) makes saving characters under PTC possible. Both generations have it: 0.2.2's renderer is `dsh-tool-executor-ptc`, 0.3's is `dsh-tool-registry-ptc`.
 3. **Session projections `ctx.sessionProjections`**: PTC search happens inside the program and leaves only `tool/ptc-dispatch` events (not surface events, invisible to `deriveMessages()`), so a projection is the only legitimate way to recover the discovered set.
 
-0.1.x, 0.2.0 and 0.2.1 are outside current release admission, and no degraded branch is kept for them: 0.2.1's `presentAs()` / `modeFor()` / `sdkSchemas()` presentation surface was deleted in 0.2.2, so an adapter kept for it would only be dead code no leg can reach. The current window is `>=0.2.2-rc.4 <0.4.0`, declared through both `engines.dsh` and peer; users still on 0.2.1 or earlier stay on `1.16.4` from npm.
+0.1.x and 0.2.x are outside current release admission. The current window is `>=0.3.0-rc.2 <0.4.0`, declared through both `engines.dsh` and peer; users still on `0.2.2` stay on `2.1.0` from npm, and `0.2.1` or earlier stay on `1.16.4`.
 
 ### How the version range is chosen (and what it does not cover)
 
@@ -205,7 +205,7 @@ How to read the drift job (tiered signal):
 
   This one is **not** reported by the drift job: its `files` is `grep -v 'package-contract'`, so the pin assertions by definition do not participate in drift determination. So "the drift job is green" does not mean the pin is current — between 2026-09-10 and 09-24 the pin sat at `0.1.5-rc.2` while `latest` was already `0.1.5-rc.3` and `next` was `0.1.7-rc.1`, unnoticed for two weeks; that is this gap. Syncing the pin has only two triggers: a human notices a new RC, or someone runs the full suite locally.
 
-  When updating the baseline, keep `COMPAT_WINDOW`, `engines.dsh`, and the manifest aligned; the current release window is `>=0.2.2-rc.4 <0.4.0`. Update only `DEV_BASELINE` in `package-contract.test.mjs`, the lockfile, and the verified-version documentation, then rerun the matched host contracts.
+  When updating the baseline, keep `COMPAT_WINDOW`, `engines.dsh`, and the manifest aligned; the current release window is `>=0.3.0-rc.2 <0.4.0`. Update only `DEV_BASELINE` in `package-contract.test.mjs`, the lockfile, and the verified-version documentation, then rerun the matched host contracts.
 
 - **Known tool-name gaps on the Tools page** → run `node scripts/update-host-tool-manifest.mjs --source <deepseek-harness> --check` to regenerate and compare the snapshot; add confirmed new names to the purpose table in `lib/client/60-tool-loading.js` and the three locale dictionaries, then run `test/builtin-tools-sync.test.mjs` and `npm run client:write`.
 

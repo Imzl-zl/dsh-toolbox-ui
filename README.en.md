@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.4-blue" alt="DSH >= 0.2.2-rc.4">
+  <img src="https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.2-blue" alt="DSH >= 0.3.0-rc.2">
 </p>
 
 <p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="README.ru.md">Русский</a></p>
@@ -178,12 +178,12 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 | Item | Verified |
 |---|---|
-| DeepSeek Harness | **One plugin version** covers `>=0.2.2-rc.4 <0.4.0`: verified `0.2.2-rc.4` (Cordis 4.1.0 / Loader 1.1.0), `0.2.2-rc.5` (Cordis 4.1.0 / Loader 1.1.0) and `0.3.0-rc.4` (Cordis 4.2.1 / Loader 1.2.1). Users never choose which plugin line matches their host — the version differences are selected inside the plugin. `0.2.1-rc.5` and earlier are **no longer supported**; those users stay on `1.16.4`. |
-| Cordis / loader | `@deepseek-ai/cordis` `>=4.1.0 <4.3.0`, `@deepseek-ai/cordis-plugin-loader` `>=1.1.0 <1.3.0` (both ends exercised: 4.1.0 / 4.2.1 and 1.1.0 / 1.2.1) |
+| DeepSeek Harness | **One plugin version** covers `>=0.3.0-rc.2 <0.4.0`: verified `0.3.0-rc.2` (Cordis 4.2.0 / Loader 1.2.0) and `0.3.0-rc.4` (Cordis 4.2.1 / Loader 1.2.1). `0.2.x` and earlier are **no longer supported** (`0.2.2` users stay on `2.1.0`; `0.2.1` users stay on `1.16.4`). |
+| Cordis / loader | `@deepseek-ai/cordis` `>=4.2.0 <4.3.0`, `@deepseek-ai/cordis-plugin-loader` `>=1.2.0 <1.3.0` (both ends exercised: 4.2.0 / 4.2.1 and 1.2.0 / 1.2.1) |
 | Node.js | the runtime DSH ships with / supports |
 | Platform | Windows; Linux and macOS use the same DSH Web contract |
 
-One package name, one version, one artifact: **0.2.2-rc.4** through **0.3.0-rc.4** install the same package, and the plugin picks its adapter from the host's public capabilities (0.2.2 step-owned toolSet with a standalone executor, 0.3 registries and step snapshots). `0.2.1-rc.5` and earlier are outside the support window — those users stay on npm's `1.16.4`. Stable releases publish to `latest`; prereleases containing `-` publish to `next`, so a prerelease never overwrites `latest`. The CI host matrix lists one leg per version (`0.2.2-rc.4`, `0.2.2-rc.5`, `0.3.0-rc.4`), each running the full suite in an isolated install tree with that host's declared Cordis/Loader set, and any red leg blocks publishing.
+One package name, one version, one artifact: the support window is **`>=0.3.0-rc.2 <0.4.0`**, targeting DSH 0.3 registries and step snapshots. `0.2.x` and earlier are outside the current support window (`0.2.2` users stay on npm's `2.1.0`; `0.2.1` users stay on `1.16.4`). Stable releases publish to `latest`; prereleases containing `-` publish to `next`, so a prerelease never overwrites `latest`. The CI host matrix lists one leg per version (`0.3.0-rc.2`, `0.3.0-rc.4`), each running the full suite in an isolated install tree with that host's declared Cordis/Loader set, and any red leg blocks publishing.
 
 ## Development
 

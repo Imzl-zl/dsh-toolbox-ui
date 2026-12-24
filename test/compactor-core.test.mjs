@@ -1,0 +1,1166 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { createWasmCompactor } from '../lib/compactor/wasm-host.js'
+import { isFileReadCommand, matchCommandTemplate } from '../lib/compactor/matcher.js'
+import { CompactorSidecarStore, selectFromSidecar } from '../lib/compactor/sidecar.js'
+import { CompactorConfigSchema, setCompactorConfigInPatch, readCompactorConfigFromPatch } from '../lib/compactor/config.js'
+import { FILTER_SPECS, SUPPORTED_FILTERS } from '../lib/compactor/registry.js'
+import { ToolboxConfigSchema } from '../lib/toolbox-config.js'
+import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
+
+function makePytestFailures(count = 12) {
+  const lines = [
+    `${'F'.repeat(count)}                                                             [100%]`,
+    '================================== FAILURES ===================================',
+  ]
+  for (let index = 0; index < count; index += 1) {
+    const id = String(index).padStart(2, '0')
+    lines.push(
+      `_______________________________ test_failure_${id} _______________________________`,
+      '',
+      `    def test_failure_${id}():`,
+      `        expected = ${index}`,
+      `        context_a = ${index * 2}`,
+      `        context_b = ${index * 3}`,
+      `>       assert expected == ${index + 1}, "failure-${id} unique assertion"`,
+      `E       AssertionError: failure-${id} unique assertion`,
+      `E       assert ${index} == ${index + 1}`,
+      '',
+      `tests\\test_failures.py:${index * 4 + 2}: AssertionError`,
+    )
+  }
+  lines.push('=========================== short test summary info ===========================')
+  for (let index = 0; index < count; index += 1) {
+    const id = String(index).padStart(2, '0')
+    lines.push(`FAILED tests/test_failures.py::test_failure_${id} - AssertionError: failure-${id} u...`)
+  }
+  lines.push(`${count} failed in 0.28s`, '')
+  return lines.join('\r\n')
+}
+
+test('real core.wasm compacts 12 pytest failures while keeping every node ID and exact count', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const status = wasm.status()
+    assert.equal(status.ready, true)
+    assert.equal(status.degraded, false)
+    assert.equal(status.protocol, 1)
+
+    const raw = makePytestFailures(12)
+    const result = wasm.transform({
+      filter: 'pytest-v1',
+      tool: 'pwsh',
+      stdout: raw,
+      stderr: '',
+      exitCode: 1,
+    })
+    assert.equal(result.decision, 'replace')
+    assert.ok(result.streams.stdout.length < raw.length)
+    assert.match(result.streams.stdout, /pytest: 12 failed in 0\.28s/)
+    assert.match(result.streams.stdout, /FAILURES \(12\/12\):/)
+    for (let index = 0; index < 12; index += 1) {
+      const id = String(index).padStart(2, '0')
+      assert.ok(result.streams.stdout.includes(`tests/test_failures.py::test_failure_${id}`), `missing test_failure_${id}`)
+      assert.ok(result.streams.stdout.includes(`failure-${id} unique assertion`), `missing assertion ${id}`)
+    }
+    assert.equal(result.facts.failed, 12)
+    assert.equal(result.facts.nodeCount, 12)
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('core.wasm fails closed (keep) on collection errors, count mismatches, unknown filters, and oversized inputs', () => {
+  const wasm = createWasmCompactor({ maxInputBytes: 4096 })
+  try {
+    const collectionError = wasm.transform({
+      filter: 'pytest-v1',
+      tool: 'pwsh',
+      stdout: '=================================== ERRORS ====================================\nERROR collecting tests/bad.py\n1 error in 0.05s\n',
+      stderr: '',
+      exitCode: 2,
+    })
+    assert.equal(collectionError.decision, 'keep')
+
+    const mismatch = wasm.transform({
+      filter: 'pytest-v1',
+      tool: 'pwsh',
+      stdout: '================================== FAILURES ===================================\n___ test_a ___\nE   AssertionError: boom\ntests/a.py:3: AssertionError\n4 failed in 0.10s\n',
+      stderr: '',
+      exitCode: 1,
+    })
+    assert.equal(mismatch.decision, 'keep')
+    assert.match(mismatch.diagnostics[0], /failure-block-count-mismatch/)
+
+    const unknown = wasm.transform({
+      filter: 'no-such-filter',
+      tool: 'pwsh',
+      stdout: 'hello',
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(unknown.decision, 'keep')
+
+    const oversize = wasm.transform({
+      filter: 'pytest-v1',
+      tool: 'pwsh',
+      stdout: 'a'.repeat(5000),
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(oversize.decision, 'keep')
+    assert.match(oversize.diagnostics[0], /input-exceeds-host-limit/)
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('command matcher accepts safe pytest templates and bypasses pipes, chains, subexpressions, and non-run flags', () => {
+  const enabled = ['pytest-v1']
+  for (const command of [
+    'pytest -q',
+    'python -m pytest -q tests/test_failures.py',
+    'python3 -m pytest "tests/my suite/test_one.py"',
+    'uv run pytest -q',
+    'C:\\Python313\\python.exe -m pytest -q',
+  ]) {
+    const match = matchCommandTemplate('pwsh', command, enabled)
+    assert.equal(match.matched, true, `expected match for: ${command}`)
+    assert.equal(match.filter, 'pytest-v1')
+  }
+
+  for (const command of [
+    'pytest -q | Select-Object -First 10',
+    'pytest -q && git status',
+    'pytest -q > out.txt',
+    'pytest $(echo -q)',
+    'pytest --help',
+    'pytest --collect-only',
+    'Get-Content -Raw pytest.log',
+    'cat pytest.log',
+    'pytest "unclosed quote',
+  ]) {
+    const match = matchCommandTemplate('pwsh', command, enabled)
+    assert.equal(match.matched, false, `must bypass: ${command}`)
+  }
+
+  assert.equal(matchCommandTemplate('read', 'pytest -q', enabled).matched, false)
+  assert.equal(matchCommandTemplate('pwsh', 'pytest -q', []).reason, 'filter-disabled:pytest-v1')
+})
+
+test('sidecar enforces session isolation, targeted selectors, and quota cleanup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-sidecar-'))
+  try {
+    const store = new CompactorSidecarStore({
+      directory: dir,
+      getPolicy: () => ({ enabled: true, ttlHours: 72, maxTotalBytes: 32 * 1024 * 1024, maxEntryBytes: 256 * 1024 }),
+    })
+    const raw = makePytestFailures(12)
+    const saved = await store.save({
+      sessionId: 'session-alpha',
+      callId: 'call-1',
+      tool: 'pwsh',
+      filter: 'pytest-v1',
+      templateId: 'pytest:python-module',
+      exitCode: 1,
+      originalStdout: raw,
+      originalStderr: '',
+      originalContent: `${raw}\n[exit code: 1]`,
+    })
+
+    assert.equal(await store.load(saved.id, 'session-beta'), undefined, 'cross-session read must be rejected')
+    const loaded = await store.load(saved.id, 'session-alpha')
+    assert.ok(loaded)
+
+    const byTest = selectFromSidecar(loaded, 'test:tests/test_failures.py::test_failure_11')
+    assert.equal(byTest.ok, true)
+    assert.match(byTest.text, /test_failure_11/)
+    assert.match(byTest.text, /failure-11 unique assertion/)
+    assert.equal(byTest.text.includes('test_failure_00'), false)
+
+    const byGrep = selectFromSidecar(loaded, 'grep:failure-07 unique')
+    assert.equal(byGrep.ok, true)
+    assert.match(byGrep.text, /failure-07 unique assertion/)
+
+    const byLines = selectFromSidecar(loaded, 'lines:1:5')
+    assert.equal(byLines.ok, true)
+    assert.match(byLines.text, /^\[lines 1\.\.5 of /)
+
+    const cleared = await store.clear()
+    assert.equal(cleared.removed, 1)
+    assert.equal((await store.usage()).count, 0)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('compactor config schema and patch roundtrip preserve comments and sibling keys', () => {
+  assert.deepEqual(ToolboxConfigSchema.parse(undefined), {})
+  assert.throws(() => CompactorConfigSchema.parse({ mode: 'bogus' }))
+  assert.throws(() => CompactorConfigSchema.parse({ typoKey: true }))
+
+  const initial = `# keep comment\n- id: mcp-manager-ui\n  config:\n    toolSearch:\n      maxResults: 12\n`
+  const identity = { name: 'dsh-toolbox-ui', id: 'mcp-manager-ui' }
+  const updated = setCompactorConfigInPatch(initial, { mode: 'shadow', filters: ['pytest-v1'] }, identity)
+  assert.match(updated, /# keep comment/)
+  assert.match(updated, /maxResults: 12/)
+  assert.deepEqual(readCompactorConfigFromPatch(updated, identity).mode, 'shadow')
+  assert.deepEqual(readCompactorConfigFromPatch(updated, identity).filters, ['pytest-v1'])
+
+  const reset = setCompactorConfigInPatch(updated, { mode: 'off', filters: [] }, identity)
+  assert.equal(reset.includes('compactor:'), false, 'returning to defaults removes sparse config.compactor')
+  assert.match(reset, /maxResults: 12/)
+})
+
+test('lib/compactor stays decoupled from MCP, ToolSearch, and Skills modules', async () => {
+  const compactorDir = fileURLToPath(new URL('../lib/compactor/', import.meta.url))
+  const files = (await readdir(compactorDir)).filter((name) => name.endsWith('.js'))
+  assert.ok(files.length >= 6)
+  for (const file of files) {
+    const source = await readFile(join(compactorDir, file), 'utf8')
+    assert.doesNotMatch(
+      source,
+      /from\s+['"]\.\.\/(?:mcp-|tool-search-|tool-loading-|tool-catalog|skills-|skillhub|workspace-)/,
+      `lib/compactor/${file} must not import MCP/ToolSearch/Skills business modules`,
+    )
+  }
+})
+
+test('cross-layer filter registry parity: WASM manifest === core.wasm.json === JS registry', async () => {
+  const wasm = createWasmCompactor()
+  try {
+    const manifest = wasm.manifest()
+    assert.equal(manifest.protocol, 1)
+    const meta = JSON.parse(await readFile(new URL('../lib/compactor/core.wasm.json', import.meta.url), 'utf8'))
+    assert.deepEqual(manifest.filters, meta.filters, 'WASM manifest() must match core.wasm.json')
+    assert.deepEqual(
+      manifest.filters,
+      FILTER_SPECS.map((spec) => ({
+        id: spec.id,
+        category: spec.category,
+        defaultSelector: spec.defaultSelector,
+        selectors: [...spec.selectors],
+      })),
+      'JS registry FILTER_SPECS must match WASM manifest()',
+    )
+    assert.equal(SUPPORTED_FILTERS.length, 28)
+    const parsed = CompactorConfigSchema.parse({ mode: 'active', filters: [...SUPPORTED_FILTERS] })
+    assert.deepEqual(parsed.filters, [...SUPPORTED_FILTERS])
+  } finally {
+    wasm.dispose()
+  }
+})
+
+function decodeToonOracle(input) {
+  function scanJsonString(s) {
+    if (!s.startsWith('"')) throw new Error(`expected quote at ${s}`)
+    let idx = 1
+    while (idx < s.length) {
+      const ch = s[idx]
+      if (ch === '\\') { idx += 2; continue }
+      if (ch === '"') return [JSON.parse(s.slice(0, idx + 1)), s.slice(idx + 1)]
+      idx += 1
+    }
+    throw new Error('unterminated string')
+  }
+  function scanBalancedJson(s) {
+    let depth = 0
+    let inStr = false
+    for (let idx = 0; idx < s.length; idx += 1) {
+      const ch = s[idx]
+      if (inStr) {
+        if (ch === '\\') { idx += 1; continue }
+        if (ch === '"') inStr = false
+        continue
+      }
+      if (ch === '"') inStr = true
+      else if (ch === '{' || ch === '[') depth += 1
+      else if (ch === '}' || ch === ']') {
+        depth -= 1
+        if (depth === 0) return [JSON.parse(s.slice(0, idx + 1)), s.slice(idx + 1)]
+      }
+    }
+    throw new Error('unterminated json')
+  }
+  function parseCell(raw) {
+    if (raw === 'null') return null
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    if (raw.startsWith('"')) {
+      const [s, rest] = scanJsonString(raw)
+      if (rest) throw new Error(`trailing cell text: ${rest}`)
+      return s
+    }
+    if (raw.startsWith('{') || raw.startsWith('[')) return JSON.parse(raw)
+    if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(raw)) return Number(raw)
+    return raw
+  }
+  function parseCols(raw) {
+    const cols = []
+    let rest = raw
+    while (rest.length > 0) {
+      if (rest.startsWith('"')) {
+        const [col, after] = scanJsonString(rest)
+        cols.push(col)
+        rest = after.startsWith(',') ? after.slice(1) : after
+      } else {
+        const comma = rest.indexOf(',')
+        if (comma >= 0) {
+          cols.push(rest.slice(0, comma))
+          rest = rest.slice(comma + 1)
+        } else {
+          cols.push(rest)
+          break
+        }
+      }
+    }
+    return cols
+  }
+  function parseTableHeader(spec) {
+    const match = /^\[(\d+)\]\{([\s\S]*)\}:$/.exec(spec)
+    if (!match) throw new Error(`invalid table header: ${spec}`)
+    return [Number.parseInt(match[1], 10), parseCols(match[2])]
+  }
+  function parseRow(line, colCount) {
+    const vals = []
+    let rest = line
+    while (true) {
+      let val
+      let after
+      if (rest.startsWith('"')) {
+        ;[val, after] = scanJsonString(rest)
+      } else if (rest.startsWith('{') || rest.startsWith('[')) {
+        ;[val, after] = scanBalancedJson(rest)
+      } else {
+        const comma = rest.indexOf(',')
+        if (comma >= 0) {
+          val = parseCell(rest.slice(0, comma))
+          after = rest.slice(comma)
+        } else {
+          val = parseCell(rest)
+          after = ''
+        }
+      }
+      vals.push(val)
+      if (!after) break
+      if (!after.startsWith(',')) throw new Error(`expected comma at: ${after}`)
+      rest = after.slice(1)
+    }
+    assert.equal(vals.length, colCount, `column count mismatch in row: ${line}`)
+    return vals
+  }
+  const lines = input.trimEnd().split('\n')
+  let cursor = 0
+  function parseTableRows(depth, count, cols) {
+    const prefix = '  '.repeat(depth)
+    const arr = []
+    for (let i = 0; i < count; i += 1) {
+      const line = lines[cursor]
+      if (!line.startsWith(prefix)) throw new Error(`bad indent at line ${cursor + 1}`)
+      cursor += 1
+      const cells = parseRow(line.slice(prefix.length), cols.length)
+      const obj = {}
+      for (let c = 0; c < cols.length; c += 1) obj[cols[c]] = cells[c]
+      arr.push(obj)
+    }
+    return arr
+  }
+  function parseObject(depth) {
+    const prefix = '  '.repeat(depth)
+    const out = {}
+    while (cursor < lines.length) {
+      const line = lines[cursor]
+      if (!line) { cursor += 1; continue }
+      if (!line.startsWith(prefix)) break
+      const body = line.slice(prefix.length)
+      if (body.startsWith('  ')) throw new Error(`extra indent at line ${cursor + 1}`)
+      cursor += 1
+      let key
+      let rest
+      if (body.startsWith('"')) {
+        ;[key, rest] = scanJsonString(body)
+      } else {
+        const end = body.search(/[:[]/)
+        if (end < 0) throw new Error(`missing delimiter in: ${body}`)
+        key = body.slice(0, end)
+        rest = body.slice(end)
+      }
+      if (rest.startsWith('[')) {
+        const [count, cols] = parseTableHeader(rest)
+        out[key] = parseTableRows(depth + 1, count, cols)
+      } else if (rest === ':') {
+        out[key] = parseObject(depth + 1)
+      } else if (rest.startsWith(': ')) {
+        out[key] = parseCell(rest.slice(2))
+      } else {
+        throw new Error(`malformed line: ${body}`)
+      }
+    }
+    return out
+  }
+  if (lines[0].startsWith('[')) {
+    const [count, cols] = parseTableHeader(lines[0])
+    cursor = 1
+    return parseTableRows(1, count, cols)
+  }
+  return parseObject(0)
+}
+
+function makeRealFixtures() {
+  const nodeLines = []
+  for (let i = 0; i < 20; i += 1) nodeLines.push(`✔ passing case ${i} (0.04ms)`)
+  nodeLines.push(
+    '▶ suite alpha',
+    '  ✖ fails with mismatch (0.48ms)',
+    '  ﹣ skipped case (0.02ms) # wip',
+    '✖ suite alpha (0.74ms)',
+    '✖ top level failure (0.63ms)',
+    'ℹ tests 24', 'ℹ suites 0', 'ℹ pass 20', 'ℹ fail 3', 'ℹ cancelled 0', 'ℹ skipped 1', 'ℹ todo 0', 'ℹ duration_ms 88.87',
+    '',
+    '✖ failing tests:',
+    '',
+    'test at sample.test.mjs:8:11',
+    '✖ fails with mismatch (0.48ms)',
+    '  AssertionError [ERR_ASSERTION]: math broke',
+    '  2 !== 3',
+    '      at TestContext.<anonymous> (file:///tmp/sample.test.mjs:8:54)',
+    '      at Test.runInAsyncScope (node:internal/test_runner/test:897:14)',
+    '      at Test.run (node:internal/test_runner/test:1447:25)',
+    '',
+    'test at sample.test.mjs:11:1',
+    '✖ top level failure (0.63ms)',
+    '  AssertionError [ERR_ASSERTION]: deep mismatch',
+    '      at TestContext.<anonymous> (file:///tmp/sample.test.mjs:11:42)',
+    '      at Test.run (node:internal/test_runner/test:1512:12)',
+  )
+
+  const vitestOut = ['\x1b[32m RUN \x1b[0m v4.1.8']
+  for (let i = 0; i < 12; i += 1) vitestOut.push(` \x1b[32m✓\x1b[0m test/mod_${i}.test.ts (5 tests) 14ms`)
+  vitestOut.push(
+    ' \x1b[31m❯\x1b[0m test/math.test.ts (17 tests | 2 failed) 22ms',
+    ' Test Files  1 failed | 12 passed (13)',
+    '      Tests  2 failed | 75 passed (77)',
+    '   Duration  1.42s',
+  )
+  const vitestErr = [
+    '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯',
+    ' FAIL  test/math.test.ts > math > fails equality',
+    'AssertionError: expected 2 to be 3',
+    '- Expected', '+ Received', '- 3', '+ 2',
+    ' ❯ test/math.test.ts:9:19',
+    '     7| it("fails equality", () => {',
+    '     8|   expect(1 + 1).toBe(3)',
+    '     9| })',
+    '⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯',
+    ' FAIL  test/math.test.ts > math > fails object',
+    'AssertionError: expected { a: 1 } to deeply equal { a: 2 }',
+    ' ❯ test/math.test.ts:10:25',
+    '    10| expect({ a: 1 }).toEqual({ a: 2 })',
+    '⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯',
+  ].join('\n')
+
+  const cargoOut = ['', 'running 18 tests']
+  for (let i = 0; i < 16; i += 1) cargoOut.push(`test tests::pass_${i} ... ok`)
+  cargoOut.push(
+    'test tests::fail_alpha ... FAILED',
+    'test tests::fail_beta ... FAILED',
+    '',
+    'failures:',
+    '',
+    '---- tests::fail_alpha stdout ----',
+    "thread 'tests::fail_alpha' (47124) panicked at src\\lib.rs:11:31:",
+    'assertion `left == right` failed: alpha mismatch',
+    '  left: 3',
+    ' right: 4',
+    'note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace',
+    '',
+    '---- tests::fail_beta stdout ----',
+    "thread 'tests::fail_beta' (2784) panicked at src\\lib.rs:12:30:",
+    'beta boom',
+    '',
+    'failures:',
+    '    tests::fail_alpha',
+    '    tests::fail_beta',
+    '',
+    'test result: FAILED. 16 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s',
+  )
+  const cargoErr = [
+    '   Compiling serde v1.0.200',
+    '   Compiling serde_json v1.0.140',
+    '   Compiling sample v0.1.0 (/tmp/sample)',
+    '    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.94s',
+    '     Running unittests src\\lib.rs (target\\debug\\deps\\sample.exe)',
+    'error: test failed, to rerun pass `--lib`',
+  ].join('\n')
+
+  const goOut = []
+  for (let i = 0; i < 18; i += 1) {
+    goOut.push(`=== RUN   TestPass${i}`, `--- PASS: TestPass${i} (0.00s)`)
+  }
+  goOut.push(
+    '=== RUN   TestFailAlpha',
+    '    sample_test.go:5: expected 42 got 7',
+    '--- FAIL: TestFailAlpha (0.00s)',
+    '=== RUN   TestFailBeta',
+    '    sample_test.go:6: boom in beta',
+    '--- FAIL: TestFailBeta (0.00s)',
+    'FAIL',
+    'FAIL\texample.com/sample\t0.554s',
+    'FAIL',
+  )
+
+  const diffLines = [
+    'diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml',
+    'index aaa..bbb 100644',
+    '--- a/pnpm-lock.yaml',
+    '+++ b/pnpm-lock.yaml',
+    '@@ -1,40 +1,40 @@',
+  ]
+  for (let i = 0; i < 40; i += 1) diffLines.push(`-  pkg-${i}: 1.0.0`, `+  pkg-${i}: 1.0.1`)
+  diffLines.push(
+    'diff --git a/src/core.ts b/src/core.ts',
+    'index ccc..ddd 100644',
+    '--- a/src/core.ts',
+    '+++ b/src/core.ts',
+    '@@ -10,5 +10,35 @@ export function run() {',
+  )
+  for (let i = 0; i < 35; i += 1) diffLines.push(`+  const line_${i} = computeValue(${i});`)
+
+  const logLines = []
+  for (let i = 0; i < 8; i += 1) {
+    const h = `${String(i + 1).repeat(8)}89be0a5b35a34071661c50c70071e732`
+    logLines.push(
+      `commit ${h}`,
+      `Author: Dev ${i} <dev${i}@example.com>`,
+      `Date:   Mon Dec 21 19:48:45 2026 +0800`,
+      '',
+      `    feat: change number ${i}`,
+      '    ',
+      '    Detailed commit body line one explaining background.',
+      '    Detailed commit body line two explaining rollout.',
+      '',
+      ` src/mod_${i}_a.js | 24 ++++++++++++------------`,
+      ` src/mod_${i}_b.js | 18 ++++++++++++++++++`,
+      ' 2 files changed, 30 insertions(+), 12 deletions(-)',
+      '',
+    )
+  }
+
+  const statusLines = [
+    'On branch feat/output-compactor',
+    "Your branch is ahead of 'origin/main' by 3 commits.",
+    '  (use "git push" to publish your local commits)',
+    '',
+    'Changes to be committed:',
+    '  (use "git restore --staged <file>..." to unstage)',
+    '\tnew file:   crates/compactor-core/src/lib.rs',
+    '',
+    'Changes not staged for commit:',
+    '  (use "git add <file>..." to update what will be committed)',
+    '  (use "git restore <file>..." to discard changes in working directory)',
+  ]
+  for (let i = 0; i < 16; i += 1) statusLines.push(`\tmodified:   lib/file_${String(i).padStart(2, '0')}.js`)
+  statusLines.push(
+    '',
+    'Untracked files:',
+    '  (use "git add <file>..." to include in what will be committed)',
+    '\tdocs/notes.md',
+    '',
+    'no changes added to commit (use "git add" and/or "git commit -a")',
+  )
+
+  const tscLines = []
+  for (let i = 1; i <= 8; i += 1) {
+    tscLines.push(
+      `\x1b[96msrc/mod.ts\x1b[0m:\x1b[93m${i * 3}\x1b[0m:\x1b[93m9\x1b[0m - \x1b[91merror\x1b[0m\x1b[90m TS2322: \x1b[0mType 'string' is not assignable to type 'number' (${i}).`,
+      '',
+      `\x1b[7m${i * 3}\x1b[0m   const value_${i}: number = "bad_${i}";`,
+      '\x1b[7m \x1b[0m \x1b[91m        ~~~~~~~\x1b[0m',
+      '',
+    )
+  }
+  tscLines.push('Found 8 errors in the same file, starting at: src/mod.ts\x1b[90m:3\x1b[0m')
+
+  const eslintLines = ['', '\x1b[4mC:\\repo\\src\\lintme.js\x1b[24m']
+  for (let i = 1; i <= 10; i += 1) {
+    const sev = i % 2 === 0 ? '\x1b[31merror\x1b[39m  ' : '\x1b[33mwarning\x1b[39m'
+    const rule = i % 2 === 0 ? 'no-undef' : 'no-unused-vars'
+    eslintLines.push(`  \x1b[2m${i}:7\x1b[22m   ${sev}  Problem message number ${i} with extra padding     \x1b[2m${rule}\x1b[22m`)
+  }
+  eslintLines.push(
+    '',
+    '\x1b[31m\x1b[1m✖ 10 problems (5 errors, 5 warnings)\x1b[22m\x1b[39m',
+    '\x1b[31m\x1b[1m  0 errors and 5 warnings potentially fixable with the `--fix` option.\x1b[22m\x1b[39m',
+    '',
+  )
+
+  const ruffLines = []
+  for (let i = 1; i <= 6; i += 1) {
+    ruffLines.push(
+      `F401 [*] \`mod_${i}\` imported but unused`,
+      ` --> app/bad.py:${i}:8`,
+      '  |',
+      `${i} | import mod_${i}`,
+      '  |        ^^^^^',
+      '  |',
+      `help: Remove unused import: \`mod_${i}\``,
+      '',
+    )
+  }
+  ruffLines.push('Found 6 errors.', '[*] 6 fixable with the `--fix` option.')
+
+  const cargoCheckErr = ['    Checking sample v0.1.0 (/tmp/sample)']
+  for (let i = 1; i <= 5; i += 1) {
+    cargoCheckErr.push(
+      'error[E0308]: mismatched types',
+      ` --> src\\lib.rs:${i * 4}:12`,
+      '  |',
+      `${i * 4} |     let v: usize = "bad";`,
+      '  |            -----   ^^^^^ expected `usize`, found `&str`',
+      '  |            |',
+      '  |            expected due to this',
+      '',
+    )
+  }
+  cargoCheckErr.push(
+    'For more information about this error, try `rustc --explain E0308`.',
+    'error: could not compile `sample` (lib) due to 5 previous errors',
+  )
+
+  const jestErr = [
+    ...Array.from({ length: 8 }, (_, i) => `PASS src/mod_${i}.test.ts`),
+    'FAIL src/math.test.ts',
+    '  ● math › adds numbers',
+    '',
+    '    expect(received).toBe(expected)',
+    '    Expected: 5',
+    '    Received: 4',
+    '      10 | test("adds", () => {',
+    '    > 11 |   expect(2 + 2).toBe(5)',
+    '         |                 ^',
+    '      12 | })',
+    '      at Object.<anonymous> (src/math.test.ts:11:17)',
+    '      at node_modules/jest-circus/build/utils.js:298:28',
+    '  ● math › divides safely',
+    '    Error: division by zero',
+    '      at Object.<anonymous> (src/math.test.ts:24:11)',
+    'Test Suites: 1 failed, 8 passed, 9 total',
+    'Tests:       2 failed, 38 passed, 40 total',
+    'Time:        1.42 s',
+  ].join('\n')
+
+  const playwrightOut = [
+    'Running 12 tests using 4 workers',
+    ...Array.from({ length: 10 }, (_, i) => `  ✓  ${i} [chromium] › e2e/home.spec.ts:10:5 › loads card ${i} (90ms)`),
+    '  1) [chromium] › e2e/login.spec.ts:14:5 › redirects after login ─────────',
+    '    Error: expect(page).toHaveURL(expected)',
+    '    Expected: "https://app.local/dashboard"',
+    '    Received: "https://app.local/login"',
+    '  2) [chromium] › e2e/cart.spec.ts:31:5 › updates total ─────────',
+    '    TimeoutError: locator.click: Timeout 5000ms exceeded.',
+    '  2 failed',
+    '  10 passed (3.9s)',
+  ].join('\n')
+
+  const dotnetTestOut = [
+    '  Determining projects to restore...',
+    '  All projects are up-to-date for restore.',
+    '  App -> C:\\repo\\App\\bin\\Debug\\net8.0\\App.dll',
+    'Test run for C:\\repo\\App.Tests\\bin\\Debug\\net8.0\\App.Tests.dll (.NETCoreApp,Version=v8.0)',
+    'Starting test execution, please wait...',
+    '  Failed App.Tests.MathTests.Adds [14 ms]',
+    '  Error Message:',
+    '   Assert.Equal() Failure: Values differ',
+    '   Expected: 5',
+    '   Actual:   4',
+    '  Stack Trace:',
+    '     at App.Tests.MathTests.Adds() in C:\\repo\\App.Tests\\MathTests.cs:line 18',
+    '     at System.RuntimeMethodHandle.InvokeMethod(Object target)',
+    '  Failed App.Tests.MathTests.Divides [3 ms]',
+    '  Error Message:',
+    '   System.DivideByZeroException : Attempted to divide by zero.',
+    '  Stack Trace:',
+    '     at App.Tests.MathTests.Divides() in C:\\repo\\App.Tests\\MathTests.cs:line 29',
+    'Failed!  - Failed:     2, Passed:    18, Skipped:     0, Total:    20, Duration: 112 ms - App.Tests.dll (net8.0)',
+  ].join('\n')
+
+  const mavenOut = [
+    '[INFO] Scanning for projects...',
+    '[INFO] --- surefire:3.2.5:test ---',
+    ...Array.from({ length: 8 }, (_, i) => `[INFO] Running com.acme.Service${i}Test\n[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0 -- in com.acme.Service${i}Test`),
+    '[INFO] Results:',
+    '[ERROR] Failures:',
+    '[ERROR]   MathTest.adds:19 expected: <5> but was: <4>',
+    '[ERROR] Errors:',
+    '[ERROR]   AuthTest.token:42 NullPointerException: missing key',
+    '[ERROR] Tests run: 34, Failures: 1, Errors: 1, Skipped: 0',
+    '[INFO] BUILD FAILURE',
+  ].join('\n')
+
+  const mypyOut = [
+    ...Array.from({ length: 6 }, (_, i) => (
+      `src/service/auth.py:${(i + 1) * 5}:12: error: Incompatible types in assignment (expression has type "str", variable has type "int")  [assignment]\n`
+      + `src/service/auth.py:${(i + 1) * 5}:12: note: See https://mypy.readthedocs.io/en/stable/error_code_list.html\n`
+      + `    value_${i}: int = "bad_${i}"\n`
+      + '                 ^~~~~~~~~'
+    )),
+    'Found 6 errors in 1 file (checked 42 source files)',
+  ].join('\n')
+
+  const biomeOut = [
+    ...Array.from({ length: 5 }, (_, i) => (
+      `src/utils/format.ts:${(i + 1) * 6}:7 lint/correctness/noUnusedVariables ━━━━━━━━━━━━━━━━━━━\n\n`
+      + `  × This variable foo_${i} is unused.\n\n`
+      + `    ${(i + 1) * 6 - 1} │ export function run_${i}() {\n`
+      + `  > ${(i + 1) * 6} │   const foo_${i} = ${i};\n`
+      + '       │         ^^^^^\n'
+      + `    ${(i + 1) * 6 + 1} │ }\n`
+    )),
+    'Found 5 errors.',
+  ].join('\n')
+
+  const golangciOut = [
+    'level=info msg="Running linters"',
+    ...Array.from({ length: 6 }, (_, i) => (
+      `internal/server/handler.go:${(i + 1) * 10}:9: Error return value of \`conn.Close\` is not checked (errcheck)\n\tconn.Close()\n\t^`
+    )),
+  ].join('\n')
+
+  const gccErr = Array.from({ length: 6 }, (_, i) => (
+    `src/engine/parser.cpp:${(i + 1) * 10}:14: error: cannot convert 'const char*' to 'int' in initialization [-fpermissive]\n`
+    + `  ${(i + 1) * 10} |   int count_${i} = "bad";\n`
+    + '     |               ^~~~~\n'
+    + `src/engine/parser.cpp:${(i + 1) * 10}:14: note: candidate constructor not viable`
+  )).join('\n')
+
+  const pipOut = [
+    ...Array.from({ length: 12 }, (_, i) => (
+      `Collecting pkg-${i}>=1.0\nDownloading pkg_${i}-1.2.3-py3-none-any.whl (240 kB)\n   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 240.0/240.0 kB 8.2 MB/s eta 0:00:00`
+    )),
+    'WARNING: Running pip as root can result in broken permissions.',
+    'Successfully installed pkg-0-1.2.3 pkg-1-1.2.3 pkg-2-1.2.3',
+  ].join('\n')
+
+  const viteOut = [
+    '\x1b[36mvite v6.0.3 building for production...\x1b[0m',
+    ...Array.from({ length: 12 }, (_, i) => `transforming (${i * 15 + 1}) src/components/Widget${i}.tsx`),
+    '✓ 186 modules transformed.',
+    'rendering chunks (1)',
+    'computing gzip size (4)',
+    'dist/index.html                        0.46 kB │ gzip:  0.30 kB',
+    'dist/assets/index-D1a2b3c4.css        18.24 kB │ gzip:  4.12 kB',
+    'dist/assets/vendor-F9e8d7c6.js       142.80 kB │ gzip: 45.91 kB',
+    '✓ built in 2.41s',
+  ].join('\n')
+
+  const dockerPsOut = [
+    'CONTAINER ID   IMAGE                      COMMAND                  CREATED          STATUS          PORTS                                       NAMES',
+    ...Array.from({ length: 6 }, (_, i) => (
+      `a1b2c3d4e50${i}   postgres:16-alpine         "docker-entrypoint.s…"   2 hours ago      Up 2 hours      0.0.0.0:${5432 + i}->5432/tcp                      dev-service-${i}`
+    )),
+  ].join('\n')
+
+  const kubectlOut = [
+    'NAMESPACE     NAME                                      READY   STATUS             RESTARTS      AGE',
+    ...Array.from({ length: 6 }, (_, i) => (
+      `production    api-worker-7c9d8f6b54-k2m0${i}              1/1     Running            0             ${i + 1}d`
+    )),
+  ].join('\n')
+
+  const ghPrOut = [
+    'ID    TITLE                                           BRANCH                             CREATED AT',
+    ...Array.from({ length: 6 }, (_, i) => (
+      `#${40 + i}   feat: implement milestone ${i}                      feat/milestone-${i}                  about ${i + 1} hours ago`
+    )),
+  ].join('\n')
+
+  const terraformOut = [
+    ...Array.from({ length: 10 }, (_, i) => `aws_s3_bucket.bucket_${i}: Refreshing state... [id=b-${i}]`),
+    'Terraform used the selected providers to generate the following execution plan.',
+    'Resource actions are indicated with the following symbols:',
+    '  + create',
+    '  ~ update in-place',
+    'Terraform will perform the following actions:',
+    '  # aws_instance.web will be created',
+    '  + resource "aws_instance" "web" {',
+    '      + ami           = "ami-123456"',
+    '      + instance_type = "t3.micro"',
+    '    }',
+    '  # aws_s3_bucket.logs will be updated in-place',
+    '  ~ resource "aws_s3_bucket" "logs" {',
+    '      ~ tags = { "env" = "prod" }',
+    '    }',
+    'Plan: 1 to add, 1 to change, 0 to destroy.',
+    'Note: You didn\'t use the -out option to save this plan.',
+  ].join('\n')
+
+  const toonJsonOut = JSON.stringify({
+    totalCount: 15,
+    hasNextPage: false,
+    items: Array.from({ length: 15 }, (_, i) => ({
+      number: 200 + i,
+      title: `feat: pull request ${i}, with "quotes"`,
+      state: i % 2 === 0 ? 'open' : 'closed',
+      author: `contributor_${i}`,
+      updatedAt: '2026-12-24T10:00:00Z',
+      draft: i % 3 === 0,
+      labels: ['compactor', 'oss'],
+    })),
+  })
+
+  return [
+    { filter: 'pytest-v1', stdout: makePytestFailures(12), stderr: '', exitCode: 1, mustContain: ['tests/test_failures.py::test_failure_00', 'tests/test_failures.py::test_failure_11', 'FAILURES (12/12):'] },
+    { filter: 'node-test-v1', stdout: nodeLines.join('\r\n'), stderr: '', exitCode: 1, mustContain: ['fails with mismatch', 'top level failure', 'suite alpha', 'FAILURES (3/3):'] },
+    { filter: 'vitest-v1', stdout: vitestOut.join('\n'), stderr: vitestErr, exitCode: 1, mustContain: ['test/math.test.ts > math > fails equality', 'test/math.test.ts > math > fails object', 'FAILURES (2/2):'] },
+    { filter: 'cargo-test-v1', stdout: cargoOut.join('\n'), stderr: cargoErr, exitCode: 101, mustContain: ['tests::fail_alpha', 'tests::fail_beta', 'src\\lib.rs:11:31', 'beta boom'] },
+    { filter: 'go-test-v1', stdout: goOut.join('\n'), stderr: '', exitCode: 1, mustContain: ['TestFailAlpha', 'TestFailBeta', 'expected 42 got 7', 'example.com/sample'] },
+    { filter: 'jest-v1', stdout: '', stderr: jestErr, exitCode: 1, mustContain: ['jest: 2 failed, 38 passed (9 suites)', 'src/math.test.ts > math › adds numbers', 'src/math.test.ts > math › divides safely'] },
+    { filter: 'js-e2e-test-v1', stdout: playwrightOut, stderr: '', exitCode: 1, mustContain: ['playwright: 2 failed, 10 passed', 'e2e/login.spec.ts:14:5', 'e2e/cart.spec.ts:31:5'] },
+    { filter: 'dotnet-test-v1', stdout: dotnetTestOut, stderr: '', exitCode: 1, mustContain: ['dotnet-test: 2 failed, 18 passed (20 total, 1 assemblies)', 'App.Tests.MathTests.Adds', 'App.Tests.MathTests.Divides'] },
+    { filter: 'jvm-test-v1', stdout: mavenOut, stderr: '', exitCode: 1, mustContain: ['maven-test: 2 failed', 'MathTest.adds:19', 'AuthTest.token:42'] },
+    { filter: 'git-diff-v1', stdout: diffLines.join('\n'), stderr: '', exitCode: 0, mustContain: ['pnpm-lock.yaml [lockfile, modified]: +40/-40', 'src/core.ts [modified]: +35/-0', '@@ -10,5 +10,35 @@'] },
+    { filter: 'git-log-v1', stdout: logLines.join('\n'), stderr: '', exitCode: 0, mustContain: ['git-log: 8 commits', '11111111', '88888888', 'feat: change number 0', 'feat: change number 7'] },
+    { filter: 'git-status-v1', stdout: statusLines.join('\n'), stderr: '', exitCode: 0, mustContain: ['On branch feat/output-compactor', 'lib/file_00.js', 'lib/file_15.js', 'docs/notes.md'] },
+    { filter: 'tsc-v1', stdout: tscLines.join('\r\n'), stderr: '', exitCode: 2, mustContain: ['tsc: 8 diagnostics (8 errors)', '3:9 error TS2322:', '24:9 error TS2322:'] },
+    { filter: 'eslint-v1', stdout: eslintLines.join('\n'), stderr: '', exitCode: 1, mustContain: ['eslint: 10 problems (5 errors, 5 warnings)', '1:7 warning no-unused-vars:', '10:7 error no-undef:'] },
+    { filter: 'ruff-v1', stdout: ruffLines.join('\n'), stderr: '', exitCode: 1, mustContain: ['ruff: 6 errors', 'app/bad.py:1:8 error F401:', 'app/bad.py:6:8 error F401:'] },
+    { filter: 'cargo-check-v1', stdout: '', stderr: cargoCheckErr.join('\n'), exitCode: 101, mustContain: ['cargo: 5 errors, 0 warnings', 'src\\lib.rs:4:12 error E0308:', 'src\\lib.rs:20:12 error E0308:'] },
+    { filter: 'python-types-v1', stdout: mypyOut, stderr: '', exitCode: 1, mustContain: ['mypy: 6 errors', '5:12 error assignment:', '30:12 error assignment:'] },
+    { filter: 'js-lint-v1', stdout: biomeOut, stderr: '', exitCode: 1, mustContain: ['biome: 5 errors, 0 warnings', '6:7 error lint/correctness/noUnusedVariables:', '30:7 error lint/correctness/noUnusedVariables:'] },
+    { filter: 'go-diag-v1', stdout: golangciOut, stderr: '', exitCode: 1, mustContain: ['go-diag: 6 diagnostics', '10:9 issue errcheck:', '60:9 issue errcheck:'] },
+    { filter: 'native-build-v1', stdout: '', stderr: gccErr, exitCode: 1, mustContain: ['cc-diag: 6 errors, 0 warnings', '10:14 error -fpermissive:', '60:14 error -fpermissive:'] },
+    { filter: 'pkg-manager-v1', stdout: pipOut, stderr: '', exitCode: 0, mustContain: ['WARNING: Running pip', 'Successfully installed pkg-0-1.2.3'] },
+    { filter: 'web-build-v1', stdout: viteOut, stderr: '', exitCode: 0, mustContain: ['dist/assets/vendor-F9e8d7c6.js 142.80 kB', '✓ built in 2.41s'] },
+    { filter: 'docker-v1', stdout: dockerPsOut, stderr: '', exitCode: 0, mustContain: ['docker-ps (6 rows):', 'dev-service-0', 'dev-service-5'] },
+    { filter: 'kubectl-v1', stdout: kubectlOut, stderr: '', exitCode: 0, mustContain: ['kubectl-get (6 rows):', 'api-worker-7c9d8f6b54-k2m00', 'api-worker-7c9d8f6b54-k2m05'] },
+    { filter: 'gh-cli-v1', stdout: ghPrOut, stderr: '', exitCode: 0, mustContain: ['gh-table (6 rows):', '#40 | feat: implement milestone 0', '#45 | feat: implement milestone 5'] },
+    { filter: 'terraform-v1', stdout: terraformOut, stderr: '', exitCode: 0, mustContain: ['terraform-plan: 2 resource actions', '# aws_instance.web will be created', 'Plan: 1 to add, 1 to change, 0 to destroy.'] },
+    { filter: 'json-toon-v1', stdout: toonJsonOut, stderr: '', exitCode: 0, mustContain: ['items[15]{', 'contributor_0', 'contributor_14'] },
+    {
+      filter: 'terminal-clean-v1',
+      stdout: [
+        'Downloading 10%\rDownloading 50%\rDownloading 100% done',
+        '\x1b[33mwarning: retrying\x1b[0m',
+        '\x1b[33mwarning: retrying\x1b[0m',
+        '\x1b[33mwarning: retrying\x1b[0m',
+        '\x1b[33mwarning: retrying\x1b[0m',
+        '\x1b[33mwarning: retrying\x1b[0m',
+        `payload: data:image/png;base64,${'AbCdEfGh01234567'.repeat(40)}`,
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+      mustContain: ['Downloading 100% done', 'warning: retrying [×5]', '[elided data-uri base64:'],
+    },
+  ]
+}
+
+test('all 28 filters preserve hard fact invariants and achieve net token savings under @deepseek-ai/dsh-token-meter', () => {
+  const wasm = createWasmCompactor()
+  const estimate = (text) => TokenMeter.prototype.estimateMessage({
+    role: 'tool',
+    content: [{ type: 'text', text }],
+  })
+  try {
+    const fixtures = makeRealFixtures()
+    assert.equal(fixtures.length, SUPPORTED_FILTERS.length)
+    for (const fx of fixtures) {
+      const res = wasm.transform({
+        filter: fx.filter,
+        tool: 'pwsh',
+        stdout: fx.stdout,
+        stderr: fx.stderr,
+        exitCode: fx.exitCode,
+      })
+      assert.equal(res.decision, 'replace', `${fx.filter} should replace realistic fixture (diag=${JSON.stringify(res.diagnostics)})`)
+      const rawCombined = `${fx.stdout}${fx.stderr ? `\n[stderr]\n${fx.stderr}` : ''}`
+      const compactCombined = `${res.streams.stdout}${res.streams.stderr ? `\n[stderr]\n${res.streams.stderr}` : ''}`
+      for (const token of fx.mustContain) {
+        assert.ok(compactCombined.includes(token), `${fx.filter} lost required fact: ${token}`)
+      }
+      assert.equal(compactCombined.includes('\x1b'), false, `${fx.filter} leaked ANSI escape`)
+      const isLossless = res.facts?.lossless === true && (!res.losses || res.losses.length === 0)
+      const hint = isLossless
+        ? ''
+        : `\n[compacted ${fx.filter}: ${Buffer.byteLength(rawCombined)}B -> ${Buffer.byteLength(compactCombined)}B; recall: output_recall id=0123456789abcdef selector="${res.losses?.[0]?.selectorHint ?? 'lines:1:120'}"]`
+      const rawTokens = estimate(rawCombined)
+      const compactTokens = estimate(`${compactCombined}${hint}`)
+      assert.ok(
+        compactTokens < rawTokens,
+        `${fx.filter} must reduce real tokens with recall hint (raw=${rawTokens}, compact=${compactTokens})`,
+      )
+    }
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('json-toon-v1 roundtrip oracle verifies 100% semantic JSON equivalence and significant TokenMeter savings across realistic MCP payloads', () => {
+  const wasm = createWasmCompactor()
+  const estimate = (text) => TokenMeter.prototype.estimateMessage({
+    role: 'tool',
+    content: [{ type: 'text', text }],
+  })
+  try {
+    const payloads = [
+      {
+        name: 'mcp-github-pr-list',
+        value: {
+          repository: 'Imzl-zl/dsh-toolbox-ui',
+          totalCount: 25,
+          pullRequests: Array.from({ length: 25 }, (_, i) => ({
+            number: 100 + i,
+            title: `feat(compactor): step ${i}, "quoted" & line\nbreak`,
+            state: i % 2 === 0 ? 'OPEN' : 'MERGED',
+            author: `dev_${i}`,
+            url: `https://github.com/Imzl-zl/dsh-toolbox-ui/pull/${100 + i}`,
+            draft: i % 4 === 0,
+            reviewCount: i,
+            milestone: i % 5 === 0 ? null : 'v2.2.0',
+          })),
+        },
+      },
+      {
+        name: 'mcp-db-query-rows',
+        value: {
+          rowCount: 30,
+          durationMs: 14.2,
+          rows: Array.from({ length: 30 }, (_, i) => ({
+            id: 10000 + i,
+            email: `user${i}@example.com`,
+            role: i % 3 === 0 ? 'admin' : 'member',
+            active: i % 2 === 0,
+            credits: Number((i * 12.5).toFixed(2)),
+            note: i % 4 === 0 ? '中文备注,含逗号' : (i % 4 === 1 ? '42' : (i % 4 === 2 ? 'true' : '')),
+            meta: { region: 'ap-east', tags: ['v1', 'sync'] },
+          })),
+        },
+      },
+      {
+        name: 'mcp-top-level-api-array',
+        value: Array.from({ length: 20 }, (_, i) => ({
+          podName: `api-gateway-${i}`,
+          namespace: 'production',
+          ready: '1/1',
+          status: 'Running',
+          restarts: i % 3,
+          createdAt: '2026-12-24T09:00:00Z',
+          node: `node-${i % 4}`,
+        })),
+      },
+    ]
+    for (const payload of payloads) {
+      const raw = JSON.stringify(payload.value)
+      const res = wasm.transform({
+        filter: 'json-toon-v1',
+        tool: 'mcp__github__list_pull_requests',
+        stdout: raw,
+        stderr: '',
+        exitCode: 0,
+      })
+      assert.equal(res.decision, 'replace', `${payload.name} should compact to TOON`)
+      assert.equal(res.facts.lossless, true)
+      assert.equal(res.losses?.length ?? 0, 0)
+      const decoded = decodeToonOracle(res.streams.stdout)
+      assert.deepEqual(decoded, payload.value, `${payload.name} TOON roundtrip must be 100% semantically equal`)
+      const rawTokens = estimate(raw)
+      const toonTokens = estimate(res.streams.stdout)
+      const savedPct = ((rawTokens - toonTokens) / rawTokens) * 100
+      assert.ok(savedPct >= 25, `${payload.name} expected >=25% TokenMeter savings, got ${savedPct.toFixed(1)}% (${rawTokens} -> ${toonTokens})`)
+    }
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('declarative command matcher supports all 28 filters, runner unwrapping, package scripts, and flag bypasses', () => {
+  const semanticOnly = SUPPORTED_FILTERS.filter((id) => id !== 'terminal-clean-v1' && id !== 'json-toon-v1')
+  const expectedMatches = [
+    ['node --test test/a.test.mjs', 'node-test-v1'],
+    ['npx vitest run', 'vitest-v1'],
+    ['pnpm --filter app exec vitest run', 'vitest-v1'],
+    ['cargo +nightly test --lib', 'cargo-test-v1'],
+    ['cargo nextest run --workspace', 'cargo-test-v1'],
+    ['go test -v ./...', 'go-test-v1'],
+    ['npx jest --runInBand', 'jest-v1'],
+    ['npx playwright test', 'js-e2e-test-v1'],
+    ['npx mocha test/**/*.spec.js', 'js-e2e-test-v1'],
+    ['dotnet test App.sln', 'dotnet-test-v1'],
+    ['mvn test', 'jvm-test-v1'],
+    ['./gradlew test', 'jvm-test-v1'],
+    ['git -C D:\\repo diff HEAD~1', 'git-diff-v1'],
+    ['git log --stat -n 20', 'git-log-v1'],
+    ['git status', 'git-status-v1'],
+    ['pnpm exec tsc --noEmit', 'tsc-v1'],
+    ['npx eslint src/', 'eslint-v1'],
+    ['uv run ruff check .', 'ruff-v1'],
+    ['python -m ruff check src', 'ruff-v1'],
+    ['cargo clippy --all-targets', 'cargo-check-v1'],
+    ['cargo check', 'cargo-check-v1'],
+    ['uv run mypy src/', 'python-types-v1'],
+    ['pyright src/', 'python-types-v1'],
+    ['basedpyright src/', 'python-types-v1'],
+    ['npx biome check .', 'js-lint-v1'],
+    ['npx oxlint src/', 'js-lint-v1'],
+    ['golangci-lint run ./...', 'go-diag-v1'],
+    ['go vet ./...', 'go-diag-v1'],
+    ['go build ./...', 'go-diag-v1'],
+    ['dotnet build App.sln', 'native-build-v1'],
+    ['gcc -Wall main.c', 'native-build-v1'],
+    ['clang++ -std=c++20 app.cpp', 'native-build-v1'],
+    ['pnpm install', 'pkg-manager-v1'],
+    ['npm outdated', 'pkg-manager-v1'],
+    ['pip install requests', 'pkg-manager-v1'],
+    ['uv sync', 'pkg-manager-v1'],
+    ['npx vite build', 'web-build-v1'],
+    ['npx next build', 'web-build-v1'],
+    ['docker ps -a', 'docker-v1'],
+    ['docker images', 'docker-v1'],
+    ['docker compose ps', 'docker-v1'],
+    ['docker build -t myapp .', 'docker-v1'],
+    ['kubectl get pods -A', 'kubectl-v1'],
+    ['kubectl events -n prod', 'kubectl-v1'],
+    ['helm list -A', 'kubectl-v1'],
+    ['gh pr list --limit 20', 'gh-cli-v1'],
+    ['gh pr checks 42', 'gh-cli-v1'],
+    ['gh run list', 'gh-cli-v1'],
+    ['terraform plan', 'terraform-v1'],
+    ['cd D:\\repo && pytest -q', 'pytest-v1'],
+    ['Set-Location app; $env:CI="1"; pnpm test', 'node-test-v1'],
+    ['RUST_LOG=info cargo test --lib 2>&1', 'cargo-test-v1'],
+  ]
+  for (const [cmd, expectedFilter] of expectedMatches) {
+    const match = matchCommandTemplate('pwsh', cmd, semanticOnly)
+    assert.equal(match.matched, true, `expected match for: ${cmd} (got ${JSON.stringify(match)})`)
+    assert.equal(match.filter, expectedFilter, `wrong filter for: ${cmd}`)
+  }
+
+  const pkgTest = matchCommandTemplate('pwsh', 'pnpm test', semanticOnly)
+  assert.equal(pkgTest.matched, true)
+  assert.deepEqual(pkgTest.filters, ['node-test-v1', 'vitest-v1', 'jest-v1'])
+
+  const pkgCheck = matchCommandTemplate('pwsh', 'pnpm run check', semanticOnly)
+  assert.equal(pkgCheck.matched, true)
+  assert.deepEqual(pkgCheck.filters, ['tsc-v1', 'eslint-v1', 'js-lint-v1'])
+
+  const mustBypass = [
+    'git diff --stat',
+    'git diff --name-only',
+    'git log --oneline -n 10',
+    'git log -p -n 2',
+    'git log --format=%H',
+    'git status -s',
+    'git status --porcelain',
+    'eslint --format json src/',
+    'ruff check --output-format json .',
+    'go test -json ./...',
+    'pytest --tb=full',
+    'tsc --showConfig',
+    'vitest watch',
+    'cargo check --message-format json',
+    'Get-Content README.md',
+    'docker logs container-a',
+  ]
+  for (const cmd of mustBypass) {
+    const match = matchCommandTemplate('pwsh', cmd, semanticOnly)
+    assert.equal(match.matched, false, `must bypass: ${cmd}`)
+  }
+
+  // With terminal-clean-v1 enabled: chains/pipes/unlisted CLIs/job_output route to fallback, while file readers stay untouched!
+  const withGeneric = SUPPORTED_FILTERS.filter((id) => id !== 'json-toon-v1')
+  assert.equal(matchCommandTemplate('pwsh', 'docker logs container-a', withGeneric).filter, 'terminal-clean-v1')
+  assert.equal(matchCommandTemplate('pwsh', 'mvn test && echo done', withGeneric).filter, 'terminal-clean-v1')
+  assert.equal(matchCommandTemplate('pwsh', 'pytest -q | Select-Object -Last 20', withGeneric).filter, 'terminal-clean-v1')
+  assert.equal(matchCommandTemplate('job_output', undefined, withGeneric).filter, 'terminal-clean-v1')
+  assert.deepEqual(matchCommandTemplate('pwsh', 'cd app && pytest -q', withGeneric).filters, ['pytest-v1', 'terminal-clean-v1'])
+  // With json-toon-v1 enabled: mcp__* and --json shell commands route to json-toon-v1, while file readers and read stay untouched!
+  const withAll = [...SUPPORTED_FILTERS]
+  assert.equal(matchCommandTemplate('mcp__github__list_prs', undefined, withAll).filter, 'json-toon-v1')
+  assert.equal(matchCommandTemplate('pwsh', 'gh pr list --json number,title', withAll).filter, 'json-toon-v1')
+  assert.equal(matchCommandTemplate('pwsh', 'kubectl get pods -o json', withAll).filter, 'json-toon-v1')
+  assert.equal(matchCommandTemplate('read', 'data.json', withAll).matched, false)
+  for (const fileReadCmd of ['Get-Content README.md', 'cat src/index.js', 'cd app && head -n 50 a.txt', 'type foo.json', 'cat data.json; echo done']) {
+    assert.equal(isFileReadCommand(fileReadCmd), true, `should classify as file read: ${fileReadCmd}`)
+    assert.equal(matchCommandTemplate('pwsh', fileReadCmd, withAll).matched, false, `must NEVER touch file reader: ${fileReadCmd}`)
+  }
+})
+
+test('domain selectors slice test:, file:, hunk:, and commit: blocks cleanly per filter family', () => {
+  const fixtures = Object.fromEntries(makeRealFixtures().map((fx) => [fx.filter, fx]))
+
+  const nodeSlice = selectFromSidecar({
+    filter: 'node-test-v1',
+    originalStdout: fixtures['node-test-v1'].stdout,
+    originalContent: fixtures['node-test-v1'].stdout,
+  }, 'test:fails with mismatch')
+  assert.equal(nodeSlice.ok, true)
+  assert.match(nodeSlice.text, /math broke/)
+  assert.equal(nodeSlice.text.includes('top level failure'), false)
+
+  const vitestSlice = selectFromSidecar({
+    filter: 'vitest-v1',
+    originalStdout: fixtures['vitest-v1'].stdout,
+    originalStderr: fixtures['vitest-v1'].stderr,
+    originalContent: `${fixtures['vitest-v1'].stdout}\n[stderr]\n${fixtures['vitest-v1'].stderr}`,
+  }, 'test:fails object')
+  assert.equal(vitestSlice.ok, true)
+  assert.match(vitestSlice.text, /deeply equal/)
+  assert.equal(vitestSlice.text.includes('fails equality'), false)
+
+  const cargoSlice = selectFromSidecar({
+    filter: 'cargo-test-v1',
+    originalStdout: fixtures['cargo-test-v1'].stdout,
+    originalContent: fixtures['cargo-test-v1'].stdout,
+  }, 'test:fail_beta')
+  assert.equal(cargoSlice.ok, true)
+  assert.match(cargoSlice.text, /beta boom/)
+  assert.equal(cargoSlice.text.includes('alpha mismatch'), false)
+
+  const goSlice = selectFromSidecar({
+    filter: 'go-test-v1',
+    originalStdout: fixtures['go-test-v1'].stdout,
+    originalContent: fixtures['go-test-v1'].stdout,
+  }, 'test:TestFailAlpha')
+  assert.equal(goSlice.ok, true)
+  assert.match(goSlice.text, /expected 42 got 7/)
+  assert.equal(goSlice.text.includes('boom in beta'), false)
+
+  const diffFileSlice = selectFromSidecar({
+    filter: 'git-diff-v1',
+    originalStdout: fixtures['git-diff-v1'].stdout,
+    originalContent: fixtures['git-diff-v1'].stdout,
+  }, 'file:src/core.ts')
+  assert.equal(diffFileSlice.ok, true)
+  assert.match(diffFileSlice.text, /computeValue\(0\)/)
+  assert.equal(diffFileSlice.text.includes('pnpm-lock.yaml'), false)
+
+  const diffHunkSlice = selectFromSidecar({
+    filter: 'git-diff-v1',
+    originalStdout: fixtures['git-diff-v1'].stdout,
+    originalContent: fixtures['git-diff-v1'].stdout,
+  }, 'hunk:src/core.ts:1')
+  assert.equal(diffHunkSlice.ok, true)
+  assert.match(diffHunkSlice.text, /\[src\/core\.ts hunk 1\/1\]/)
+  assert.match(diffHunkSlice.text, /computeValue\(34\)/)
+
+  const commitSlice = selectFromSidecar({
+    filter: 'git-log-v1',
+    originalStdout: fixtures['git-log-v1'].stdout,
+    originalContent: fixtures['git-log-v1'].stdout,
+  }, 'commit:33333333')
+  assert.equal(commitSlice.ok, true)
+  assert.match(commitSlice.text, /feat: change number 2/)
+  assert.equal(commitSlice.text.includes('feat: change number 5'), false)
+
+  const cargoCheckFileSlice = selectFromSidecar({
+    filter: 'cargo-check-v1',
+    originalStdout: '',
+    originalStderr: fixtures['cargo-check-v1'].stderr,
+    originalContent: `[stderr]\n${fixtures['cargo-check-v1'].stderr}`,
+  }, 'file:src/lib.rs')
+  assert.equal(cargoCheckFileSlice.ok, true)
+  assert.match(cargoCheckFileSlice.text, /error\[E0308\]/)
+})

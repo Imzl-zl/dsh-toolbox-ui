@@ -94,23 +94,32 @@ test('投影句柄缺失读取契约时，失败不能同时发布 ready', async
   assert.equal(released, true, '即使句柄无效也要释放已获得的资源')
 })
 
-const hasNewHost = typeof Tools.prototype.resolve === 'function' && typeof Tools.prototype.definitions === 'function'
-const modern = { skip: !hasNewHost && 'legacy host' }
 async function setupRealProjectionRegistry() {
-  const require = createRequire(import.meta.url)
-  const fromLoop = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
-  const [{ default: SessionProjectionRegistry }, { Session }] = await Promise.all([
-    import(pathToFileURL(fromLoop.resolve('@deepseek-ai/dsh-session-projection')).href),
-    import(pathToFileURL(fromLoop.resolve('@deepseek-ai/dsh-session')).href),
+  const [
+    { buildSessionHeader },
+    { default: SessionStore, Session },
+    { default: PersistedSessionDataService },
+    { default: SessionProjectionRegistry },
+  ] = await Promise.all([
+    import('@deepseek-ai/dsh-session'),
+    import('@deepseek-ai/dsh-session-store'),
+    import('@deepseek-ai/dsh-session-data-persisted'),
+    import('@deepseek-ai/dsh-session-projection'),
   ])
   const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
-  return { ctx, Session, service: ctx.get('sessionProjections') }
+  const createSession = async (id) => {
+    const data = await ctx.get('sessionData').create(buildSessionHeader(id))
+    return Session.fromData(data, { mode: 'create' })
+  }
+  return { ctx, createSession, service: ctx.get('sessionProjections') }
 }
 
-test('真实现代投影：await 可调用的注册对象，等到句柄后才读取并等待释放', modern, async () => {
-  const { ctx, Session } = await setupRealProjectionRegistry()
-  const session = new Session('tool-search-projection-fixture')
+test('真实现代投影：await 可调用的注册对象，等到句柄后才读取并等待释放', async () => {
+  const { ctx, createSession } = await setupRealProjectionRegistry()
+  const session = await createSession('tool-search-projection-fixture')
   const port = installProjectionPort(ctx, definition(), { key: PROJECTION_KEY })
   try {
     assert.equal(port.status().state, 'pending', '现代宿主未交付句柄前不能发布 ready')
@@ -128,7 +137,7 @@ test('真实现代投影：await 可调用的注册对象，等到句柄后才�
   }
 })
 
-test('真实现代投影：宿主拒绝注册时暴露 failed 与诊断', modern, async () => {
+test('真实现代投影：宿主拒绝注册时暴露 failed 与诊断', async () => {
   const { ctx, service } = await setupRealProjectionRegistry()
   const active = await service.register(definition())
   const port = installProjectionPort(ctx, { ...definition(), stateVersion: definition().stateVersion + 1 }, { key: PROJECTION_KEY })

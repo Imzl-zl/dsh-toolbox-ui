@@ -112,7 +112,7 @@ test('profile mutations use host-owned storage outside the session workspace', a
 test('host entry imports with declared runtime dependencies', async () => {
   const host = await import('../lib/index.js')
   assert.equal(typeof host.default, 'function')
-  assert.equal(host.default, host.McpManagerGateway)
+  assert.equal(host.default, host.ToolboxPlugin)
 })
 
 test('host builtin catalog is read-only and selected install skips other configuration layers', async () => {
@@ -541,7 +541,7 @@ test('tool counts preserve server names containing double underscores', async ()
   const content = `- insert:\n    - id: mcp-foo-bar\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: foo__bar\n        transport: stdio\n        command: node\n`
   const entry = { options: { id: 'mcp-foo-bar', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'foo__bar', transport: 'stdio', command: 'node' } }, disabled: false, fiber: { state: 2 } }
   const fixture = await createProfileFixture(content, [entry])
-  fixture.ctx.tools.schemas = () => [{ name: 'mcp__foo__bar__search', description: '' }]
+  fixture.ctx.tools.getAll = () => [{ name: 'mcp__foo__bar__search', description: '', parameters: { type: 'object' } }]
 
   try {
     const result = await McpManagerGateway.prototype.list.call({ ctx: fixture.ctx })
@@ -558,7 +558,7 @@ test('overlapping server-name prefixes are reported as ambiguous instead of misa
   const foo = { options: { id: 'mcp-foo', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'foo', transport: 'stdio', command: 'node' } }, disabled: false, fiber: { state: 2 } }
   const fooBar = { options: { id: 'mcp-foo-bar', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'foo__bar', transport: 'stdio', command: 'node' } }, disabled: false, fiber: { state: 2 } }
   const fixture = await createProfileFixture(content, [foo, fooBar])
-  fixture.ctx.tools.schemas = () => [{ name: 'mcp__foo__bar__search', description: '' }]
+  fixture.ctx.tools.getAll = () => [{ name: 'mcp__foo__bar__search', description: '', parameters: { type: 'object' } }]
 
   try {
     const result = await McpManagerGateway.prototype.list.call({ ctx: fixture.ctx })
@@ -696,8 +696,8 @@ test('list exposes derived status and lastError from mcp-client log records', as
     cleanupCapture = factory()
     return cleanupCapture
   }
-  fixture.ctx.tools.schemas = () => [
-    { name: 'mcp__ok__search', description: '' },
+  fixture.ctx.tools.getAll = () => [
+    { name: 'mcp__ok__search', description: '', parameters: { type: 'object' } },
   ]
 
   try {

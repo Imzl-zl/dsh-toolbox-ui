@@ -159,7 +159,7 @@ mcpManager/projectConnections → { connections: [{ wsPath, serverName, state, r
 
 ## 兼容性与依赖细节
 
-DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.2.2-rc.4 <0.4.0` 声明；`@deepseek-ai/cordis` 是 `>=4.1.0 <4.3.0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.1.0 <1.3.0`。当前发布准入覆盖 `0.2.2-rc.4` / `0.2.2-rc.5` / `0.3.0-rc.4`：一个包名、一个版本、一份制品，按宿主公开能力自动适配，用户不需要选插件线。
+DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.3.0-rc.2 <0.4.0` 声明；`@deepseek-ai/cordis` 是 `>=4.2.0 <4.3.0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.2.0 <1.3.0`。当前发布准入覆盖 `0.3.0-rc.2` / `0.3.0-rc.4`（见 `docs/adr/0021-narrow-support-window-to-dsh-03.md`）。
 
 **为什么下限是 0.2.2**：ToolSearch 的三条地基在支持窗口的两代宿主上都存在，而 0.2.1 及更早缺的正是下面这些——
 
@@ -167,7 +167,7 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.2.2-rc.4 <0.
 2. **PTC 手册段 `tools:sdk`**：PTC 下模型看的不是函数清单而是这份生成物，插件能改它（它在 `assembly.sections` 里）才有 PTC 下省字的可能。两代都有：0.2.2 的渲染器在 `dsh-tool-executor-ptc`，0.3 在 `dsh-tool-registry-ptc`。
 3. **会话投影 `ctx.sessionProjections`**：PTC 的搜索发生在程序内部，只留 `tool/ptc-dispatch` 事件（不是 surface 事件，`deriveMessages()` 看不到），投影是唯一能恢复发现集的正当路径。
 
-0.1.x、0.2.0 与 0.2.1 不在当前发布准入范围内，也不再为它们保留降级分支：0.2.1 那套 `presentAs()` / `modeFor()` / `sdkSchemas()` 呈现面在 0.2.2 已被删除，为它留的适配只会变成没有腿能跑到的一代死代码。当前窗口是 `>=0.2.2-rc.4 <0.4.0`，并通过 `engines.dsh` 与 peer 同时声明；停在 0.2.1 及更早的用户继续用 npm 上的 `1.16.4`。
+0.1.x 与 0.2.x 不在当前发布准入范围内：当前窗口是 `>=0.3.0-rc.2 <0.4.0`，并通过 `engines.dsh` 与 peer 同时声明；停在 `0.2.2` 的用户继续用 npm 上的 `2.1.0`，`0.2.1` 及更早留在 `1.16.4`。
 
 ### 版本范围怎么定（以及它管不到什么）
 
@@ -216,7 +216,7 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.2.2-rc.4 <0.
 
   这一条**不会**由漂移任务报出来：它的 `files` 是 `grep -v 'package-contract'`，pin 断言按定义就不参与漂移判定。所以「漂移任务绿」不等于 pin 没过期——2026-09-10 到 09-24 之间 pin 停在 `0.1.5-rc.2`，而 `latest` 已经是 `0.1.5-rc.3`、`next` 是 `0.1.7-rc.1`，两周无人发现，就是这条缺口。同步 pin 只有两个触发源：人注意到新 RC，或本地跑完整套件。
 
-  改基线时保持 `COMPAT_WINDOW`、`engines.dsh` 与 manifest 同源；当前发布窗口是 `>=0.2.2-rc.4 <0.4.0`。只更新 `package-contract.test.mjs` 的 `DEV_BASELINE`、锁文件和“已验证”文档，且必须重新跑匹配宿主契约。
+  改基线时保持 `COMPAT_WINDOW`、`engines.dsh` 与 manifest 同源；当前发布窗口是 `>=0.3.0-rc.2 <0.4.0`。只更新 `package-contract.test.mjs` 的 `DEV_BASELINE`、锁文件和“已验证”文档，且必须重新跑匹配宿主契约。
 
 - **工具页已知工具名缺口** → `node scripts/update-host-tool-manifest.mjs --source <deepseek-harness> --check` 重新生成并与快照比对；把确认的新名字补进 `lib/client/60-tool-loading.js` 的用途表与三语词典，再跑 `test/builtin-tools-sync.test.mjs` 与 `npm run client:write`。
 

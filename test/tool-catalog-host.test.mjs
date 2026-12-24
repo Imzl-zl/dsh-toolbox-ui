@@ -23,7 +23,6 @@ import LlmRuntime from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { HOST_LEG, legSkipReason } from '../test-support/host-leg.mjs'
 import { toolCatalogFor } from '../lib/tool-catalog.js'
 
 const checkout = fileURLToPath(new URL('..', import.meta.url))
@@ -58,30 +57,23 @@ process.stdin.on('data', (chunk) => {
 async function compose() {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
-  if (HOST_LEG === '0.3') {
-    // 0.3 的 SystemPrompt 注入 `sessionProjections` ← `sessionData`（0.2.2 的 SystemPrompt 没有注入）。
-    // 这三个包在 0.2.2 线上不存在，所以只在 0.3 这一支里 import。
-    const [
-      { default: SessionStore },
-      { default: PersistedSessionDataService },
-      { default: SessionProjectionRegistry },
-      NativeRoot,
-    ] = await Promise.all([
-      import('@deepseek-ai/dsh-session-store'),
-      import('@deepseek-ai/dsh-session-data-persisted'),
-      import('@deepseek-ai/dsh-session-projection'),
-      import('@deepseek-ai/dsh-tool-registry-native'),
-    ])
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeRoot)
-  } else {
-    await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
-    await ctx.plugin(ToolRuntime)
-  }
+  const [
+    { default: SessionStore },
+    { default: PersistedSessionDataService },
+    { default: SessionProjectionRegistry },
+    NativeRoot,
+  ] = await Promise.all([
+    import('@deepseek-ai/dsh-session-store'),
+    import('@deepseek-ai/dsh-session-data-persisted'),
+    import('@deepseek-ai/dsh-session-projection'),
+    import('@deepseek-ai/dsh-tool-registry-native'),
+  ])
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeRoot)
   // 真 Loader：目录必须用宿主那一份 dsh-scope / dsh-tools（scope key 是模块实例私有的 symbol）。
   ctx.baseUrl = pathToFileURL(join(checkout, 'package.json')).href
   await ctx.plugin(Loader)
@@ -94,7 +86,7 @@ async function mintScope(ctx, key) {
   return created
 }
 
-test('目录：连接作用域的定义可读、来源按身份归属、投射保持同一对象、撤销后消失', { skip: legSkipReason('0.3', '这条要 0.3 的注册集合：目录自建 scope + `dsh-tool-registry-native` 的 `getAll` 读面，以及 `ctx.tools.execute` 失败结果的 0.3 形状（`error.info.code`）；0.2.2 上是 definitions/resolve/schemas 与另一套错误形状') }, async (t) => {
+test('目录：连接作用域的定义可读、来源按身份归属、投射保持同一对象、撤销后消失', async (t) => {
   const dir = await mkdtemp(join(process.cwd(), '.tmp-catalog-'))
   const server = join(dir, 'fixture.mjs')
   await writeFile(server, FIXTURE)

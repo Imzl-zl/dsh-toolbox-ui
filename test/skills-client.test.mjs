@@ -1015,14 +1015,15 @@ test('the skills pane receives a working call, all the way from the mount to the
 
   const callMcp = async () => ({ ok: true, servers: [], revealRevision: '' })
   const callSkills = async () => ({ ok: true, skills: [], disabled: [] })
+  const remotes = { mcp: callMcp, skills: callSkills }
 
   // 面板必须处于打开状态，McpOverlay 才会渲染 McpTab 子树。
   internals.panelVisibility.set(true)
-  const overlayTree = internals.__render(internals.McpOverlay, { call: callMcp, callSkills, timer: null, pluginManager: null })
+  const overlayTree = internals.__render(internals.McpOverlay, { remotes, timer: null, pluginManager: null })
   const tab = findNode(overlayTree, (node) => node.type === internals.McpTab)
   assert.ok(tab, '面板打开时 McpOverlay 必须渲染 McpTab（否则下面全是空转）')
-  assert.equal(tab.props.callSkills, callSkills,
-    'McpOverlay 必须把 callSkills 原样转发给 McpTab——漏掉它技能列表就永远是空的')
+  assert.equal(tab.props.remotes, remotes,
+    'McpOverlay 必须把 remotes 原样转发给 McpTab——漏掉它技能列表就永远是空的')
 
   // 切到技能面。ability 是 McpTab 内部 state；单击技能标签把 setter 置脏，
   // 再渲染一轮就会走 skills 分支——这正是真机上用户点「技能」时发生的事。
@@ -1058,7 +1059,7 @@ test('both ability panes render inside the same floating shell', () => {
   const internals = loadClientInternals()
   const callMcp = async () => ({ ok: true, servers: [], revealRevision: '' })
   const callSkills = async () => ({ ok: true, skills: [], disabled: [] })
-  const props = { call: callMcp, callSkills, timer: null, pluginManager: null, floating: true, onClose() {} }
+  const props = { remotes: { mcp: callMcp, skills: callSkills }, timer: null, pluginManager: null, floating: true, onClose() {} }
 
   const hasShell = (tree) => {
     const overlay = findNode(tree, (node) => node?.props?.className === 'dsh-mcp-panel-overlay')
@@ -1095,7 +1096,7 @@ test('the ability layer is rendered once, by the shell, not again inside the ski
   const internals = loadClientInternals()
   const callMcp = async () => ({ ok: true, servers: [], revealRevision: '' })
   const callSkills = async () => ({ ok: true, skills: [], disabled: [] })
-  const props = { call: callMcp, callSkills, timer: null, pluginManager: null, floating: true, onClose() {} }
+  const props = { remotes: { mcp: callMcp, skills: callSkills }, timer: null, pluginManager: null, floating: true, onClose() {} }
 
   internals.panelVisibility.set(true)
   const tabTree = internals.__render(internals.McpTab, props)
@@ -1165,7 +1166,7 @@ test('the header pins the close button outside the action column on both panes',
   const internals = loadClientInternals()
   const callMcp = async () => ({ ok: true, servers: [], revealRevision: '' })
   const callSkills = async () => ({ ok: true, skills: [], disabled: [] })
-  const props = { call: callMcp, callSkills, timer: null, pluginManager: null, floating: true, onClose() {} }
+  const props = { remotes: { mcp: callMcp, skills: callSkills }, timer: null, pluginManager: null, floating: true, onClose() {} }
 
   const checkHead = (tree, pane) => {
     const head = findNode(tree, (node) => node?.props?.className === 'dsh-mcp-head')

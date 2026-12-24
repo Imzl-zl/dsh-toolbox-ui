@@ -64,10 +64,10 @@ test('搬走的符号仍然从包入口可达（导出名是契约，不是实�
   // 拆文件时最容易的破坏是"实现搬走了，re-export 忘了写"——那种错误在真宿主里表现为
   // 加载即抛 undefined is not a function，而全量用例可能一条都不红。
   const entry = await import('../lib/index.js')
-  for (const name of ['McpManagerGateway', 'SkillsManagerGateway', 'checkForUpdate', 'summarizeWorkspaceRow']) {
+  for (const name of ['ToolboxPlugin', 'McpManagerGateway', 'SkillsManagerGateway', 'OutputCompactorGateway', 'checkForUpdate', 'summarizeWorkspaceRow']) {
     assert.notEqual(entry[name], undefined, `包入口必须仍导出 ${name}`)
   }
-  assert.equal(entry.default, entry.McpManagerGateway, 'default 导出必须仍与具名导出是同一个类')
+  assert.equal(entry.default, entry.ToolboxPlugin, 'default 导出必须指向薄组合根 ToolboxPlugin')
 })
 
 test('index.js 的行数上限是搬移式的（不是格式化的）', async () => {
