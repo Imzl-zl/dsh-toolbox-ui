@@ -281,8 +281,21 @@ test('the copy dialog explains an empty target list instead of rendering an empt
   const alone = collectText(WorkspaceCopyModal(props), [])
   assert.ok(alone.some((text) => text.includes('没有其他已注册的工作区')), '只有一个工作区时必须说清原因')
 
-  const withTarget = collectText(WorkspaceCopyModal({ ...props, workspaces: [...props.workspaces, { path: 'C:/proj-b', name: 'proj-b', serverCount: 2 }] }), [])
-  assert.ok(withTarget.some((text) => text.includes('选择目标工作区…')), '有目标时要给出可选的目标')
+  const findNode = (node, predicate) => {
+    if (!node || typeof node !== 'object') return null
+    if (predicate(node)) return node
+    for (const child of node.children ?? []) {
+      const hit = findNode(child, predicate)
+      if (hit) return hit
+    }
+    return null
+  }
+  const withNodes = WorkspaceCopyModal({ ...props, workspaces: [...props.workspaces, { path: 'C:/proj-b', name: 'proj-b', serverCount: 2 }] })
+  const withTarget = collectText(withNodes, [])
+  const picker = findNode(withNodes, (node) => node.props?.['aria-label'] === '目标工作区')
+  assert.ok(picker, '有目标时要渲染目标工作区下拉')
+  assert.ok(picker.props.options.some((option) => option.label.includes('选择目标工作区…')), '有目标时要给出占位项')
+  assert.ok(picker.props.options.some((option) => option.label.includes('proj-b')), '有目标时要给出可选的目标')
   assert.ok(!withTarget.some((text) => text.includes('没有其他已注册的工作区')))
 })
 

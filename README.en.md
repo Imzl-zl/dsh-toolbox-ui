@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.3...0.4.x-blue" alt="DSH 0.3.0-rc.3 through 0.4.x, including 0.4.0-alpha.1">
+  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.4...0.4.x-blue" alt="DSH 0.3.0-rc.4 through 0.4.x, including 0.4.0-alpha.1">
 </p>
 
 <p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="README.ru.md">Русский</a></p>
@@ -74,7 +74,7 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 - **Built-ins first, grouped by purpose**: files / commands and terminals / web / MCP resources / tasks and jobs / subagents and teams / skills and interaction / schedules / code and workspace / host and plugins; MCP tools follow under their server groups, and unknown names go into one honest "Other plugins and unrecognised" group. Every group starts collapsed; the top filters by **type** (all / built-in / MCP / other) and **loading mode** (all / resident / on demand / overridden)
 - **Three states per row, with the source spelled out**: MCP rows are "Follow the server / Resident / On demand", built-in rows are "Host default / Resident / On demand", and project overrides are "Follow global (current)". Choosing "Follow / default" deletes the override key, so you can always back out. The server default is changed only by the chip on the MCP list (`groups`); this page writes per-tool overrides only (`tools`)
-- **Search settings fixed at the top**: `maxResults`, `maxDiscovered`, and the off-by-default "Limit catalog size" (`maxCatalogChars`) stay visible at the top; saving writes `config.toolSearch` into the profile patch and takes effect in the current session. `mode` is config-file only; when it overrides settings the page shows a banner and offers no second switch
+- **Search settings fixed at the top**: `maxResults` (Results per search), `maxDiscovered` (Discovered tool limit), and the off-by-default "Catalog limit" (`maxCatalogChars`) stay visible at the top; saving writes `config.toolSearch` into the profile patch and takes effect in the current session. `mode` is config-file only; when it overrides settings the page shows a banner and offers no second switch
 
 **Skills**
 
@@ -114,10 +114,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.2.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.3.0
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.2.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.3.0
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -136,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.2.0`. This release supports `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`; older hosts stay on published versions that still support them (`2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
+> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.3.0`. This release supports `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`; older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
@@ -182,7 +182,7 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 **How do I defer a single server?** Every row carries a chip: "Resident" / "Deferred" is that server's **default** loading, and **clicking it writes the group policy** (not legacy `defer`). If "N overridden" appears next to it, the Tools page has set exceptions for that many tools; those do not follow the server default. "Defer all" above the list changes the same group default for every server in the current scope.
 
-**Where do I tune the limits?** Panel → Tools → **"Search settings" at the top of the page**: `maxResults` (tools returned per search, default 10) and `maxDiscovered` (discovered-set size, default 20). There is also a "Limit catalog size" switch (`maxCatalogChars`) that is **off by default** — off lists every tool in the catalog; turn it on only with very many tools and a need to trim context (it prefills 12500, a suggested starting point only). Saving writes them into `config.toolSearch` of the profile patch and takes effect **in the current session immediately** (no restart); values equal to the defaults are not written, so a future default change reaches you. You can also edit that config block by hand — then it applies after restarting `dsh web`. ⚠️ A misspelled key makes the plugin **fail to load and reports the exact path** (it is not silently ignored); fix it and restart.
+**Where do I tune the limits?** Panel → Tools → **"Search settings" at the top of the page**: `maxResults` (results per search, default 10) and `maxDiscovered` (discovered-tool limit, default 20). There is also a "Catalog limit" switch (`maxCatalogChars`) that is **off by default** — off lists every tool in the catalog; turn it on only with very many tools and a need to trim context (it prefills 12500, a suggested starting point only). Saving writes them into `config.toolSearch` of the profile patch and takes effect **in the current session immediately** (no restart); values equal to the defaults are not written, so a future default change reaches you. You can also edit that config block by hand — then it applies after restarting `dsh web`. ⚠️ A misspelled key makes the plugin **fail to load and reports the exact path** (it is not silently ignored); fix it and restart.
 
 **How do I use the Slim pane?** Open the panel → Slim. Start with Shadow to see what would be compacted without changing what the model sees; then enable filters one by one in Active mode. Originals are sidecar-stored per session and can be fetched with `output_recall`; `read` and file-reading commands are never compacted.
 
@@ -194,12 +194,12 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 | Item | Verified |
 |---|---|
-| DeepSeek Harness | **One plugin version** covers `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`: verified `0.3.0-rc.3`, `0.3.0-rc.5` (Cordis 4.2.1 / Loader 1.2.1), and `0.4.0-alpha.1` (Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3). `0.3.0-rc.2` and earlier are outside this version's window. |
+| DeepSeek Harness | **One plugin version** covers `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`: verified `0.3.0-rc.4`, `0.3.0-rc.5` (Cordis 4.2.1 / Loader 1.2.1), and `0.4.0-alpha.1` (Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3). `0.3.0-rc.3` and earlier are outside this version's window. |
 | Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`, `@deepseek-ai/cordis-plugin-loader` `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0` (exercised with 4.2.1 / 1.2.1 and 4.2.2-alpha.3 / 1.2.2-alpha.3) |
 | Node.js | the runtime DSH ships with / supports |
 | Platform | Windows; Linux and macOS use the same DSH Web contract |
 
-One package name, one version, one artifact: the support window is **`>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`**, targeting DSH 0.3 registries and step snapshots while explicitly admitting `0.4.0-alpha.1` and later stable 0.4 patch releases. Semver also includes later alpha/beta/rc releases on the same `0.4.0` tuple; that is a range consequence, not individual behavioral endorsement. The `-0` upper bounds reject 0.5 prereleases, while new unlisted tuples such as `0.4.1-alpha` still need explicit range entries for npm's default peer rule. Stable releases publish to `latest`; prereleases containing `-` publish to `next`. The CI host matrix lists `0.3.0-rc.3`, `0.3.0-rc.5`, and `0.4.0-alpha.1`; each runs the full suite in an isolated install tree with that host's declared Cordis/Loader set, and any red leg blocks publishing.
+One package name, one version, one artifact: the support window is **`>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`**, targeting DSH 0.3 registries and step snapshots while explicitly admitting `0.4.0-alpha.1` and later stable 0.4 patch releases. Semver also includes later alpha/beta/rc releases on the same `0.4.0` tuple; that is a range consequence, not individual behavioral endorsement. The `-0` upper bounds reject 0.5 prereleases, while new unlisted tuples such as `0.4.1-alpha` still need explicit range entries for npm's default peer rule. Stable releases publish to `latest`; prereleases containing `-` publish to `next`. The CI host matrix lists `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1`; each runs the full suite in an isolated install tree with that host's declared Cordis/Loader set, and any red leg blocks publishing.
 
 ## Development
 

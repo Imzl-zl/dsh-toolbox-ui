@@ -247,8 +247,8 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     ...Object.values(i18n.CONTEXT_SHORT_LABELS ?? {}),
     // 宿主管辖 MCP 的结构化 code → 中文源文（host.error / lastErrorCode / toolListReasonCode）。
     ...Object.values(i18n.HOST_MCP_CODE_LABELS ?? {}),
-    // 输出精简面的模式与过滤器元数据表（t(option.label) / t(option.description) / t(meta.label)）。
-    ...(i18n.COMPACTOR_MODE_OPTIONS ?? []).flatMap((option) => [option.label, option.description]),
+    // 输出精简面的模式与过滤器元数据表（t(option.label) / t(option.description) / t(option.about) / t(meta.label)）。
+    ...(i18n.COMPACTOR_MODE_OPTIONS ?? []).flatMap((option) => [option.label, option.description, option.about]),
     ...Object.values(i18n.COMPACTOR_CATEGORY_LABELS ?? {}),
     ...Object.values(i18n.COMPACTOR_FILTER_META ?? {}).flatMap((meta) => [meta.label, meta.description]),
   ]
@@ -314,7 +314,7 @@ test('preset templates store source text and translate only at the render site',
   // ③ 渲染点必须过 t()——这条是缺陷的精确闸门：直接画 p.label 就红
   assert.match(
     clientSource,
-    /MCP_PRESETS\.map\(\(p\) => h\('option', \{ key: p\.id, value: p\.id \}, t\(p\.label\)\)\)/,
+    /MCP_PRESETS\.map\(\(p\) => \(\{ value: p\.id, label: t\(p\.label\) \}\)\)/,
     '预设下拉的渲染点必须 t(p.label)：直接画 p.label 会让英文界面显示表里的中文原文',
   )
 })
@@ -577,7 +577,7 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     const englishKeys = Object.keys(dictionaries.en).sort()
     const russianKeys = Object.keys(dictionaries.ru).sort()
     assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
-    assert.equal(englishKeys.length, 1052, '俄语分母跟着当前源码（含生态家族扩展、TOON 与每日节省 Token 图表词条），不要沿用旧版本的固定数')
+    assert.equal(englishKeys.length, 1055, '俄语分母跟着当前源码（含生态家族扩展、TOON 与每日节省 Token 图表词条），不要沿用旧版本的固定数')
     const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
     assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 207, '当前分支有 207 个带占位符词条')
     let cyrillicCount = 0

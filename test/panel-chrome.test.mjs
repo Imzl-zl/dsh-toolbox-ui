@@ -312,6 +312,18 @@ test('导出入口在标题栏与导入成对，点得开，且主体只剩列�
   assert.match(clientSource, /求值后的实际值/, '全局导出的警告必须说出"实际值"这件事')
   // 全局层没有 exclude，文案不能承诺它。
   assert.match(clientSource, /全局层没有 exclude/)
+
+  // ⑧ 空列表下导出入口照样常驻（导出 `{ "mcpServers": {} }` 模板），避免被误认为功能缺失。
+  const empty = await renderExportTab(internals, [])
+  const emptyActions = byClass(empty.tree, 'dsh-mcp-head-actions')[0].children.filter(Boolean)
+  const emptyButton = emptyActions.find((node) => actionLabel(node) === '导出全局' || actionLabel(node) === '导出')
+  assert.ok(emptyButton, '空列表下导出按钮仍常驻标题栏')
+  assert.equal(emptyButton.props.disabled, false, '空列表下导出按钮仍应可点')
+  emptyButton.props.onClick()
+  const emptyOpened = internals.__render(internals.McpTab, empty.props)
+  const emptyModal = ofType(emptyOpened, internals.WorkspaceExportModal)[0]
+  assert.ok(emptyModal, '空列表点击导出也要打开导出弹窗')
+  assert.equal(emptyModal.props.open, true)
 })
 
 // ═══ ④ 详情操作栏是槽位 ═════════════════════════════════════════════════════
@@ -796,11 +808,11 @@ test('市场给出明确的安装位置选择，候选来自实际工作区', ()
     onScope: (value) => picked.push(value),
     knownNames: [],
   })
-  const select = collectAll(tree, (node) => node.type === 'select' && node.props['aria-label'] === '安装到哪个作用域')[0]
+  const select = collectAll(tree, (node) => node.props?.['aria-label'] === '安装到哪个作用域')[0]
   assert.ok(select, '市场里必须有「安装到」下拉（安装前就能改落盘位置）')
   assert.equal(select.props.value, 'global', '选中值就是当前作用域')
   assert.deepEqual(
-    collectAll(select, (node) => node.type === 'option').map((node) => node.props.children),
+    select.props.options.map((option) => option.label),
     ['全局（当前 profile）', '项目 one', '项目 two'],
     '候选必须逐个列出（含每个工作区），不写死',
   )
@@ -850,16 +862,20 @@ test('MCP market cards show the actual installed placeholder token, not the tran
   assert.doesNotMatch(note, /<allowed directory>/, 'a translated display placeholder is not what gets installed')
 })
 
-test('Russian ToolSearch setting labels may shrink and wrap instead of clipping in narrow layouts', () => {
-  const rule = /\.dsh-mcp-tool-param-label\{([^}]*)\}/.exec(css)
-  assert.ok(rule, 'find the ToolSearch parameter label rule')
-  assert.match(rule[1], /flex:1 1 0/, 'labels must share available inline space and be allowed to shrink')
-  assert.match(rule[1], /min-width:0/, 'flex children must be allowed below min-content width')
-  assert.doesNotMatch(rule[1], /flex:none/, 'unbounded min-content labels must not force the input off-screen')
+test('ToolSearch setting labels stack above their inputs and never squeeze into vertical text', () => {
+  const paramRule = /\.dsh-mcp-tool-param\{([^}]*)\}/.exec(css)
+  assert.ok(paramRule, 'find the ToolSearch parameter field rule')
+  assert.match(paramRule[1], /flex-direction:column/, 'labels sit above their inputs so horizontal squeeze cannot create 1-char vertical columns')
+  assert.match(paramRule[1], /min-width:0/, 'flex children must be allowed below min-content width')
+  const labelRule = /\.dsh-mcp-tool-param-label\{([^}]*)\}/.exec(css)
+  assert.ok(labelRule, 'find the ToolSearch parameter label rule')
+  assert.match(labelRule[1], /white-space:nowrap/, 'labels must stay on one line instead of wrapping character by character')
+  assert.match(labelRule[1], /min-width:0/, 'flex children must be allowed below min-content width')
+  assert.doesNotMatch(labelRule[1], /flex:none/, 'unbounded min-content labels must not force the input off-screen')
   assert.match(
     css,
-    /@media\s*\(max-width:760px\)\{[\s\S]*?\.dsh-mcp-tool-param\{[^}]*flex-direction:column[^}]*\}/,
-    'on phone widths each long setting label must receive a full row above its input',
+    /@media\s*\(max-width:760px\)\{[\s\S]*?\.dsh-mcp-tool-params-grid\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+    'narrow layouts fall back to a two-column grid with the catalog toggle spanning a row',
   )
 })
 

@@ -41,7 +41,7 @@ test('detectToolsShape：识别 0.3 注册表形状，明确拒绝 0.2.2 与 0.2
 })
 
 test('0.2.1 的呈现面被明确拒绝，而不是被当成某个受支持形状', () => {
-  // 当前支持窗口从 0.3.0-rc.3 起：0.2.1 没有 definitions/resolve/schemas，既不匹配 registry
+  // 当前支持窗口从 0.3.0-rc.4 起：0.2.1 没有 definitions/resolve/schemas，既不匹配 registry
   // 也不匹配 definitions。它留在夹具里只为验证旧宿主会被明确拒绝。
   const legacy = detectToolsShape(tools021)
   assert.equal(legacy.shape, TOOLS_SHAPE.UNKNOWN)

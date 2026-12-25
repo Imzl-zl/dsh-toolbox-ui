@@ -25,8 +25,8 @@ export const DSH_PACKAGE_PREFIX = '@deepseek-ai/dsh-'
 export const DEVELOPMENT_BASELINE = '0.4.0-alpha.1'
 
 export const HOSTS = {
-  // 支持窗口下限：root allow 过滤开始出现的版本，宿主声明 cordis 4.2.1 / loader·include 1.2.1。
-  '0.3.0-rc.3': {
+  // 支持窗口下限：从 0.3.0-rc.4 起，宿主声明 cordis 4.2.1 / loader·include 1.2.1。
+  '0.3.0-rc.4': {
     cordis: '4.2.1', loader: '1.2.1', include: '1.2.1', stepToolset: '1',
   },
   // 0.3 线最后一个验证点：注册集合 + ToolStep，仍有 ralph/workflow 与 structured_output。

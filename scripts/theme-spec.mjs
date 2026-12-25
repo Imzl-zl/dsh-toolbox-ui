@@ -71,7 +71,13 @@ function tokenExists(name, declared) {
  *    "向上查找"，所以挂在 `:root`（body 的祖先）会取到空值——整片颜色别名失效，卡片与
  *    面板背景全部变透明。
  */
+/**
+ * `--mcp-*` 别名层与浅色 `--tb-*` 令牌层落在 `body`，暗色 `--tb-*` 覆盖层落在
+ * `body[data-ds-dark-theme]`——自动跟随 DSH 宿主深浅切换，组件规则里仍然零字面色值
+ * （决策见 docs/adr/0025-dual-theme-studio-palette.md）。
+ */
 const ALIAS_HOST = 'body'
+const DARK_TOKEN_HOST = 'body[data-ds-dark-theme]'
 
 /** 三个互不相邻的 slot 子树各自的根选择器：各自都要能取到文字色。 */
 const SLOT_SUBTREES = [
@@ -182,6 +188,45 @@ function aliasRuleOf(rules) {
     && rule.declarations.some(([property]) => property.startsWith('--mcp-')))
 }
 
+function darkTokenRuleOf(rules) {
+  return rules.find((rule) => rule.selectors.includes(DARK_TOKEN_HOST)
+    && rule.declarations.some(([property]) => property.startsWith('--tb-')))
+}
+
+/** 浅/暗两套 `--tb-*` 工作室令牌声明。 */
+export function studioTokenDeclarations(css) {
+  const rules = parseRules(css)
+  const lightRule = aliasRuleOf(rules)
+  const darkRule = darkTokenRuleOf(rules)
+  return {
+    light: new Map(lightRule ? lightRule.declarations.filter(([property]) => property.startsWith('--tb-')) : []),
+    dark: new Map(darkRule ? darkRule.declarations.filter(([property]) => property.startsWith('--tb-')) : []),
+  }
+}
+
+/**
+ * 校验双主题 `--tb-*` 令牌对称性与覆盖率：
+ *   · 浅色（body）与暗色（body[data-ds-dark-theme]）必须声明完全一致的 `--tb-*` 键集；
+ *   · 所有组件规则引用的 `--tb-*` 必须都已声明；
+ *   · 不允许在 `body` / `body[data-ds-dark-theme]` 之外声明 `--tb-*`。
+ */
+export function studioTokenContract(css) {
+  const rules = parseRules(css)
+  const { light, dark } = studioTokenDeclarations(css)
+  const missingInDark = [...light.keys()].filter((name) => !dark.has(name)).sort()
+  const missingInLight = [...dark.keys()].filter((name) => !light.has(name)).sort()
+  const misplaced = rules
+    .filter((rule) => rule.declarations.some(([property]) => property.startsWith('--tb-')))
+    .filter((rule) => !rule.selectors.includes(ALIAS_HOST) && !rule.selectors.includes(DARK_TOKEN_HOST))
+    .map(describe)
+  const used = new Set(rules
+    .flatMap((rule) => rule.declarations)
+    .flatMap(([, value]) => varReferences(value))
+    .filter((name) => name.startsWith('--tb-')))
+  const undeclared = [...used].filter((name) => !light.has(name)).sort()
+  return { missingInDark, missingInLight, misplaced, undeclared }
+}
+
 /** 别名层声明的 `--mcp-*` → 值。 */
 export function aliasDeclarations(css) {
   const rule = aliasRuleOf(parseRules(css))
@@ -213,23 +258,16 @@ export function subtreesMissingLabelColor(css) {
 function ruleViolations(css, match) {
   const rules = parseRules(css)
   const alias = aliasRuleOf(rules)
-  return rules.filter((rule) => rule !== alias && match(rule)).map(describe)
+  const dark = darkTokenRuleOf(rules)
+  return rules.filter((rule) => rule !== alias && rule !== dark && match(rule)).map(describe)
 }
 
-/**
- * 声明级违规：精确到某条属性。
- *
- * @param {string} css - 样式表文本。
- * @param {(declaration: [string, string]) => boolean} match - 命中即违规。
- * @param {{includeAlias?: boolean}} [options] - `includeAlias` 为真时连别名层一起查
- *   （字面色值需要；圆角刻度不需要，别名层只做 `var()` 映射）。
- * @returns {string[]} 违规项的 `<selectors>: <property>: <value>`。
- */
 function declarationViolations(css, match, options = {}) {
   const rules = parseRules(css)
   const alias = aliasRuleOf(rules)
+  const dark = darkTokenRuleOf(rules)
   return rules
-    .filter((rule) => options.includeAlias === true || rule !== alias)
+    .filter((rule) => options.includeAlias === true || (rule !== alias && rule !== dark))
     .flatMap((rule) => rule.declarations
       .filter(match)
       .map(([property, value]) => `${describe(rule)}: ${property}: ${value}`))
@@ -308,13 +346,22 @@ export function neutralBordersBesideElevation(css) {
  * @returns {string[]} 违规项的 `<selectors>: <property>: <value>`。
  */
 export function literalColors(css) {
-  return declarationViolations(css, ([property, value]) => {
-    if (!LITERAL_COLOR.test(value)) return false
-    if (!property.startsWith('--mcp-')) return true
-    // 别名层：只放行 var() 里作为 fallback 出现的字面值，例如
-    // `--mcp-mono:var(--dsw-font-mono,ui-monospace,...)`。
-    return !/^var\([^)]*\)$/.test(value)
-  }, { includeAlias: true })
+  const rules = parseRules(css)
+  const alias = aliasRuleOf(rules)
+  const dark = darkTokenRuleOf(rules)
+  return rules.flatMap((rule) => {
+    const isTokenHost = rule === alias || rule === dark
+    return rule.declarations
+      .filter(([property, value]) => {
+        if (!LITERAL_COLOR.test(value)) return false
+        // 双主题工作室令牌层（--tb-* on body / body[data-ds-dark-theme]）是唯一允许定义调色板的地方。
+        if (isTokenHost && property.startsWith('--tb-')) return false
+        if (!property.startsWith('--mcp-')) return true
+        // --mcp-* 别名层只放行 var() 里作为 fallback 出现的字面值。
+        return !/^var\([^)]*\)$/.test(value)
+      })
+      .map(([property, value]) => `${describe(rule)}: ${property}: ${value}`)
+  })
 }
 
 /**
@@ -346,10 +393,11 @@ export function literalMonoStacks(css) {
  */
 export function aliasContract(css) {
   const declared = aliasDeclarations(css)
+  const { light: studio } = studioTokenDeclarations(css)
   const unknown = []
   for (const [name, value] of declared) {
     for (const token of varReferences(value)) {
-      if (tokenExists(token, declared)) continue
+      if (tokenExists(token, declared) || studio.has(token)) continue
       unknown.push(`${name} -> ${token}`)
     }
   }

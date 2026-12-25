@@ -8,7 +8,7 @@
 //   · 各腿必须能并行、互不影响，且**跑在真实安装出来的依赖树**上（junction 复用会掩盖解析问题）。
 //
 // 用法：
-//   node scripts/host-matrix.mjs --host 0.3.0-rc.3
+//   node scripts/host-matrix.mjs --host 0.3.0-rc.4
 //   node scripts/host-matrix.mjs --host 0.3.0-rc.5 --dir D:/tmp/matrix-rc5 --no-install
 //   node scripts/host-matrix.mjs --host 0.4.0-alpha.1 --keep        # 保留安装树（排障用）
 //   node scripts/host-matrix.mjs --host 0.3.0-rc.5 --artifact ./dsh-toolbox-ui-2.1.0.tgz
@@ -70,7 +70,7 @@ function run(command, args, options = {}) {
 const args = parseArgs(process.argv.slice(2))
 async function main() {
   const host = args.host
-  if (!host) throw new Error('必须给 --host <版本>（例如 0.3.0-rc.3、0.3.0-rc.5 或 0.4.0-alpha.1）')
+  if (!host) throw new Error('必须给 --host <版本>（例如 0.3.0-rc.4、0.3.0-rc.5 或 0.4.0-alpha.1）')
   const preset = HOSTS[host]
   if (!preset) throw new Error(`未知宿主版本 ${host}；已知：${Object.keys(HOSTS).join(' / ')}`)
   const cordis = args.cordis ?? preset.cordis
