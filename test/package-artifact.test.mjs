@@ -26,8 +26,8 @@ const dshHostPackages = [
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-typert-protocol',
 ]
-// 支持窗口：DSH 0.3.0-rc.3 起并显式覆盖 0.4.0-alpha.1（与 package-contract 的窗口常量同义）。
-const COMPAT_WINDOW = '>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0'
+// 支持窗口：DSH 0.3.0-rc.4 起并显式覆盖 0.4.0-alpha.1（与 package-contract 的窗口常量同义）。
+const COMPAT_WINDOW = '>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0'
 
 async function npmPack(packDir) {
   const cwd = fileURLToPath(projectRoot)

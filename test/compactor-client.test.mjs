@@ -318,6 +318,16 @@ test('CompactorFace supports mode switching, filter toggles, stats display, reca
   assert.match(renderedText, /通用净化/)
   assert.match(renderedText, /shell-control-operator ×1/)
   assert.match(renderedText, /当前缓存：2 条/)
+  // 所有过滤器分类默认折叠：首屏不渲染具体过滤器卡片（如 pytest-v1），点开分类后才出现。
+  assert.equal([...walk(tree)].some((node) => node.props?.className === 'dsh-mcp-compactor-grid'), false,
+    '过滤器分类默认必须折叠')
+  const testGroupBtn = [...walk(tree)].find(
+    (node) => node.props?.className === 'dsh-mcp-compactor-group-btn' && textOf(node).includes('测试运行器'),
+  )
+  assert.ok(testGroupBtn, '测试运行器分类头必须存在')
+  testGroupBtn.props.onClick()
+  await fx.react.__settle()
+  tree = fx.react.__render(fx.CompactorFace, props)
 
   // Switch mode: off -> shadow -> active
   const radioNamed = (root, label) => [...walk(root)].find(

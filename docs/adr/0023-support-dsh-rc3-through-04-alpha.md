@@ -1,6 +1,6 @@
 # Support DSH 0.3.0-rc.3 through 0.4.0-alpha.1
 
-Status: accepted
+Status: superseded by [0024-raise-dsh-floor-to-rc4.md](0024-raise-dsh-floor-to-rc4.md)
 
 Supersedes the host and Cordis/Loader version window in [0021-narrow-support-window-to-dsh-03.md](0021-narrow-support-window-to-dsh-03.md).
 

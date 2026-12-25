@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.3...0.4.x-blue" alt="DSH 0.3.0-rc.3 through 0.4.x, including 0.4.0-alpha.1">
+  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.4...0.4.x-blue" alt="DSH 0.3.0-rc.4 through 0.4.x, including 0.4.0-alpha.1">
 </p>
 
 <p align="center"><b>中文</b> | <a href="README.en.md">English</a> | <a href="README.ru.md">Русский</a></p>
@@ -74,7 +74,7 @@
 
 - **内置工具在前，按用途分组**：文件 / 命令与终端 / 网络 / MCP 资源 / 任务与后台 / 子代理与团队 / 技能与交互 / 定时 / 代码与工作区 / 宿主与插件；MCP 工具按服务器分组排在后面，未知名字单列「其他插件与未识别」。所有组默认收起，顶部可按**类型**（全部 / 内置 / MCP / 其他）与**加载方式**（全部 / 常驻 / 按需 / 有覆盖）筛选
 - **每行三态，跟随谁写清楚**：MCP 行是「跟随服务器 / 常驻 / 按需」，内置行是「宿主默认 / 常驻 / 按需」，项目覆盖是「跟随全局（当前值）」。选「跟随 / 默认」就删掉覆盖键，任何时候都能退回上一级；整台默认只在 MCP 列表的芯片（`groups`）上改，本页只写逐工具（`tools`）
-- **搜索设置固定在顶部**：`maxResults`、`maxDiscovered` 与默认关着的「限制目录大小」（`maxCatalogChars`）都在页面顶部常驻可见，保存写进 profile patch 的 `config.toolSearch`，当前会话立即生效。`mode` 只由配置文件决定；被它压住时页面给横幅，不提供第二个开关
+- **搜索设置固定在顶部**：`maxResults`（单次返回数）、`maxDiscovered`（发现工具上限）与默认关着的「目录上限」（`maxCatalogChars`）都在页面顶部常驻可见，保存写进 profile patch 的 `config.toolSearch`，当前会话立即生效。`mode` 只由配置文件决定；被它压住时页面给横幅，不提供第二个开关
 
 **技能面**
 
@@ -114,10 +114,10 @@
 
 ```sh
 # 推荐：npm 安装 —— 之后 `dsh plugin update` 在 ^2.x 内自动升小版本
-dsh plugin --profile web add dsh-toolbox-ui@^2.2.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.3.0
 
 # 或固定 GitHub release tag（不自动跨版本，升级要换 tag 重新 add）
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.2.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.3.0
 ```
 
 装完**重启 `dsh web`**。卸载（不会删除 profile 里已有的 MCP 条目）：
@@ -136,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 面板顶部有新版时会显示可关闭的提示条，点「升级」走 DSH 官方的 pluginManager。
 
-> 从 `1.x` 升到 2.0.0 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.2.0`。本版支持窗口是 `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；更早宿主留在 npm 上仍兼容它们的已发布版本（`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
+> 从 `1.x` 升到 2.0.0 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.3.0`。本版支持窗口是 `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；更早宿主留在 npm 上仍兼容它们的已发布版本（`0.3.0-rc.3` 用 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
 
 > ⚠️ **1.6.1 及更早的版本不会提示 1.6.2 及之后的新版。** 它们的更新检查读的是本仓库的 release feed，而那段时间该 feed 的 latest 被另一条产品线（已冻结在 1.5.5 的旧包）占着，于是永远显示「已是最新」。这个缺陷在 1.6.2 修掉了（改成查**本包在 npm 上的 latest**），修复只能装在新版里——所以请**手动升一次**，之后就恢复正常：
 >
@@ -182,7 +182,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 **单台怎么开，在哪儿开？** 列表每一行都有一颗芯片：显示「全量」/「延迟」= 这台服务器的**默认**加载方式，**点它就切**（写的是组级策略，不是旧 `defer`）。芯片旁若有「N 单独设置」，说明工具页给其中 N 个工具设了例外，那些工具不跟随整台默认——去「工具」页那台服务器的组里改。想一次全开/全关用列表顶部的 ⚡「全部延迟」，它同样只改整台默认。
 
-**三个上限在哪儿调？** 面板 → 工具 → **页面顶部**的「搜索设置」：`maxResults`（一次搜索最多返回几个工具，默认 10）、`maxDiscovered`（已发现集上限，默认 20）；另外有一个**默认关着**的「限制目录大小」开关（`maxCatalogChars`）——关着就是全部工具都列进目录，只有工具特别多、又想压上下文时才需要打开它（打开时预填 12500，那只是建议起点）。保存后写进 profile patch 的 `config.toolSearch`，**当前会话立即生效**（不需要重启）；与默认相同的值不写盘，所以将来默认值调整时你会跟着走。也可以直接手写这段配置，改完重启 `dsh web` 生效——⚠️ 拼错键会让插件**加载失败并报出具体路径**（不是静默忽略），改对再重启即可。
+**三个上限在哪儿调？** 面板 → 工具 → **页面顶部**的「搜索设置」：`maxResults`（单次返回数，默认 10）、`maxDiscovered`（发现工具上限，默认 20）；另外有一个**默认关着**的「目录上限」开关（`maxCatalogChars`）——关着就是全部工具都列进目录，只有工具特别多、又想压上下文时才需要打开它（打开时预填 12500，那只是建议起点）。保存后写进 profile patch 的 `config.toolSearch`，**当前会话立即生效**（不需要重启）；与默认相同的值不写盘，所以将来默认值调整时你会跟着走。也可以直接手写这段配置，改完重启 `dsh web` 生效——⚠️ 拼错键会让插件**加载失败并报出具体路径**（不是静默忽略），改对再重启即可。
 
 **「精简」页怎么用？** 打开面板 →「精简」。建议先选「仅记录（Shadow）」，在不动模型所见输出的前提下看清哪些结果会被精简；确认后再按过滤器白名单逐项切到「启用」。启用模式下原文会按会话旁存，模型可用 `output_recall` 按范围取回；`read` 与文件读取命令永远不参与精简。
 
@@ -194,12 +194,12 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 项目 | 已验证 |
 |---|---|
-| DeepSeek Harness | **同一个插件版本**覆盖 `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`：已验证 `0.3.0-rc.3`、`0.3.0-rc.5`（Cordis 4.2.1 / Loader 1.2.1）与 `0.4.0-alpha.1`（Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3）。`0.3.0-rc.2` 及更早不在本版窗口内。 |
+| DeepSeek Harness | **同一个插件版本**覆盖 `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`：已验证 `0.3.0-rc.4`、`0.3.0-rc.5`（Cordis 4.2.1 / Loader 1.2.1）与 `0.4.0-alpha.1`（Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3）。`0.3.0-rc.3` 及更早不在本版窗口内。 |
 | Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`、`@deepseek-ai/cordis-plugin-loader` `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`（实测 4.2.1 / 1.2.1 与 4.2.2-alpha.3 / 1.2.2-alpha.3） |
 | Node.js | DSH 自带/支持的运行时 |
 | 平台 | Windows；Linux/macOS 使用同一 DSH Web 契约 |
 
-一个包名、一个版本、一份制品：支持窗口为 **`>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`**，覆盖 DSH 0.3 注册集合与步骤快照架构，并显式接收 `0.4.0-alpha.1` 及后续 0.4 正式补丁版。同一 `0.4.0` 元组内的后续 alpha/beta/rc 也会被 semver 规则接受（属于范围结果，不是逐个行为背书）；`-0` 上界挡住 0.5 的预发布，未列出的 `0.4.1-alpha` 等新 tuple 在 npm 默认 peer 规则下仍需显式加入。正式版发布到 `latest`，带 `-` 的预发布发布到 `next`。CI 宿主矩阵逐版本列腿（`0.3.0-rc.3`、`0.3.0-rc.5`、`0.4.0-alpha.1`），每条腿按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量，任一腿红都不发版。
+一个包名、一个版本、一份制品：支持窗口为 **`>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`**，覆盖 DSH 0.3 注册集合与步骤快照架构，并显式接收 `0.4.0-alpha.1` 及后续 0.4 正式补丁版。同一 `0.4.0` 元组内的后续 alpha/beta/rc 也会被 semver 规则接受（属于范围结果，不是逐个行为背书）；`-0` 上界挡住 0.5 的预发布，未列出的 `0.4.1-alpha` 等新 tuple 在 npm 默认 peer 规则下仍需显式加入。正式版发布到 `latest`，带 `-` 的预发布发布到 `next`。CI 宿主矩阵逐版本列腿（`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-alpha.1`），每条腿按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量，任一腿红都不发版。
 
 ## 开发
 

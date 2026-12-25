@@ -159,15 +159,15 @@ mcpManager/projectConnections → { connections: [{ wsPath, serverName, state, r
 
 ## 兼容性与依赖细节
 
-DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` 声明；`@deepseek-ai/cordis` 是 `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`。当前发布准入覆盖 `0.3.0-rc.3`、`0.3.0-rc.5` 与 `0.4.0-alpha.1`（见 `docs/adr/0023-support-dsh-rc3-through-04-alpha.md`）。
+DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` 声明；`@deepseek-ai/cordis` 是 `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`。当前发布准入覆盖 `0.3.0-rc.4`、`0.3.0-rc.5` 与 `0.4.0-alpha.1`（见 `docs/adr/0024-raise-dsh-floor-to-rc4.md`）。
 
-**为什么当前下限是 0.3.0-rc.3**：0.4.0-alpha.1 与 0.3 后段共用注册表工具面，但 `dsh-tool-registry-native` 的 root `allow` 过滤从 rc.3 才出现；把 rc.2 留在窗口内只能让六条准入用例带着版本能力 skip 运行。窗口从 rc.3 起，下面三条地基在所有受支持腿上都是同一套公开能力——
+**为什么当前下限是 0.3.0-rc.4**：0.4.0-alpha.1 与 0.3 后段共用注册表工具面（root `allow` 过滤自 rc.3 起出现），把下限抬到 `0.3.0-rc.4` 后矩阵直接覆盖 `rc.4`、`rc.5`、`0.4.0-alpha.1` 三条现役腿，不再为已退出的 `rc.3` 单独维持矩阵腿。窗口从 rc.4 起，下面三条地基在所有受支持腿上都是同一套公开能力——
 
 1. **per-agent 的呈现判据**：同一个进程里可以有 native 与 ptc 两种会话，而装配点只能读到部署默认层，所以判据必须下移到 per-agent。当前统一由步骤快照（`ToolStep.declarations` 是否含 `run_code`）与 per-viewer 的注册集合（`getAll(scope)` / 目录定义）表达；模式只缓存权威步骤观测，无步骤期的试探结果绝不写死进缓存。
 2. **PTC 手册段 `tools:sdk`**：PTC 下模型看的是宿主渲染的声明文本，插件能改 `assembly.sections` 才有省字可能。渲染器仍住在 `dsh-tool-registry-ptc`，但 0.4-alpha 改了文本布局；适配器按宿主实际输出识别 declaration maps 或逐工具 fenced section，并复用宿主导出的 schema 投影，不在业务层按版本号分叉。
 3. **会话投影 `ctx.sessionProjections`**：PTC 的搜索发生在程序内部，只留 `tool/ptc-dispatch` 事件（不是 surface 事件，`deriveMessages()` 看不到），投影是唯一能恢复发现集的正当路径。
 
-`0.3.0-rc.2` 及更早不在当前发布准入范围内：当前窗口通过 `engines.dsh` 与 peer 同时声明；`0.2.2` 与 `0.3.0-rc.2` 用户可继续用 npm 上的 `2.1.0`，`0.2.1` 及更早留在 `1.16.4`。
+`0.3.0-rc.3` 及更早不在当前发布准入范围内：当前窗口通过 `engines.dsh` 与 peer 同时声明；`0.3.0-rc.3` 用户可继续用 npm 上的 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用户可继续用 `2.1.0`，`0.2.1` 及更早留在 `1.16.4`。
 
 ### 版本范围怎么定（以及它管不到什么）
 
@@ -175,12 +175,12 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.3.0-rc.3 <0.
 
 1. **下限是硬要求，上界也要挡住下一代预发布**。DSH 自称「开发者预览…未来将出现破坏兼容性的变更」，所以 0.3 线之后只显式接收已适配的 0.4.0-alpha.1 与后续 0.4 正式补丁版。DSH 的兼容评估使用 `includePrerelease: true`，因此普通 `<0.5.0` 会把 `0.5.0-alpha.1` 也放进来；上界必须写 `<0.4.0-0` / `<0.5.0-0`，让下一代任何预发布都先被拒绝。
 
-   **宿主闸门与 npm/pnpm 是两套评估器**。`dsh-app-boot` 的 `evaluatePluginCompatibility` 在清单存在 `engines.dsh` 时只看它，并带 `includePrerelease: true`；不合规 bundle 会被跳过并打印 `skipping profile bundle …`。npm 的默认 peer 规则则要求预发布命中同 `major.minor.patch` 元组里显式的 prerelease comparator——因此 `>=0.3.0-rc.3 <0.5.0-0` 并不能在 npm 下接受 `0.4.0-alpha.1`，必须加 `|| >=0.4.0-alpha.1 <0.5.0-0`。pnpm 会按自身规则处理预发布，所以同一份范围在三个入口分别由 `test/package-contract.test.mjs` 的真实 DSH 判定、npm semver 与宿主矩阵验证。
+   **宿主闸门与 npm/pnpm 是两套评估器**。`dsh-app-boot` 的 `evaluatePluginCompatibility` 在清单存在 `engines.dsh` 时只看它，并带 `includePrerelease: true`；不合规 bundle 会被跳过并打印 `skipping profile bundle …`。npm 的默认 peer 规则则要求预发布命中同 `major.minor.patch` 元组里显式的 prerelease comparator——因此 `>=0.3.0-rc.4 <0.5.0-0` 并不能在 npm 下接受 `0.4.0-alpha.1`，必须加 `|| >=0.4.0-alpha.1 <0.5.0-0`。pnpm 会按自身规则处理预发布，所以同一份范围在三个入口分别由 `test/package-contract.test.mjs` 的真实 DSH 判定、npm semver 与宿主矩阵验证。
 2. **预发布要显式处理，不能靠上界“顺带”包含**。`0.4.0-alpha.1` 是当前正式适配目标，所以显式进入两条 OR 分支；`0.4.0-alpha.0` 与 `0.5.0-*` 都被拒绝。同属 `0.4.0` tuple 的后续 alpha/beta/rc 会按 semver 规则自动被接受，属于范围结果而非逐个行为背书。静态 npm 范围无法猜测未来 `0.4.1-alpha.1` 这类新 tuple：DSH 的 `includePrerelease` 会接受 0.4 线内后续预发布，npm 默认规则会在该新 tuple 出现时拒绝，届时必须把新 comparator 补进范围；这不是静默兼容承诺。
 
 3. **范围回答不了「装上还对不对」，而 CI 也只能盖住一半**。`0.1.6-alpha.2` 把 typert strict codec 从 `schema:`（zod v4 实例）换成 `create()`（进程内 realm 的懒工厂，registry 用 `record.value ??= record.create()` 物化）就是这么一次：它落在当时的 `>=0.1.5-rc.1 <0.2.0` 之内，插件的兼容性声明天生拦不住，2026-09-21 的漂移任务因此变红（那一次 130 项里唯一失败的就是加载期契约那条）。真正的保护分两层：**(a) 运行时契约**由 [`.github/workflows/upstream-drift.yml`](../.github/workflows/upstream-drift.yml) 每周把宿主整套换到 `latest` / `next` / `alpha` 三个渠道跑契约用例（`test/*.test.mjs` 去掉 `package-contract`，因为那份断言的是 pin 本身）；**(b) 宿主侧的加载期契约**（`lib/typert.js` 的形状由宿主 loader 校验，不由我们校验）由 `test/typert-manifest.test.mjs` 覆盖：它直接调宿主自己的 `validateTypertManifest` 验这份产物，形状一变就红；同一文件里还有一条**不依赖 loader 版本**的形状断言，钉住「strict codec 同时带 `schema` 与 `create()`」（下一条理由）——本地 devDependency 的 loader 是开发基线，看不见 alpha 的要求，只靠前者要等一周才知道。这一层原本是缺口——既有用例只保证 `lib/typert.js` 与 `lib/client.js` 两份产物彼此一致（`client-lifecycle.test.mjs`），宿主改了要求也不会变红，而后果是用户升级 DSH 后面板整个不可用。它也是 `@deepseek-ai/dsh-typert-loader` 只进 `devDependencies`、不进 peer 的原因：校验发生在宿主进程里，插件运行时不 import 它。
 
-4. **当前发布支持面从 0.3.0-rc.3 开始**。`0.2.0` / `0.2.1` / `0.2.2` 与 `0.3.0-rc.2` 只作为**过去的窗口**留在 loader 回归记录里，不是发布准入；CI 矩阵逐版本列腿（`0.3.0-rc.3`、`0.3.0-rc.5`、`0.4.0-alpha.1`），每条腿按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量。下面这段是**历史**：换的那层不在 dsh-\* 的 API 面上——`@deepseek-ai/dsh@0.2.1-rc.2` 只是把依赖声明改成了 `cordis ~4.0.5` / `cordis-plugin-loader ~1.0.6`（0.2.0 是 `~4.0.2` / `^1.0.3`），破坏性全都在 `cordis-plugin-loader` 1.0.3 → 1.0.6 的重构里。实测两处差异，都在插件侧做了显式适配，各有一条**不依赖宿主版本**的常驻用例（`test/loader-compat.test.mjs`）：
+4. **当前发布支持面从 0.3.0-rc.4 开始**。`0.2.0` / `0.2.1` / `0.2.2` 与 `0.3.0-rc.2` / `0.3.0-rc.3` 只作为**过去的窗口**留在 loader 回归记录里，不是发布准入；CI 矩阵逐版本列腿（`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-alpha.1`），每条腿按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量。下面这段是**历史**：换的那层不在 dsh-\* 的 API 面上——`@deepseek-ai/dsh@0.2.1-rc.2` 只是把依赖声明改成了 `cordis ~4.0.5` / `cordis-plugin-loader ~1.0.6`（0.2.0 是 `~4.0.2` / `^1.0.3`），破坏性全都在 `cordis-plugin-loader` 1.0.3 → 1.0.6 的重构里。实测两处差异，都在插件侧做了显式适配，各有一条**不依赖宿主版本**的常驻用例（`test/loader-compat.test.mjs`）：
 
    矩阵脚本不再删除固定的用户路径：不传 `--dir` 时由 `mkdtemp` 分配独占临时叶目录；显式 `--dir` 始终保留。脚本只清理本次创建、父目录和解析后路径仍一致、且归属标记令牌未变化的临时目录；失败和 `--keep` 都保留现场。`--no-install` 只复用带匹配宿主组合归属标记、已有真实 `node_modules` 且能取得独占锁的目录；缺少标记的既有目录直接拒绝接管，符号链接/junction 在接管或替换负载前即被拒绝。发布验证可传 `--artifact <tgz>`：脚本只记录并校验这一份文件的 SHA-256，把它解包到每腿并通过 `DSH_RELEASE_PLUGIN_ROOT` 交给制品入口和真实会话用例；不会按腿重写 manifest 后再打包。
 
@@ -202,7 +202,7 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.3.0-rc.3 <0.
 | **双写** | PASS | PASS | PASS |
 | `mode: 'src-json'` | 拒 | 拒 | 拒 |
 
-历史验证记录：`0.2.0-rc.2` 与 `0.2.1-rc.2` 的 loader 都与 `0.1.6-alpha.2` 同列，只有 `create()` 通过、只有 `schema` 被拒。双写两个 codec 键仍保留，因为历史宿主可能检查不同键；这不是当前发布支持窗口的承诺。当前准入矩阵覆盖 `0.3.0-rc.3` / `0.3.0-rc.5`（Loader 1.2.1）与 `0.4.0-alpha.1`（Loader 1.2.2-alpha.3），形状由 `test/typert-manifest.test.mjs` 与匹配宿主契约共同验证。
+历史验证记录：`0.2.0-rc.2` 与 `0.2.1-rc.2` 的 loader 都与 `0.1.6-alpha.2` 同列，只有 `create()` 通过、只有 `schema` 被拒。双写两个 codec 键仍保留，因为历史宿主可能检查不同键；这不是当前发布支持窗口的承诺。当前准入矩阵覆盖 `0.3.0-rc.4` / `0.3.0-rc.5`（Loader 1.2.1）与 `0.4.0-alpha.1`（Loader 1.2.2-alpha.3），形状由 `test/typert-manifest.test.mjs` 与匹配宿主契约共同验证。
 
 浏览器半（`@deepseek-ai/dsh-typert-registry` 的 `lib/client.js`）做同一份校验，所以 `lib/client.js` 里的 codec 必须同步改——只改 host 那份会变成「面板能加载，一调用就炸」。
 
@@ -215,7 +215,7 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.3.0-rc.3 <0.
 
   这一条**不会**由漂移任务报出来：它的 `files` 是 `grep -v 'package-contract'`，pin 断言按定义就不参与漂移判定。所以「漂移任务绿」不等于 pin 没过期——2026-09-10 到 09-24 之间 pin 停在 `0.1.5-rc.2`，而 `latest` 已经是 `0.1.5-rc.3`、`next` 是 `0.1.7-rc.1`，两周无人发现，就是这条缺口。同步 pin 只有两个触发源：人注意到新 RC，或本地跑完整套件。
 
-  改基线时保持 `COMPAT_WINDOW`、`engines.dsh` 与 manifest 同源；当前发布窗口是 `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`。只更新 `package-contract.test.mjs` 的 `DEV_BASELINE`、锁文件和“已验证”文档，且必须重新跑匹配宿主契约。
+  改基线时保持 `COMPAT_WINDOW`、`engines.dsh` 与 manifest 同源；当前发布窗口是 `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`。只更新 `package-contract.test.mjs` 的 `DEV_BASELINE`、锁文件和“已验证”文档，且必须重新跑匹配宿主契约。
 
 - **工具页已知工具名缺口** → `node scripts/update-host-tool-manifest.mjs --source <deepseek-harness> --check` 重新生成并与快照比对；把确认的新名字补进 `lib/client/60-tool-loading.js` 的用途表与三语词典，再跑 `test/builtin-tools-sync.test.mjs` 与 `npm run client:write`。
 
@@ -290,14 +290,16 @@ peer 怎么被解析到也很关键：官方 profile 的 `pnpm-workspace.yaml` �
 
 `dsh-toolbox-ui` 是 Web Host 单实例插件。固定的 Remote namespace 和 UI slot id 是有意设计；重复加载属于配置错误，插件会明确失败，而不是静默忽略。多个 MCP server 则由 `@deepseek-ai/dsh-mcp-client` 的不同 `serverName` 实例管理。
 
-## 面板样式：为什么没有任何自选配色
+## 面板样式：双主题令牌层与 DSH 主题契约
 
 DSH 的 `ui-theme` 拥有全部颜色、几何与字体，插件只消费语义令牌。这不是风格偏好而是硬契约，规范正文在 `docs/web-styling.md`：
 
 > Use `--dsw-alias-*` semantic tokens in feature components. **Do not copy static palette values or write literal colors there.**
 > Keep theme selectors out of feature component CSS. **Light/dark overrides belong to the theme owner.**
 
-所以面板里没有 `@media (prefers-color-scheme: dark)`，也没有一处 hex。
+UD-0025 在 `MCP_CSS` 顶部增加了自己的双主题工作室令牌层（`--tb-*`，只在 `body` 的 Porcelain Light Studio 与 `body[data-ds-dark-theme]` 的 Midnight Obsidian Studio 成对声明，自动跟随 DSH 原生明暗切换、不另造主题开关）。组件规则里仍然没有任何 `@media (prefers-color-scheme: dark)`、没有任何字面色值——所有表面/描边/文字都走 `--tb-*` 别名，`--mcp-*` 仍挂 `body` 并只指向真实 DSH 令牌或已声明的 `--tb-*`。`test/theme-contract.test.mjs` 同时校验浅/暗两套 `--tb-*` 令牌集合完全一致、所有 `--dsw-*`/`--ds-*` 令牌存在（详见 `docs/adr/0025-dual-theme-studio-palette.md`）。
+
+交互控件同样统一在共享层：所有下拉都走自定义 `Select` 原子（按钮触发器 + 主题化弹层，不再使用原生 `<select>`）；长说明收进 `?` 的 `HintMarker` 悬停提示，不铺成正文；精简页过滤器分类默认折叠。MCP 标题栏的「导入 MCP」「导出」成对常驻（空列表也显示并可导出空模板）。
 
 > 引用边界：`packages/extensions/cordis-client-runner` 的 `CLIENT_NOTES` 里有同一句话，但那个包服务的是**动态包**（用户在面板里即时求值的代码，走 `styles.insert`），不是预构建插件。预构建插件的契约是 `docs/web-styling.md` 加 `docs/ui-radius.md`，别把动态包沙箱的说明当成通用规范引用。
 

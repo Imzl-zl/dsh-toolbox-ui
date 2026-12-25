@@ -15,6 +15,8 @@ import {
   literalMonoStacks,
   neutralBordersBesideElevation,
   parseRules,
+  studioTokenContract,
+  studioTokenDeclarations,
   subtreesMissingLabelColor,
   unpairedFullRound,
   unscaledRadii,
@@ -77,6 +79,26 @@ test('the alias layer only points at real tokens and declares everything it is a
   assert.ok(declared.size >= 15, `别名层只声明了 ${declared.size} 个令牌`)
   assert.equal(declared.get('--mcp-accent'), 'var(--dsw-alias-brand-primary)')
   assert.equal(declared.get('--mcp-r-panel'), 'var(--dsw-radius-panel)')
+})
+
+test('the dual-theme studio palette defines complete light and dark parity on body', () => {
+  const { missingInDark, missingInLight, misplaced, undeclared } = studioTokenContract(css)
+  assert.deepEqual(missingInDark, [], '暗色主题（body[data-ds-dark-theme]）缺少浅色已声明的 --tb-* 令牌')
+  assert.deepEqual(missingInLight, [], '浅色主题（body）缺少暗色已声明的 --tb-* 令牌')
+  assert.deepEqual(misplaced, [], '--tb-* 令牌只能在 body / body[data-ds-dark-theme] 上声明')
+  assert.deepEqual(undeclared, [], '有组件规则引用了未声明的 --tb-* 令牌')
+  const { light, dark } = studioTokenDeclarations(css)
+  assert.ok(light.size >= 20, `浅色工作室令牌数量异常（${light.size}）`)
+  assert.equal(light.size, dark.size)
+  // 扫描器必须抓到单主题漏声明与越界声明。
+  assert.deepEqual(
+    studioTokenContract('body{--mcp-a:var(--dsw-radius-md);--tb-canvas:#fff}body[data-ds-dark-theme]{--tb-other:#000}').missingInDark,
+    ['--tb-canvas'],
+  )
+  assert.equal(
+    studioTokenContract('body{--mcp-a:var(--dsw-radius-md);--tb-canvas:#fff}.x{--tb-leak:#111}').misplaced.length,
+    1,
+  )
 })
 
 test('the alias layer is hosted where the theme tokens live', () => {

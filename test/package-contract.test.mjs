@@ -34,10 +34,10 @@ const dshHostPackages = [
   '@deepseek-ai/dsh-tools',
   '@deepseek-ai/dsh-typert-protocol',
 ]
-// 支持窗口见 docs/adr/0023-support-dsh-rc3-through-04-alpha.md。0.4 预发布必须显式进入
+// 支持窗口见 docs/adr/0024-raise-dsh-floor-to-rc4.md。0.4 预发布必须显式进入
 // npm 默认规则；DSH 自己用 includePrerelease，所以上界同时写 `-0` 才能严格排除下一代 prerelease。
-const COMPAT_WINDOW = '>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0'
-const DSH_ENGINE_WINDOW = '>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0'
+const COMPAT_WINDOW = '>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0'
+const DSH_ENGINE_WINDOW = '>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0'
 // 开发基线跟随当前目标宿主；发布边界由 peer 窗口表达。
 // 精确钉（不带 ^）：pin 的语义就是"这一个版本"。`^0.2.1-rc.5` 会接受同 tuple 的后续
 // 预发布（实测 `^0.2.1-rc.5` 匹配 `0.2.1-rc.6`），只有 lockfile 兜着，重生成 lock 就会漂。
@@ -75,7 +75,7 @@ test('the explicit development baseline and host presets agree with the verified
     include: EXPECTED_CORDIS_INCLUDE_DEV_BASELINE,
     stepToolset: '1',
   }, '开发基线的 Cordis / Loader / Include 必须从同一预设读取并与已验证组合一致')
-  assert.deepEqual(HOSTS['0.3.0-rc.3'], {
+  assert.deepEqual(HOSTS['0.3.0-rc.4'], {
     cordis: '4.2.1',
     loader: '1.2.1',
     include: '1.2.1',
@@ -87,7 +87,7 @@ test('the explicit development baseline and host presets agree with the verified
     include: '1.2.1',
     stepToolset: '1',
   })
-  assert.deepEqual(Object.keys(HOSTS), ['0.3.0-rc.3', '0.3.0-rc.5', '0.4.0-alpha.1'])
+  assert.deepEqual(Object.keys(HOSTS), ['0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.1'])
 })
 
 test('package exposes one Web bundle entry', () => {
@@ -138,7 +138,7 @@ test('package declares the DSH compatibility window and pins development to the 
     assert.equal(packageJson.peerDependencies?.[name], COMPAT_WINDOW)
     assert.equal(packageJson.devDependencies?.[name], DEV_BASELINE)
   }
-  assert.equal(COMPAT_WINDOW, '>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0')
+  assert.equal(COMPAT_WINDOW, '>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0')
   assert.equal(packageJson.engines?.dsh, DSH_ENGINE_WINDOW, 'engines.dsh 必须与 peer 支持窗口一致')
   // devDependencies 必须落在 peer 窗口内：矩阵腿用环境变量切到本腿目标，断言方向不变。
   if (MATRIX_BASELINE === undefined) {
@@ -153,7 +153,7 @@ test('package declares the DSH compatibility window and pins development to the 
 test('DSH includePrerelease and npm default semver both accept every tested host endpoint', () => {
   const manifest = { name: 'fixture', version: '1.0.0', engines: { dsh: DSH_ENGINE_WINDOW } }
   const accepted = [
-    '0.3.0-rc.3', '0.3.0-rc.5', '0.3.0', '0.3.1',
+    '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.3.1',
     '0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-beta.1', '0.4.0-rc.1',
     '0.4.0', '0.4.1', '0.4.7',
   ]
@@ -161,7 +161,7 @@ test('DSH includePrerelease and npm default semver both accept every tested host
     assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined, `DSH 应接受 ${version}`)
     assert.equal(semver.satisfies(version, COMPAT_WINDOW), true, `npm 默认规则应接受 ${version}`)
   }
-  for (const version of ['0.3.0-rc.2', '0.4.0-alpha.0', '0.5.0-alpha.0', '0.5.0']) {
+  for (const version of ['0.3.0-rc.2', '0.3.0-rc.3', '0.4.0-alpha.0', '0.5.0-alpha.0', '0.5.0']) {
     assert.notEqual(evaluatePluginCompatibility(manifest, {}, version), undefined, `DSH 应拒绝 ${version}`)
     assert.equal(semver.satisfies(version, COMPAT_WINDOW), false, `npm 默认规则应拒绝 ${version}`)
   }
@@ -293,7 +293,7 @@ test('every host leg pins its whole dsh-* surface to its own version', () => {
     const once = matrixDevDependencies(packageJson.devDependencies, host)
     assert.deepEqual(matrixDevDependencies(once, host), once, `${host} 腿的依赖面必须幂等`)
   }
-  assert.deepEqual(Object.keys(legs['0.3.0-rc.3']), [...Object.keys(legs['0.3.0-rc.3'])].sort(), '依赖面按字母序写回，diff 才稳定')
+  assert.deepEqual(Object.keys(legs['0.3.0-rc.4']), [...Object.keys(legs['0.3.0-rc.4'])].sort(), '依赖面按字母序写回，diff 才稳定')
 })
 
 test('upstream drift probes each host package for the target version instead of inheriting 0.3-only devDependencies', async () => {
@@ -934,7 +934,7 @@ test('workspace MCPs stay toggleable and share the global status vocabulary', ()
 test('sparse workspace lists hide filter controls and global search stays outside the scroll area', () => {
   // 项目 MCP 通常只有 1-3 个，常驻搜索框 + 两个下拉会吃掉整块列表高度。
   assert.match(client, /const showControls = !embedded \|\| count > CONTROLS_THRESHOLD/)
-  assert.match(client, /workspace \? null : h\('option', \{ value: 'connected' \}/)
+  assert.match(client, /workspace \? \[\] : \[[^]*?\{ value: 'connected', label: t\('已连接'\) \}/)
   assert.match(client, /emptyHint: t\('还没有项目 MCP。/)
   // 搜索框必须是分区的直接子节点，否则会随列表一起滚走。
   assert.match(client, /servers\.length > CONTROLS_THRESHOLD \? h\('div', \{ className: 'dsh-mcp-global-search' \}[^]*?\n\s*h\('div', \{ className: 'dsh-mcp-global-list' \}/)

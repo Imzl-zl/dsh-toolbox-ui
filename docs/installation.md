@@ -7,11 +7,11 @@
 
 ## 环境要求
 
-- DeepSeek Harness `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；已验证 `0.3.0-rc.3`、`0.3.0-rc.5`（Cordis 4.2.1 / Loader 1.2.1）与 `0.4.0-alpha.1`（Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3）。
+- DeepSeek Harness `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；已验证 `0.3.0-rc.4`、`0.3.0-rc.5`（Cordis 4.2.1 / Loader 1.2.1）与 `0.4.0-alpha.1`（Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3）。
 - 已初始化的 `web` profile
 - Node.js 和 pnpm 可由 DSH 的插件命令正常调用
 
-插件把 DSH 宿主 API 声明为 `>=0.3.0-rc.3 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` 的 peer，并通过 `engines.dsh` 声明同一准入窗口；`@deepseek-ai/cordis` 的 peer 是 `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`。`0.3.0-rc.2` 及更早**不在本版窗口内**；已发布的历史兼容版本仍可供旧宿主使用。
+插件把 DSH 宿主 API 声明为 `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` 的 peer，并通过 `engines.dsh` 声明同一准入窗口；`@deepseek-ai/cordis` 的 peer 是 `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`。`0.3.0-rc.3` 及更早**不在本版窗口内**；已发布的历史兼容版本仍可供旧宿主使用。
 
 历史 Loader 回归说明（`0.2.0` / `0.2.1` 是**过去**的窗口，本版起不再支持；下面两条适配仍在代码里，它们是这段历史的事实）：
 
@@ -25,14 +25,14 @@
 推荐用 npm 安装：包里的 `^2.x` 范围让后续 `dsh plugin update` 能自动升级小版本。
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^2.2.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.3.0
 ```
 
 也可以固定 GitHub release tag（适合需要锁定某个具体版本时）：
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.2.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.3.0
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -87,7 +87,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 安装规格 | `update` 的效果 | 怎么跨版本 |
 |---|---|---|
-| `dsh-toolbox-ui@^2.2.0`（npm，推荐） | 在 `^2.x` 内自动升到最新小版本 | 已是自动 |
+| `dsh-toolbox-ui@^2.3.0`（npm，推荐） | 在 `^2.x` 内自动升到最新小版本 | 已是自动 |
 | `github:...#v1.4.0`（tag） | 重新解析同一个 tag，**不会动** | 换成新 tag 重新 `add`：`... #<新 tag>` |
 | `github:...#<commit>` | 同上，固定在 commit | 用新 commit/tag 重新 `add` |
 | `github:...#main`（分支） | 拉取最新 main | 已是自动；但不推荐生产（无 release 门槛） |

@@ -363,8 +363,8 @@ test('项目作用域条目少时，「全部延迟」按钮照样在过滤器�
   const filters = byClass(tree, 'dsh-mcp-filters')[0]
   assert.ok(filters, '过滤器行必须存在')
   assert.equal(collectAll(filters, (node) => hasClass(node, 'dsh-mcp-defer-all')).length, 1, '按钮仍在过滤器行里')
-  // 控件照旧收起：两个 select 不渲染（这正是把高度让给列表的那一半）。
-  assert.equal(collectAll(filters, (node) => node.type === 'select').length, 0, '条目少时两个过滤 select 仍要收起')
+  // 控件照旧收起：两个过滤下拉不渲染（这正是把高度让给列表的那一半）。
+  assert.equal(collectAll(filters, (node) => node.type === 'select' || node.props?.['aria-label'] === '按传输过滤' || node.props?.['aria-label'] === '按状态过滤').length, 0, '条目少时两个过滤下拉仍要收起')
   // 搜索框同理。
   assert.equal(byClass(tree, 'dsh-mcp-search').length, 0, '条目少时搜索框仍要收起')
 })
