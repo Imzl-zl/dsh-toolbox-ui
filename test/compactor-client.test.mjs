@@ -107,7 +107,14 @@ function createCompactorBackend(initial = {}) {
       rawTokens: 2500,
       afterTokens: 625,
       savedTokens: 1875,
+      shadowRawBytes: 3000,
+      shadowSavedBytes: 1000,
       shadowSavedTokens: 420,
+      recallBytes: 500,
+      recallMisses: 1,
+      netSavedBytes: 7000,
+      auditReadErrors: 0,
+      auditWriteErrors: 0,
       daily: Array.from({ length: 14 }, (_, idx) => ({
         date: `2026-12-${String(11 + idx).padStart(2, '0')}`,
         calls: idx === 13 ? 5 : (idx === 10 ? 2 : 0),
@@ -121,6 +128,7 @@ function createCompactorBackend(initial = {}) {
         'pytest-v1': { calls: 4, replaced: 3, shadowMatches: 1, savedBytes: 7500, savedTokens: 1875 },
       },
       byReason: { 'shell-control-operator': 1 },
+      bypassBytesByReason: { 'shell-control-operator': 500 },
     },
   }
   const calls = []
@@ -165,6 +173,10 @@ function createCompactorBackend(initial = {}) {
       }
     }
     if (method === 'updateSettings') {
+      if (Array.isArray(args?.expectedFilters)
+        && JSON.stringify(args.expectedFilters) !== JSON.stringify(state.filters)) {
+        return { ok: false, error: '过滤器已在其他窗口更新，请刷新后重试' }
+      }
       const patch = args?.settings ?? {}
       if (patch.mode !== undefined) state.mode = patch.mode
       if (patch.filters !== undefined) state.filters = [...patch.filters]
@@ -306,8 +318,8 @@ test('CompactorFace supports mode switching, filter toggles, stats display, reca
   assert.match(renderedText, /今日 1\.9K · 峰值 1\.9K/)
   assert.match(renderedText, /召回率 33%/)
   const barSlots = [...walk(tree)].filter((node) => node.props?.className === 'dsh-mcp-compactor-bar-slot')
-  assert.equal(barSlots.length, 14, 'daily chart must render 14 day slots')
-  assert.match(barSlots[10].props.title, /影子预估可省 420 token/)
+  assert.equal(barSlots.length, 28, 'active and shadow charts must render independent 14 day slots')
+  assert.match(barSlots[14 + 10].props.title, /影子预估可省 420 token/)
   assert.match(barSlots[13].props.title, /节省 1\.9K token/)
   assert.match(renderedText, /测试运行器/)
   assert.match(renderedText, /Git 版本控制/)
@@ -316,7 +328,7 @@ test('CompactorFace supports mode switching, filter toggles, stats display, reca
   assert.match(renderedText, /容器与云原生/)
   assert.match(renderedText, /结构化数据/)
   assert.match(renderedText, /通用净化/)
-  assert.match(renderedText, /shell-control-operator ×1/)
+  assert.match(renderedText, /复合命令或重定向 ×1 · 500 B/)
   assert.match(renderedText, /当前缓存：2 条/)
   // 所有过滤器分类默认折叠：首屏不渲染具体过滤器卡片（如 pytest-v1），点开分类后才出现。
   assert.equal([...walk(tree)].some((node) => node.props?.className === 'dsh-mcp-compactor-grid'), false,
@@ -354,6 +366,10 @@ test('CompactorFace supports mode switching, filter toggles, stats display, reca
   await fx.react.__settle()
   tree = fx.react.__render(fx.CompactorFace, props)
   assert.deepEqual(backend.state.filters, ['pytest-v1'])
+  const firstToggleCall = [...backend.calls].reverse().find(
+    (entry) => entry.method === 'updateSettings' && Array.isArray(entry.args?.expectedFilters),
+  )
+  assert.deepEqual(firstToggleCall.args.expectedFilters, [], 'filter changes must carry the expected snapshot')
   assert.equal(filterToggle().props.on, true)
   assert.match(textOf(tree), /已注册 output_recall/)
 
@@ -411,7 +427,7 @@ test('CompactorFace supports mode switching, filter toggles, stats display, reca
   await fx.react.__settle()
   tree = fx.react.__render(fx.CompactorFace, props)
   assert.match(textOf(tree), /terraform-v1/)
-  assert.match(textOf(tree), /当前筛选显示 1 \/ 28 项/)
+  assert.match(textOf(tree), /当前筛选显示 1 \/ 30 项/)
   searchInput.props.onChange({ target: { value: '' } })
   await fx.react.__settle()
   tree = fx.react.__render(fx.CompactorFace, props)
@@ -432,19 +448,135 @@ test('CompactorFace supports mode switching, filter toggles, stats display, reca
   assert.ok(clearCall && clearCall.args === undefined, 'clearSidecar must be invoked with zero arguments')
 })
 
+test('recommended navigation rules are additive, reversible and keep active and shadow results separate', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'shadow', filters: ['pytest-v1', 'search-paths-v1'] })
+  const data = backend.state.stats
+  data.daily.at(-1).shadowSavedTokens = 9999
+  data.daily.at(-1).shadowMatches = 1
+  data.recallBytes = 1250
+  data.netSavedBytes = 6250
+  const render = () => fx.react.__render(fx.CompactorFace, { call: backend.call })
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  const invoke = async (label) => {
+    const button = [...walk(render())].find((node) => node.type === fx.Btn && node.props?.children === label)
+    assert.ok(button, label)
+    await button.props.onClick()
+    await fx.react.__settle()
+  }
+  assert.match(textOf(render()), /今日 1\.9K · 峰值 1\.9K/)
+  assert.match(textOf(render()), /影子今日 10\.0K · 峰值 10\.0K/)
+  assert.match(textOf(render()), /回读后净减少 6\.1 KB/)
+  await invoke('添加可逆规则')
+  assert.deepEqual(backend.state.filters, ['pytest-v1', 'search-paths-v1', 'file-list-v1'])
+  assert.equal(backend.state.mode, 'shadow')
+  const addCall = [...backend.calls].reverse().find(
+    (entry) => entry.method === 'updateSettings' && entry.args?.settings?.filters?.includes('file-list-v1'),
+  )
+  assert.deepEqual(addCall.args.expectedFilters, ['pytest-v1', 'search-paths-v1'])
+  await invoke('撤销本次添加')
+  assert.deepEqual(backend.state.filters, ['pytest-v1', 'search-paths-v1'])
+  assert.equal(backend.state.mode, 'shadow')
+})
+
+test('off mode stays off after adding rules and exposes explicit estimate and enable actions', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'off', filters: [] })
+  const render = () => fx.react.__render(fx.CompactorFace, { call: backend.call })
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  const addButton = [...walk(render())].find(
+    (node) => node.type === fx.Btn && node.props?.children === '添加可逆规则',
+  )
+  assert.ok(addButton)
+  await addButton.props.onClick()
+  await fx.react.__settle()
+  assert.equal(backend.state.mode, 'off', 'adding rules must never enable processing in the background')
+  assert.deepEqual(backend.state.filters, ['search-paths-v1', 'file-list-v1'])
+  const tree = render()
+  assert.match(textOf(tree), /已选择过滤器，请明确选择仅预估或启用。/)
+  const estimateButton = [...walk(tree)].find(
+    (node) => node.type === fx.Btn && node.props?.children === '仅预估',
+  )
+  assert.ok(estimateButton)
+  await estimateButton.props.onClick()
+  await fx.react.__settle()
+  assert.equal(backend.state.mode, 'shadow')
+})
+
+test('undo removes only this addition and reports concurrent filter changes without overwriting them', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'off', filters: [] })
+  const render = () => fx.react.__render(fx.CompactorFace, { call: backend.call })
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  const click = async (label) => {
+    const button = [...walk(render())].find((node) => node.type === fx.Btn && node.props?.children === label)
+    assert.ok(button, label)
+    await button.props.onClick()
+    await fx.react.__settle()
+  }
+  await click('添加可逆规则')
+  backend.state.filters.push('pytest-v1')
+  await click('撤销本次添加')
+  assert.deepEqual(backend.state.filters, ['search-paths-v1', 'file-list-v1', 'pytest-v1'])
+  assert.match(textOf(render()), /过滤器已在其他窗口更新，请刷新后重试/)
+})
+
+test('missing token estimates stay unknown instead of being synthesized from byte totals', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'shadow', filters: ['search-paths-v1'] })
+  delete backend.state.stats.savedTokens
+  fx.react.__render(fx.CompactorFace, { call: backend.call })
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  const tree = fx.react.__render(fx.CompactorFace, { call: backend.call })
+  const tokenCard = [...walk(tree)].find(
+    (node) => node.props?.className === 'dsh-mcp-ctx-stat' && textOf(node).includes('累计节省 Token'),
+  )
+  assert.ok(tokenCard)
+  assert.match(textOf(tokenCard), /^—/)
+})
+
+test('clearing the sidecar cache refreshes recall tool registration state', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'active', filters: ['pytest-v1'] })
+  const call = async (method, args) => {
+    const result = await backend.call(method, args)
+    return method === 'clearSidecar' ? { ...result, recallToolRegistered: false } : result
+  }
+  const render = () => fx.react.__render(fx.CompactorFace, { call })
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  assert.match(textOf(render()), /已注册 output_recall/)
+  const clearButton = [...walk(render())].find(
+    (node) => node.type === fx.Btn && node.props?.children === '清空旁存',
+  )
+  assert.ok(clearButton)
+  await clearButton.props.onClick()
+  await fx.react.__settle()
+  assert.match(textOf(render()), /未注册召回工具/)
+})
+
 test('CompactorFace surfaces service errors and degraded WASM state explicitly', async (t) => {
   const fx = loadClient()
   const degraded = createCompactorBackend({
     wasm: { ready: false, degraded: true, protocol: 1, version: '0.1.0', lastError: 'trap limit reached' },
   })
+  degraded.state.stats.auditWriteErrors = 2
   fx.react.__render(fx.CompactorFace, { call: degraded.call })
   t.after(() => fx.react.__unmount(fx.CompactorFace))
   await fx.react.__settle()
   const tree = fx.react.__render(fx.CompactorFace, { call: degraded.call })
   const notices = [...walk(tree)].filter((node) => node.type === fx.Notice)
-  assert.equal(notices.length, 1)
-  assert.equal(notices[0].props.tone, 'warn')
-  assert.match(String(notices[0].props.children), /trap limit reached/)
+  assert.equal(notices.length, 2)
+  assert.ok(notices.some((node) => node.props.tone === 'warn' && /trap limit reached/.test(String(node.props.children))))
+  assert.ok(notices.some((node) => String(node.props.title).includes('审计读写异常 2 次')))
 
   const fxErr = loadClient()
   const failingCall = async () => ({ ok: false, error: '输出精简服务未连接' })

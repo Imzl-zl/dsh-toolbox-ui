@@ -101,6 +101,43 @@ test('the dual-theme studio palette defines complete light and dark parity on bo
   )
 })
 
+test('helper text stays readable: selected dark palette and a 12px panel floor', () => {
+  const { light, dark } = studioTokenDeclarations(css)
+  assert.equal(dark.get('--tb-ink-2'), '#AFBDD0')
+  assert.equal(dark.get('--tb-ink-3'), '#9AAAC2')
+  assert.equal(light.get('--tb-ink-2'), '#475569')
+  assert.equal(light.get('--tb-ink-3'), '#5B6B80')
+
+  const luminance = (hex) => {
+    const channels = [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255)
+    return channels
+      .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0)
+  }
+  const contrast = (foreground, background) => {
+    const values = [luminance(foreground), luminance(background)].sort((left, right) => right - left)
+    return (values[0] + 0.05) / (values[1] + 0.05)
+  }
+  for (const theme of [light, dark]) {
+    for (const textToken of ['--tb-ink-2', '--tb-ink-3']) {
+      for (const surfaceToken of ['--tb-rail', '--tb-canvas', '--tb-surface', '--tb-surface-2', '--tb-surface-hover']) {
+        assert.ok(
+          contrast(theme.get(textToken), theme.get(surfaceToken)) >= 4.5,
+          `${textToken} on ${surfaceToken} must keep normal-text AA contrast`,
+        )
+      }
+    }
+  }
+
+  const sizes = parseRules(css)
+    .flatMap((rule) => rule.declarations.filter(([property]) => property === 'font-size').map(([, value]) => value))
+    .filter((value) => /^\d+(?:\.\d+)?px$/.test(value))
+    .map(Number.parseFloat)
+  assert.ok(sizes.length >= 100, `只解析到 ${sizes.length} 条字号声明，扫描器疑似失效`)
+  assert.deepEqual(sizes.filter((size) => size < 12), [], '面板辅助文字不得小于 12px')
+  assert.ok(sizes.filter((size) => size === 12).length >= 30, '12px 应成为辅助文字的实际字号下限')
+})
+
 test('the alias layer is hosted where the theme tokens live', () => {
   // 两个约束同时成立才安全，两条都踩过：
   //   ① 落在三个 slot 子树的公共祖先上（否则悬浮按钮/侧栏入口取不到别名）；

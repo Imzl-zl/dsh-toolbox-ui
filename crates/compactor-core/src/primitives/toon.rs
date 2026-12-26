@@ -114,23 +114,6 @@ fn encode_cell_value(val: &Value, out: &mut String) {
             }
         }
     }
-    #[test]
-    fn preserves_arbitrary_precision_integers_and_quotes_overflow_exponent_strings() {
-        let raw = r#"[
-            {"id":18446744073709551616,"exp":"1e400","note":"a"},
-            {"id":18446744073709551617,"exp":"-1e500","note":"b"},
-            {"id":18446744073709551618,"exp":"42","note":"c"}
-        ]"#;
-        let original: Value = serde_json::from_str(raw).unwrap();
-        let (encoded, _) = encode_toon(&original).expect("encode");
-        assert!(encoded.contains("18446744073709551616"));
-        assert!(encoded.contains("18446744073709551617"));
-        assert!(encoded.contains("18446744073709551618"));
-        assert!(encoded.contains("\"1e400\""));
-        assert!(encoded.contains("\"-1e500\""));
-        let decoded = decode_toon(&encoded).expect("decode");
-        assert_eq!(decoded, original);
-    }
 }
 
 fn uniform_object_columns(items: &[Value]) -> Option<Vec<String>> {
@@ -504,6 +487,24 @@ pub fn decode_toon(input: &str) -> Result<Value, String> {
 mod tests {
     use super::{decode_toon, encode_toon};
     use serde_json::{Value, json};
+
+    #[test]
+    fn preserves_arbitrary_precision_integers_and_quotes_overflow_exponent_strings() {
+        let raw = r#"[
+            {"id":18446744073709551616,"exp":"1e400","note":"a"},
+            {"id":18446744073709551617,"exp":"-1e500","note":"b"},
+            {"id":18446744073709551618,"exp":"42","note":"c"}
+        ]"#;
+        let original: Value = serde_json::from_str(raw).unwrap();
+        let (encoded, _) = encode_toon(&original).expect("encode");
+        assert!(encoded.contains("18446744073709551616"));
+        assert!(encoded.contains("18446744073709551617"));
+        assert!(encoded.contains("18446744073709551618"));
+        assert!(encoded.contains("\"1e400\""));
+        assert!(encoded.contains("\"-1e500\""));
+        let decoded = decode_toon(&encoded).expect("decode");
+        assert_eq!(decoded, original);
+    }
 
     #[test]
     fn roundtrips_complex_edge_cases_with_exact_semantic_equality() {

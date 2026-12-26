@@ -44,7 +44,7 @@ See every installed skill's **real scope** and cross-scope shadowing, enable/dis
 
 ![Slim pane](docs/images/compactor-slim.png)
 
-A pure Rust/WASM core with 28 built-in output-compaction filters, off by default. Off, Shadow and Active modes, whitelisted filters, per-session original-output sidecars with scoped `output_recall`, and a 14-day daily savings chart. Only post-execute output is touched — commands, permissions, approvals, sandboxing, `read` and file-reading tools stay untouched.
+A pure Rust/WASM core with 30 built-in output-compaction filters (including two byte-reversible navigation rules that group search paths and file-list directories), off by default. Off, Shadow and Active modes, whitelisted filters, per-session original-output sidecars with scoped `output_recall`, and separate Active/Shadow statistics with recall cost, net savings, rule contributions, bypass reasons and 14-day daily charts. Only post-execute output is touched — commands, permissions, approvals, sandboxing, `read` and file-reading tools stay untouched; output beyond the host budget or marked truncated is passed through unchanged.
 
 ## ToolSearch effect
 
@@ -86,11 +86,12 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 **Output Slim**
 
-- **Built-in Rust/WASM Output Compactor**: a sibling capability to MCP, Skills and ToolSearch in the same package — 28 filters, a precompiled WASM core, no external CLI, Rust toolchain or RTK, and no subprocesses
-- **Off by default, three modes**: Off / Shadow / Active; only post-execute output is processed by whitelisted filters, leaving commands, permissions, approvals and sandboxing unchanged; ambiguous, truncated, failed or timed-out output is passed through raw
-- **Lossless TOON tabulation**: uniform object arrays in `mcp__*` results and structured JSON become strictly reversible TOON tables while image blocks are preserved; replacement only happens at the 3-row threshold when the result is actually smaller, with no needless sidecar
-- **Sidecars and scoped recall**: Active mode sidecar-stores the original per session; `output_recall` supports `test:`, `lines:`, `grep:`, `tail:` and bounded selectors; missing or expired entries fail explicitly instead of fabricating content
-- **Leaves file readers alone**: `read` and every file-reading command (`Get-Content` / `cat` / `head` / `tail` / `sed` / `awk` / `type`, etc.) are bypassed; the Slim page shows runtime stats, filter hit/bypass reasons, sidecar usage and a 14-day daily saved-token chart
+- **Built-in Rust/WASM Output Compactor**: a sibling capability to MCP, Skills and ToolSearch in the same package — 30 filters, a precompiled WASM core, no external CLI, Rust toolchain or RTK, and no subprocesses
+- **Off by default, three modes**: Off / Shadow / Active; only post-execute output is processed by whitelisted filters, leaving commands, permissions, approvals and sandboxing unchanged; ambiguous, truncated, spill-referenced, failed or timed-out output is passed through raw; new installs start off and the panel offers one-click addition of verified reversible rules as a union that never overwrites existing filters or mode
+- **Grouped search paths and file lists**: `search-paths-v1` groups consecutive hits in the same file and `file-list-v1` groups adjacent directory prefixes, both byte-reversible; explicit Git patches, stats and logs stay untouched
+- **Lossless TOON tabulation**: uniform object arrays in `mcp__*` results and structured JSON become strictly reversible TOON tables while image blocks are preserved; duplicate keys and unsupported numeric lexemes are rejected first, and replacement only happens at the 3-row threshold when the result is actually smaller, with no needless sidecar
+- **Sidecars and scoped recall**: in Active mode, lossy results sidecar-store the original per session; `output_recall` supports `test:`, `lines:`, `grep:`, `tail:`, bounded selectors and `page:` continuation; missing, expired or invalid entries fail explicitly instead of fabricating content; reversible and always-lossless rules write no sidecar, and `output_recall` is not registered when no old lossy result needs recovery
+- **Leaves file readers alone**: `read`, every file-reading command (`Get-Content` / `cat` / `head` / `tail` / `sed` / `awk` / `type`, etc.) and interpreter wrappers that may read source are bypassed; the Slim page shows separate Active/Shadow stats, net savings after recall, rule contributions, protected bypasses and optimization opportunities, sidecar usage and 14-day daily charts
 
 **Context**
 
@@ -184,7 +185,7 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 **Where do I tune the limits?** Panel → Tools → **"Search settings" at the top of the page**: `maxResults` (results per search, default 10) and `maxDiscovered` (discovered-tool limit, default 20). There is also a "Catalog limit" switch (`maxCatalogChars`) that is **off by default** — off lists every tool in the catalog; turn it on only with very many tools and a need to trim context (it prefills 12500, a suggested starting point only). Saving writes them into `config.toolSearch` of the profile patch and takes effect **in the current session immediately** (no restart); values equal to the defaults are not written, so a future default change reaches you. You can also edit that config block by hand — then it applies after restarting `dsh web`. ⚠️ A misspelled key makes the plugin **fail to load and reports the exact path** (it is not silently ignored); fix it and restart.
 
-**How do I use the Slim pane?** Open the panel → Slim. Start with Shadow to see what would be compacted without changing what the model sees; then enable filters one by one in Active mode. Originals are sidecar-stored per session and can be fetched with `output_recall`; `read` and file-reading commands are never compacted.
+**How do I use the Slim pane?** Open the panel → Slim. New installs start off; you can first click "Add reversible rules" (a union only, never overwriting existing filters or mode) and then pick Shadow or Active explicitly. Start with Shadow to see what would be compacted without changing what the model sees; then enable filters one by one in Active mode. Lossy originals are sidecar-stored per session and can be fetched with `output_recall`; reversible and always-lossless rules write no sidecar. `read` and file-reading commands are never compacted, and output beyond the host budget or marked truncated is passed through unchanged.
 
 **How do I tell "mount failed", "connection failed" and "scope isolation failed" apart?** Three different things: **mount failed** = it never attached during session mount; **connection failed** = `mcp-client` cannot connect or ran out of retries; **scope isolation failed** = the connection is fine but its tools are not in the shared scope layer. The detail pane gives the specific reason; see [Design & limits](docs/design.md#连接状态语义).
 

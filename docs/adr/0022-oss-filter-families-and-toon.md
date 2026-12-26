@@ -40,3 +40,7 @@ Expanding Output Compactor from 13 initial filters to broad open-source develope
 - Benefit: UI stays compact and searchable across 7 categories with one-click category enablement.
 - Benefit: Real MCP JSON payloads achieve 30%–55%+ net token reduction under `@deepseek-ai/dsh-token-meter` with verified exact JSON roundtrip fidelity and zero sidecar churn.
 - Cost: Users wanting to disable one CLI inside a family (e.g., `mypy` only while keeping `pyright`) toggle the family ID (`python-types-v1`); fine-grained overrides can be added later if real demand emerges.
+
+## Later evolution
+
+[0026-output-compactor-evidence-and-rollout.md](0026-output-compactor-evidence-and-rollout.md) evolves this decision in the uncommitted v2.4.0 worktree: the registry grows from 28 to 30 filters with a `navigation` category (`search-paths-v1`, `file-list-v1`), and `json-toon-v1` / `kubectl-v1` are marked always-lossless so they need no sidecar or recall registration. The rest of this record still applies.

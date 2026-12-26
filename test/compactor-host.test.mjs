@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -14,6 +16,8 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { legSkipReason } from '../test-support/host-leg.mjs'
 import ToolboxPlugin, { OutputCompactorGateway } from '../lib/index.js'
 import { renderForegroundText } from '../lib/compactor/post-execute.js'
+
+const execFileAsync = promisify(execFile)
 
 const SKIP_03 = legSkipReason('0.3', '真实 AgentLoop + dsh-tool-registry-native 与会话事件集成属于 0.3 契约')
 
@@ -181,6 +185,32 @@ async function runTurn(agent, text) {
   }
 }
 
+function decodeNavigationOutput(text) {
+  const lines = text.split('\n')
+  const out = []
+  let prefix = null
+  let separator = ''
+  let start = 0
+  if (lines[0]?.startsWith('[search:') || lines[0]?.startsWith('[paths:')) start = 1
+  for (let index = start; index < lines.length; index += 1) {
+    const rawLine = lines[index]
+    const carriageReturn = rawLine.endsWith('\r') ? '\r' : ''
+    const line = carriageReturn ? rawLine.slice(0, -1) : rawLine
+    if (line.startsWith('@file ') || line.startsWith('@dir ')) {
+      prefix = line.slice(line.indexOf(' ') + 1)
+      separator = line.startsWith('@file ') ? ':' : ''
+      continue
+    }
+    if (line === '@end') {
+      prefix = null
+      separator = ''
+      continue
+    }
+    out.push(prefix === null ? rawLine : `${prefix}${separator}${line}${carriageReturn}`)
+  }
+  return out.join('\n')
+}
+
 test('ToolboxPlugin mounts MCP, Skills, and OutputCompactor as isolated sibling sub-plugins', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-toolbox-siblings-'))
   const patch = join(dir, 'cordis.patch.yml')
@@ -209,6 +239,52 @@ test('ToolboxPlugin mounts MCP, Skills, and OutputCompactor as isolated sibling 
   assert.equal(status.mode, 'off')
   assert.equal(status.recallToolRegistered, false)
   assert.equal(status.wasm.ready, true)
+})
+
+test('settings updates reject stale filter snapshots without overwriting concurrent changes', { skip: SKIP_03 }, async (t) => {
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'off', filters: ['pytest-v1'] },
+  })
+  await fixture.gateway.updateSettings({
+    settings: { filters: ['pytest-v1', 'search-paths-v1'] },
+    expectedFilters: ['pytest-v1'],
+  })
+  await assert.rejects(
+    fixture.gateway.updateSettings({
+      settings: { filters: ['pytest-v1', 'file-list-v1'] },
+      expectedFilters: ['pytest-v1'],
+    }),
+    /过滤器已在其他窗口更新/,
+  )
+  const current = await fixture.gateway.settings()
+  assert.deepEqual(current.settings.filters, ['pytest-v1', 'search-paths-v1'])
+  assert.equal(current.settings.mode, 'off')
+})
+
+test('lossy cleanup preserves the complete response without recovery, including shadow size limits', { skip: SKIP_03 }, async (t) => {
+  const raw = 'waiting for worker pool readiness...\n'.repeat(140)
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'active', filters: ['terminal-clean-v1'], recall: { enabled: false } },
+    script: ['disabled', 'quota'].flatMap(id => [
+      toolCallResponse(id, 'pwsh', { command: 'custom-cli' }), textResponse('done'),
+    ]),
+    pwshHandler: () => ({
+      kind: 'foreground', exitCode: 0, signal: null, timedOut: false, aborted: false, timeoutMs: 30_000,
+      stdout: { text: raw, truncated: false }, stderr: { text: '', truncated: false },
+    }),
+  })
+  await runTurn(fixture.agent, 'run without recall')
+  const outputs = () => fixture.agent.session.snapshotEvents()
+    .filter(e => e.type === 'tool/result').map(e => e.data.message.content[0].text)
+  assert.deepEqual(outputs(), [raw])
+  await fixture.gateway.updateSettings({ settings: { mode: 'shadow', recall: { enabled: true, maxEntryBytes: 4096 } } })
+  await runTurn(fixture.agent, 'estimate with a small cache')
+  assert.deepEqual(outputs(), [raw, raw])
+  const stats = await fixture.gateway.stats()
+  assert.equal(stats.shadowMatches, 0)
+  assert.equal(stats.byReason['recall-disabled'], 1)
+  assert.equal(stats.byReason['sidecar-entry-too-large'], 1)
+  assert.equal(stats.sidecar.count, 0)
 })
 
 test('shadow mode records audit metrics without changing model output or registering output_recall', { skip: SKIP_03 }, async (t) => {
@@ -328,6 +404,7 @@ test('active mode bypasses truncated outputs, pipes, remote exec hosts, and pre-
       toolCallResponse('call-pipe', 'pwsh', { command: 'python -m pytest -q | Select-Object -First 5' }),
       toolCallResponse('call-remote', 'pwsh', { command: 'python -m pytest -q --remote-host' }),
       toolCallResponse('call-denied', 'pwsh', { command: 'python -m pytest -q --denied' }),
+      toolCallResponse('call-spill', 'pwsh', { command: 'python -m pytest -q --spill' }),
       textResponse('done'),
     ],
     pwshHandler: (args) => ({
@@ -339,7 +416,8 @@ test('active mode bypasses truncated outputs, pipes, remote exec hosts, and pre-
       timeoutMs: 30_000,
       stdout: {
         text: rawStdout,
-        truncated: !args.command.includes('|') && !args.command.includes('--remote-host'),
+        truncated: !args.command.includes('|') && !args.command.includes('--remote-host') && !args.command.includes('--spill'),
+        ...(args.command.includes('--spill') ? { spillPath: '/tmp/compactor-spill.log' } : {}),
       },
       stderr: { text: '', truncated: false },
       ...(args.command.includes('--remote-host')
@@ -359,14 +437,46 @@ test('active mode bypasses truncated outputs, pipes, remote exec hosts, and pre-
   const results = fixture.agent.session.snapshotEvents()
     .filter((event) => event.type === 'tool/result')
     .map((event) => event.data.message)
-  assert.equal(results.length, 4)
+  assert.equal(results.length, 5)
   assert.equal(results[0].content[0].text.includes('output_recall'), false, 'truncated output must bypass')
   assert.equal(results[1].content[0].text.includes('output_recall'), false, 'piped command must bypass')
   assert.equal(results[2].content[0].text.includes('output_recall'), false, 'remote exec-host output must bypass')
   assert.equal(results[3].isError, true, 'pre-execute denial remains error')
   assert.match(results[3].content[0].text, /policy denied/)
-  assert.equal((await fixture.gateway.stats()).replaced, 0)
-  assert.equal((await fixture.gateway.stats()).byReason['remote-exec-host'], 1)
+  assert.equal(results[4].content[0].text, `${rawStdout}[exit code: 1]`)
+  const negativeStats = await fixture.gateway.stats()
+  assert.equal(negativeStats.replaced, 0)
+  assert.equal(negativeStats.byReason['truncated-output'], 1)
+  assert.equal(negativeStats.byReason['shell-control-operator'], 1)
+  assert.equal(negativeStats.byReason['remote-exec-host'], 1)
+  assert.equal(negativeStats.byReason['spill-reference'], 1)
+})
+
+test('outputs over the host budget remain complete-by-policy and are never compacted', { skip: SKIP_03 }, async (t) => {
+  const raw = Array.from({ length: 2400 }, (_, index) =>
+    `src/feature/module-${String(index % 24).padStart(2, '0')}.ts:${index + 1}:export const value_${index} = ${index}`).join('\n') + '\n'
+  assert.ok(Buffer.byteLength(raw) > 64_000)
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'active', filters: ['search-paths-v1'] },
+    script: [
+      toolCallResponse('call-big-truncated', 'pwsh', { command: 'rg -n -F needle src' }),
+      textResponse('done'),
+    ],
+    pwshHandler: () => ({
+      kind: 'foreground', exitCode: 0, signal: null, timedOut: false, aborted: false, timeoutMs: 30_000,
+      stdout: { text: raw, truncated: true, spillPath: '/tmp/compactor-big.log' },
+      stderr: { text: '', truncated: false },
+    }),
+  })
+  await runTurn(fixture.agent, 'inspect a large truncated output')
+  const delivered = fixture.agent.session.snapshotEvents()
+    .find((event) => event.type === 'tool/result').data.message.content[0].text
+  assert.equal(delivered, raw)
+  const stats = await fixture.gateway.stats()
+  assert.equal(stats.replaced, 0)
+  assert.equal(stats.savedBytes, 0)
+  assert.equal(stats.rawBytes, Buffer.byteLength(raw))
+  assert.equal(stats.byReason['truncated-output'], 1)
 })
 
 test('active mode routes package-manager alias pnpm test across candidate filters and serves commit: recall', { skip: SKIP_03 }, async (t) => {
@@ -392,7 +502,7 @@ test('active mode routes package-manager alias pnpm test across candidate filter
 
   const script = [
     toolCallResponse('call-pnpm-test', 'pwsh', { command: 'pnpm test' }),
-    toolCallResponse('call-git-log', 'pwsh', { command: 'git log --stat -n 6' }),
+    toolCallResponse('call-git-log', 'pwsh', { command: 'git log -n 6' }),
   ]
   const fixture = await makeRealCompactorHost(t, {
     compactorConfig: { mode: 'active', filters: ['node-test-v1', 'vitest-v1', 'git-log-v1'] },
@@ -418,6 +528,7 @@ test('active mode routes package-manager alias pnpm test across candidate filter
       assert.ok(match, `expected recall hint in git-log output: ${logText}`)
       script.push(
         toolCallResponse('call-recall-commit', 'output_recall', { id: match[1], selector: 'commit:44444444' }),
+        toolCallResponse('call-explicit-stat', 'pwsh', { command: 'git log --stat -n 6' }),
         textResponse('done'),
       )
     }
@@ -428,8 +539,9 @@ test('active mode routes package-manager alias pnpm test across candidate filter
   const results = fixture.agent.session.snapshotEvents()
     .filter((event) => event.type === 'tool/result')
     .map((event) => event.data.message.content[0].text)
-  assert.equal(results.length, 3)
+  assert.equal(results.length, 4)
   assert.match(results[0], /vitest: 50 passed \(10 files\) in 0\.80s/)
+  assert.equal(results[3], gitLogOut, 'explicit stats must include the complete per-commit file list')
   assert.match(results[1], /git-log: 6 commits/)
   assert.match(results[2], /feat: commit 3/)
   assert.equal(results[2].includes('feat: commit 0'), false)
@@ -441,7 +553,200 @@ test('active mode routes package-manager alias pnpm test across candidate filter
   assert.equal(stats.byFilter['git-log-v1']?.replaced, 1)
 })
 
-test('active mode applies terminal-clean-v1 lossless zero-hint cleanup on chained commands and job_output while bypassing file readers', { skip: SKIP_03 }, async (t) => {
+test('real git grep and git ls-files outputs pass through DSH, WASM, and session rendering byte-reversibly', { skip: SKIP_03 }, async (t) => {
+  const commands = {
+    grep: 'git grep -n -F -e "export "',
+    files: 'git ls-files',
+    patch: 'git diff -p HEAD~1',
+    stat: 'git log --stat -n 1',
+    blob: 'git show HEAD:src/feature/module-00.ts',
+    grepColumn: 'git grep -n --column -F -e "export "',
+    tree: 'git ls-tree -r --name-only HEAD',
+  }
+  let repoDir
+  const rawByCommand = new Map()
+  const runGit = async (args) => {
+    const result = await execFileAsync('git', args, { cwd: repoDir, encoding: 'utf8' })
+    return result.stdout
+  }
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'active', filters: ['search-paths-v1', 'file-list-v1'] },
+    script: [
+      toolCallResponse('call-real-grep', 'pwsh', { command: commands.grep }),
+      toolCallResponse('call-real-files', 'pwsh', { command: commands.files }),
+      toolCallResponse('call-real-patch', 'pwsh', { command: commands.patch }),
+      toolCallResponse('call-real-stat', 'pwsh', { command: commands.stat }),
+      toolCallResponse('call-real-blob', 'pwsh', { command: commands.blob }),
+      toolCallResponse('call-real-grep-column', 'pwsh', { command: commands.grepColumn }),
+      toolCallResponse('call-real-tree', 'pwsh', { command: commands.tree }),
+      textResponse('done'),
+    ],
+    pwshHandler: async (args) => {
+      let stdout
+      if (args.command === commands.grep) stdout = await runGit(['grep', '-n', '-F', '-e', 'export '])
+      else if (args.command === commands.files) stdout = await runGit(['ls-files'])
+      else if (args.command === commands.patch) stdout = await runGit(['diff', '-p', 'HEAD~1'])
+      else if (args.command === commands.stat) stdout = await runGit(['log', '--stat', '-n', '1'])
+      else if (args.command === commands.blob) stdout = await runGit(['show', 'HEAD:src/feature/module-00.ts'])
+      else if (args.command === commands.grepColumn) stdout = await runGit(['grep', '-n', '--column', '-F', '-e', 'export '])
+      else if (args.command === commands.tree) stdout = await runGit(['ls-tree', '-r', '--name-only', 'HEAD'])
+      else throw new Error(`unexpected command: ${args.command}`)
+      rawByCommand.set(args.command, stdout)
+      return {
+        kind: 'foreground', exitCode: 0, signal: null, timedOut: false, aborted: false, timeoutMs: 30_000,
+        stdout: { text: stdout, truncated: false }, stderr: { text: '', truncated: false },
+      }
+    },
+  })
+  repoDir = fixture.dir
+  await mkdir(join(repoDir, 'src', 'feature'), { recursive: true })
+  for (let file = 0; file < 24; file += 1) {
+    const name = `module-${String(file).padStart(2, '0')}.ts`
+    const lines = Array.from({ length: 12 }, (_, line) =>
+      `export const value_${String(file).padStart(2, '0')}_${String(line).padStart(2, '0')} = ${file * 100 + line}`)
+    await writeFile(join(repoDir, 'src', 'feature', name), `${lines.join('\n')}\n`)
+  }
+  await execFileAsync('git', ['init', '-q'], { cwd: repoDir })
+  await execFileAsync('git', ['config', 'user.email', 'compactor@example.test'], { cwd: repoDir })
+  await execFileAsync('git', ['config', 'user.name', 'Compactor Test'], { cwd: repoDir })
+  await execFileAsync('git', ['add', 'src'], { cwd: repoDir })
+  await execFileAsync('git', ['commit', '-q', '-m', 'fixture'], { cwd: repoDir })
+  await writeFile(
+    join(repoDir, 'src', 'feature', 'module-00.ts'),
+    `${await readFile(join(repoDir, 'src', 'feature', 'module-00.ts'), 'utf8')}export const later = true\n`,
+  )
+  await execFileAsync('git', ['add', 'src'], { cwd: repoDir })
+  await execFileAsync('git', ['commit', '-q', '-m', 'second fixture commit'], { cwd: repoDir })
+
+  await runTurn(fixture.agent, 'inspect a real git repository')
+  const results = fixture.agent.session.snapshotEvents()
+    .filter((event) => event.type === 'tool/result')
+    .map((event) => event.data.message.content[0].text)
+  assert.equal(results.length, 7)
+  assert.match(results[0], /@file src\/feature\/module-00\.ts/)
+  assert.match(results[1], /@dir src\/feature\//)
+  assert.ok(Buffer.byteLength(results[0]) < Buffer.byteLength(rawByCommand.get(commands.grep)))
+  assert.ok(Buffer.byteLength(results[1]) < Buffer.byteLength(rawByCommand.get(commands.files)))
+  assert.equal(decodeNavigationOutput(results[0]), rawByCommand.get(commands.grep))
+  assert.equal(decodeNavigationOutput(results[1]), rawByCommand.get(commands.files))
+  assert.equal(results[2], rawByCommand.get(commands.patch), 'explicit patch requests must stay complete')
+  assert.equal(results[3], rawByCommand.get(commands.stat), 'explicit file stats must stay complete')
+  assert.equal(results[4], rawByCommand.get(commands.blob), 'git blob reads must stay protected')
+  assert.equal(decodeNavigationOutput(results[5]), rawByCommand.get(commands.grepColumn))
+  assert.equal(decodeNavigationOutput(results[6]), rawByCommand.get(commands.tree))
+  assert.equal(fixture.ctx.tools.get('output_recall'), undefined, 'reversible rules must not register a recall tool')
+  const stats = await fixture.gateway.stats()
+  assert.equal(stats.replaced, 4)
+  assert.equal(stats.byFilter['search-paths-v1']?.replaced, 2)
+  assert.equal(stats.byFilter['file-list-v1']?.replaced, 2)
+  assert.equal(stats.byReason['git-diff-v1-bypass-flag'], 1)
+  assert.equal(stats.byReason['git-log-v1-bypass-flag'], 1)
+  assert.equal(stats.byReason['protected-reader'], 1)
+})
+
+test('real rg, grep, and Select-String outputs reach the final session display through DSH', { skip: SKIP_03 }, async (t) => {
+  const commandAvailable = async (file, args) => {
+    try {
+      await execFileAsync(file, args, { encoding: 'utf8' })
+      return true
+    } catch {
+      return false
+    }
+  }
+  const available = {
+    rg: await commandAvailable('rg', ['--version']),
+    grep: process.platform !== 'win32' && await commandAvailable('grep', ['--version']),
+    pwsh: process.platform === 'win32' && await commandAvailable('pwsh', ['-NoProfile', '-Command', 'exit 0']),
+  }
+  const required = process.platform === 'win32' ? ['rg', 'pwsh'] : ['rg', 'grep']
+  if (process.env.COMPACTOR_CLI_CI === '1') {
+    for (const name of required) {
+      if (!available[name]) throw new Error(`${name} is required by the compactor CLI workflow`)
+    }
+  }
+  const commands = []
+  if (available.rg) {
+    commands.push({
+      kind: 'search',
+      command: 'rg -n --no-heading --color never --sort path -F "export " src/feature',
+      run: cwd => execFileAsync('rg', ['-n', '--no-heading', '--color', 'never', '--sort', 'path', '-F', 'export ', 'src/feature'], { cwd, encoding: 'utf8' }),
+    })
+    commands.push({
+      kind: 'files',
+      command: 'rg --files --sort path src/feature',
+      run: cwd => execFileAsync('rg', ['--files', '--sort', 'path', 'src/feature'], { cwd, encoding: 'utf8' }),
+    })
+  }
+  if (available.grep) {
+    commands.push({
+      kind: 'search',
+      command: 'grep -rnH -F -e "export " src/feature',
+      run: cwd => execFileAsync('grep', ['-rnH', '-F', '-e', 'export ', 'src/feature'], { cwd, encoding: 'utf8' }),
+    })
+  }
+  if (available.pwsh) {
+    commands.push({
+      kind: 'search',
+      command: "Select-String -Path 'src/feature/*.ts' -Pattern 'export ' | Out-String -Width 400",
+      run: cwd => execFileAsync('pwsh', ['-NoProfile', '-Command', "Select-String -Path 'src/feature/*.ts' -Pattern 'export ' | Out-String -Width 400"], { cwd, encoding: 'utf8' }),
+    })
+  }
+  if (commands.length === 0) {
+    t.skip('no real CLI search command is available on this host')
+    return
+  }
+
+  let repoDir
+  const rawByCommand = new Map()
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'active', filters: ['search-paths-v1', 'file-list-v1'] },
+    script: [
+      ...commands.map((entry, index) => toolCallResponse(`call-cli-${index}`, 'pwsh', { command: entry.command })),
+      textResponse('done'),
+    ],
+    pwshHandler: async (args) => {
+      const entry = commands.find(candidate => candidate.command === args.command)
+      if (!entry) throw new Error(`unexpected command: ${args.command}`)
+      const result = await entry.run(repoDir)
+      rawByCommand.set(args.command, result.stdout)
+      return {
+        kind: 'foreground', exitCode: 0, signal: null, timedOut: false, aborted: false, timeoutMs: 30_000,
+        stdout: { text: result.stdout, truncated: false }, stderr: { text: '', truncated: false },
+      }
+    },
+  })
+  repoDir = fixture.dir
+  await mkdir(join(repoDir, 'src', 'feature'), { recursive: true })
+  for (let file = 0; file < 24; file += 1) {
+    const name = `module-${String(file).padStart(2, '0')}.ts`
+    const lines = Array.from({ length: 12 }, (_, line) =>
+      `export const value_${String(file).padStart(2, '0')}_${String(line).padStart(2, '0')} = ${file * 100 + line}`)
+    await writeFile(join(repoDir, 'src', 'feature', name), `${lines.join('\n')}\n`)
+  }
+  await execFileAsync('git', ['init', '-q'], { cwd: repoDir })
+  await execFileAsync('git', ['config', 'user.email', 'compactor@example.test'], { cwd: repoDir })
+  await execFileAsync('git', ['config', 'user.name', 'Compactor Test'], { cwd: repoDir })
+  await execFileAsync('git', ['add', 'src'], { cwd: repoDir })
+  await execFileAsync('git', ['commit', '-q', '-m', 'fixture'], { cwd: repoDir })
+
+  await runTurn(fixture.agent, 'inspect real search tools')
+  const results = fixture.agent.session.snapshotEvents()
+    .filter((event) => event.type === 'tool/result')
+    .map((event) => event.data.message.content[0].text)
+  assert.equal(results.length, commands.length)
+  for (let index = 0; index < commands.length; index += 1) {
+    const raw = rawByCommand.get(commands[index].command)
+    assert.ok(raw.length > 0, commands[index].command)
+    assert.ok(Buffer.byteLength(results[index]) < Buffer.byteLength(raw), commands[index].command)
+    assert.equal(decodeNavigationOutput(results[index]), raw, commands[index].command)
+  }
+  const stats = await fixture.gateway.stats()
+  assert.equal(stats.replaced, commands.length)
+  assert.equal(stats.byFilter['search-paths-v1']?.replaced ?? 0, commands.filter(entry => entry.kind === 'search').length)
+  assert.equal(stats.byFilter['file-list-v1']?.replaced ?? 0, commands.filter(entry => entry.kind === 'files').length)
+})
+
+test('active mode applies terminal-clean-v1 on chained commands while protecting file readers and job_output finalizer boundaries', { skip: SKIP_03 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-generic-'))
   const sidecarDir = join(dir, 'sidecar')
   const auditFile = join(dir, 'audit.jsonl')
@@ -538,11 +843,13 @@ test('active mode applies terminal-clean-v1 lossless zero-hint cleanup on chaine
   assert.equal(results[0].includes('output_recall'), false)
   // File reader is strictly untouched
   assert.equal(results[1], '\x1b[32mraw file content\x1b[0m\n\n\nline2\n')
-  // job_output cleans progress/repeats and preserves trailing job status line
-  assert.match(results[2], /Progress 100%/)
-  assert.match(results[2], /waiting for worker pool readiness\.\.\. \[×16\]/)
-  assert.match(results[2], /\[job job-1: completed\]$/)
-  assert.equal((await ctx.get('outputCompactor').stats()).replaced, 2)
+  // job_output is consumed incrementally and finalized after this hook; keep its
+  // default rendering intact so status lines cannot be lost by the host finalizer.
+  const jobRaw = `Progress 10%\rProgress 50%\rProgress 100%\n${'waiting for worker pool readiness...\n'.repeat(16)}`
+  assert.equal(results[2], `${jobRaw}\n[job job-1: completed]`)
+  const stats = await ctx.get('outputCompactor').stats()
+  assert.equal(stats.replaced, 1)
+  assert.equal(stats.byReason['job-output-protected'], 1)
 })
 
 test('active mode applies lossless json-toon-v1 to mcp__* text JSON (preserving image blocks) and non-source shell JSON while never touching read or file readers', { skip: SKIP_03 }, async (t) => {

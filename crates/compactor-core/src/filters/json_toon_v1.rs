@@ -7,6 +7,35 @@ use crate::protocol::{TransformRequest, TransformResponse};
 const MIN_SAVED_BYTES: usize = 80;
 const MAX_AFTER_PERCENT: usize = 85;
 
+// For syntactically valid JSON every ':' outside a string introduces exactly
+// one member. Deserializing into Value can only *lose* members, never create
+// them. Compare both totals so even nested and escape-equivalent duplicate
+// keys bypass compaction, without a second parser or a lossy numeric visitor.
+fn source_members(valid_json: &str) -> usize {
+    let mut count = 0;
+    let mut quoted = false;
+    let mut bytes = valid_json.bytes();
+    while let Some(b) = bytes.next() {
+        match b {
+            b'\\' if quoted => {
+                bytes.next();
+            }
+            b'"' => quoted = !quoted,
+            b':' if !quoted => count += 1,
+            _ => {}
+        }
+    }
+    count
+}
+
+fn parsed_members(value: &Value) -> usize {
+    match value {
+        Value::Object(map) => map.len() + map.values().map(parsed_members).sum::<usize>(),
+        Value::Array(array) => array.iter().map(parsed_members).sum(),
+        _ => 0,
+    }
+}
+
 pub fn apply(request: &TransformRequest) -> TransformResponse {
     let trimmed = request.stdout.trim();
     if trimmed.is_empty() {
@@ -20,6 +49,9 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
         Ok(v) => v,
         Err(_) => return TransformResponse::keep(&request.filter, "invalid-json"),
     };
+    if source_members(trimmed) != parsed_members(&value) {
+        return TransformResponse::keep(&request.filter, "duplicate-json-key");
+    }
     let Some((encoded, stats)) = encode_toon(&value) else {
         return TransformResponse::keep(&request.filter, "no-uniform-table");
     };
@@ -88,6 +120,26 @@ mod tests {
         assert!(encoded.len() < raw.len());
         let decoded = decode_toon(&encoded).expect("roundtrip decode");
         assert_eq!(decoded, original);
+    }
+
+    #[test]
+    fn rejects_duplicate_keys_without_touching_big_numbers_or_quoted_colons() {
+        let rows = (0..12)
+            .map(|_| r#"{"row_id":18446744073709551617,"event_name":"a:\"quoted\":value","is_active":true}"#)
+            .collect::<Vec<_>>()
+            .join(",");
+        let valid = format!(r#"{{"meta":{{"state":"ok"}},"items":[{rows}]}}"#);
+        let response = apply(&req(&valid));
+        let text = response.streams.expect("valid input should compact").stdout;
+        assert_eq!(
+            decode_toon(&text).unwrap(),
+            serde_json::from_str::<Value>(&valid).unwrap()
+        );
+        assert!(text.contains("18446744073709551617"));
+        let duplicate = valid.replace(r#""state":"ok""#, r#""state":"failed","st\u0061te":"ok""#);
+        let refused = apply(&req(&duplicate));
+        assert_eq!(refused.decision, Decision::Keep);
+        assert_eq!(refused.diagnostics, ["duplicate-json-key"]);
     }
 
     #[test]

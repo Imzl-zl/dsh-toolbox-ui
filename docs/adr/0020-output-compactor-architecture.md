@@ -46,3 +46,7 @@ Status: accepted
 - Benefit: `pytest-v1` preserves 100% of failure node IDs and verified failure counts, rejecting ambiguous or mismatched outputs back to raw text.
 - Cost: contributors rebuilding `lib/compactor/core.wasm` need Rust stable with `wasm32-unknown-unknown` (regular users and JS-only tests consume the precompiled `.wasm` checked by `npm run wasm:check`).
 - Cost: lossy compaction still relies on local cache sidecars for same-session recall; Session logs persist only the final `tool/result.message`.
+
+## Later evolution
+
+[0026-output-compactor-evidence-and-rollout.md](0026-output-compactor-evidence-and-rollout.md) evolves this decision in the uncommitted v2.4.0 worktree: `output_recall` is registered only when an enabled lossy rule exists or unexpired sidecars still need recall (reversible and always-lossless rules register nothing), sidecars store a single copy (`version: 2`), `job_output` is fully protected, and two byte-reversible navigation filters join the registry. The rest of this record still applies.

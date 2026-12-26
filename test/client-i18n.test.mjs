@@ -577,9 +577,9 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     const englishKeys = Object.keys(dictionaries.en).sort()
     const russianKeys = Object.keys(dictionaries.ru).sort()
     assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
-    assert.equal(englishKeys.length, 1055, '俄语分母跟着当前源码（含生态家族扩展、TOON 与每日节省 Token 图表词条），不要沿用旧版本的固定数')
+    assert.equal(englishKeys.length, 1125, '词典覆盖搜索、文件清单及精简页推荐、分列统计与保护放行原因词条')
     const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
-    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 207, '当前分支有 207 个带占位符词条')
+    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 218, '当前分支有 218 个带占位符词条')
     let cyrillicCount = 0
     for (const key of englishKeys) {
       const translation = dictionaries.ru[key]

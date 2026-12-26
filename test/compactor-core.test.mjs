@@ -139,6 +139,36 @@ test('CompactorAuditLog persists daily token savings across restarts without dou
     assert.equal(snap2.savedTokens, 950)
     assert.equal(snap2.shadowSavedTokens, 250)
     assert.equal(snap2.daily.at(-1).savedTokens, 950)
+    audit2.record({ mode: 'active', decision: 'bypass', rawBytes: 4800, afterBytes: 4800, reason: 'protected-reader' })
+    audit2.record({ mode: 'shadow', decision: 'bypass', rawBytes: 3000, afterBytes: 3000, reason: 'not-json' })
+    audit2.record({
+      mode: 'active', recalled: true, decision: 'recall', reason: 'selector:lines',
+      rawBytes: 4000, afterBytes: 500, requestBytes: 37,
+    })
+    await audit2.flush()
+    const restored = new CompactorAuditLog({ filePath })
+    await restored.flush()
+    const stats = restored.snapshot()
+    assert.equal(stats.rawBytes, 10_000, 'active denominator includes protected output, excludes shadow and recalls')
+    assert.equal(stats.afterBytes, 6200)
+    assert.equal(stats.shadowRawBytes, 5000)
+    assert.equal(stats.shadowSavedBytes, 1000)
+    assert.equal(stats.recallBytes, 500)
+    assert.equal(stats.recallRequestBytes, 37)
+    assert.equal(stats.netSavedBytes, 3263)
+    assert.equal(stats.byReason['shadow-mode'], undefined)
+    assert.equal(stats.bypassBytesByReason['protected-reader'], 4800)
+    assert.equal(stats.totalCalls, 5)
+    assert.equal(stats.daily.at(-1).activeCalls, 3)
+    assert.equal(stats.daily.at(-1).shadowCalls, 2)
+    assert.equal(stats.daily.at(-1).rawBytes, 10_000)
+    assert.equal(stats.daily.at(-1).afterBytes, 6200)
+    assert.equal(stats.daily.at(-1).shadowRawBytes, 5000)
+    assert.equal(stats.daily.at(-1).shadowAfterBytes, 4000)
+    assert.equal(stats.daily.at(-1).shadowSavedBytes, 1000)
+    assert.equal(stats.daily.at(-1).recallCalls, 1)
+    assert.equal(stats.daily.at(-1).recallBytes, 500)
+    assert.equal(stats.daily.at(-1).recallRequestBytes, 37)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -317,7 +347,7 @@ test('cross-layer filter registry parity: WASM manifest === core.wasm.json === J
       })),
       'JS registry FILTER_SPECS must match WASM manifest()',
     )
-    assert.equal(SUPPORTED_FILTERS.length, 28)
+    assert.equal(SUPPORTED_FILTERS.length, 30)
     const parsed = CompactorConfigSchema.parse({ mode: 'active', filters: [...SUPPORTED_FILTERS] })
     assert.deepEqual(parsed.filters, [...SUPPORTED_FILTERS])
   } finally {
@@ -925,10 +955,22 @@ function makeRealFixtures() {
       exitCode: 0,
       mustContain: ['Downloading 100% done', 'warning: retrying [×5]', '[elided data-uri base64:'],
     },
+    {
+      filter: 'search-paths-v1',
+      stdout: Array.from({ length: 24 }, (_, i) => `src/components/settings/account.ts:${i + 1}:export const value${i} = ${i}\n`).join(''),
+      stderr: '', exitCode: 0,
+      mustContain: ['@file src/components/settings/account.ts', '1:export const value0', '24:export const value23', '@end'],
+    },
+    {
+      filter: 'file-list-v1',
+      stdout: Array.from({ length: 24 }, (_, i) => `src/components/settings/account/Entry${i}.ts\n`).join(''),
+      stderr: '', exitCode: 0,
+      mustContain: ['@dir src/components/settings/account/', 'Entry0.ts', 'Entry23.ts', '@end'],
+    },
   ]
 }
 
-test('all 28 filters preserve hard fact invariants and achieve net token savings under @deepseek-ai/dsh-token-meter', () => {
+test('all filters preserve hard facts and reduce estimated tokens under @deepseek-ai/dsh-token-meter', () => {
   const wasm = createWasmCompactor()
   const estimate = (text) => TokenMeter.prototype.estimateMessage({
     role: 'tool',
@@ -937,6 +979,7 @@ test('all 28 filters preserve hard fact invariants and achieve net token savings
   try {
     const fixtures = makeRealFixtures()
     assert.equal(fixtures.length, SUPPORTED_FILTERS.length)
+    assert.deepEqual(new Set(fixtures.map(fx => fx.filter)), new Set(SUPPORTED_FILTERS))
     for (const fx of fixtures) {
       const res = wasm.transform({
         filter: fx.filter,
@@ -1046,7 +1089,7 @@ test('json-toon-v1 roundtrip oracle verifies 100% semantic JSON equivalence and 
   }
 })
 
-test('declarative command matcher supports all 28 filters, runner unwrapping, package scripts, and flag bypasses', () => {
+test('declarative command matcher supports navigation, runner unwrapping, package scripts, and flag bypasses', () => {
   const semanticOnly = SUPPORTED_FILTERS.filter((id) => id !== 'terminal-clean-v1' && id !== 'json-toon-v1')
   const expectedMatches = [
     ['node --test test/a.test.mjs', 'node-test-v1'],
@@ -1062,7 +1105,9 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     ['mvn test', 'jvm-test-v1'],
     ['./gradlew test', 'jvm-test-v1'],
     ['git -C D:\\repo diff HEAD~1', 'git-diff-v1'],
-    ['git log --stat -n 20', 'git-log-v1'],
+    ['git log -n 20', 'git-log-v1'],
+    ['git grep -n query', 'search-paths-v1'],
+    ['git ls-files', 'file-list-v1'],
     ['git status', 'git-status-v1'],
     ['pnpm exec tsc --noEmit', 'tsc-v1'],
     ['npx eslint src/', 'eslint-v1'],
@@ -1124,6 +1169,7 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     'git diff --stat',
     'git diff --name-only',
     'git log --oneline -n 10',
+    'git log --stat -n 20',
     'git log -p -n 2',
     'git log --format=%H',
     'git status -s',
@@ -1143,12 +1189,16 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     assert.equal(match.matched, false, `must bypass: ${cmd}`)
   }
 
-  // With terminal-clean-v1 enabled: chains/pipes/unlisted CLIs/job_output route to fallback, while file readers stay untouched!
+  // With terminal-clean-v1 enabled: chains/pipes/unlisted CLIs route to fallback, while file readers and job_output stay protected.
   const withGeneric = SUPPORTED_FILTERS.filter((id) => id !== 'json-toon-v1')
   assert.equal(matchCommandTemplate('pwsh', 'docker logs container-a', withGeneric).filter, 'terminal-clean-v1')
   assert.equal(matchCommandTemplate('pwsh', 'mvn test && echo done', withGeneric).filter, 'terminal-clean-v1')
   assert.equal(matchCommandTemplate('pwsh', 'pytest -q | Select-Object -Last 20', withGeneric).filter, 'terminal-clean-v1')
-  assert.equal(matchCommandTemplate('job_output', undefined, withGeneric).filter, 'terminal-clean-v1')
+  assert.deepEqual(matchCommandTemplate('job_output', undefined, withGeneric), {
+    matched: false,
+    reason: 'job-output-protected',
+    templateId: 'job_output:protected',
+  })
   assert.deepEqual(matchCommandTemplate('pwsh', 'cd app && pytest -q', withGeneric).filters, ['pytest-v1'])
   // With json-toon-v1 enabled: mcp__* and --json shell commands route to json-toon-v1, while file readers and read stay untouched!
   const withAll = [...SUPPORTED_FILTERS]
@@ -1171,6 +1221,10 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     'cd app && head -n 50 a.txt',
     'type foo.json',
     'cat data.json; echo done',
+    'xxd src/index.js',
+    'od -c src/index.js',
+    'diff src/a.js src/b.js',
+    'cut -d: -f1 src/index.js',
   ]) {
     assert.equal(isFileReadCommand(fileReadCmd), true, `should classify as file read: ${fileReadCmd}`)
     assert.equal(matchCommandTemplate('pwsh', fileReadCmd, withAll).matched, false, `must NEVER touch file reader: ${fileReadCmd}`)

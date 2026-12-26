@@ -74,6 +74,53 @@ jobs:
       - name: Test
         run: npm test
 
+  compactor-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install development dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install ripgrep on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+          rg --version
+          grep --version
+          git --version
+
+      - name: Install ripgrep on Windows
+        if: runner.os == 'Windows'
+        run: choco install ripgrep -y --no-progress
+
+      - name: Verify required CLIs on Windows
+        if: runner.os == 'Windows'
+        run: |
+          rg --version
+          pwsh --version
+          git --version
+
+      - name: Real CLI through DSH and WASM
+        env:
+          COMPACTOR_CLI_CI: '1'
+        run: node --test --test-timeout=60000 test/compactor-host.test.mjs
+
   # 宿主矩阵：同一份源码在每一代宿主的真实安装树上各跑一次全量。
   # 腿**只列宿主版本**：每腿的 cordis / loader / include / stepToolset 在
   # `scripts/host-presets.mjs` 里（唯一一份），`test/package-contract.test.mjs` 断言本

@@ -348,7 +348,7 @@ scripts/
 ### 9.3 已落地双层升级（Layer 1 语义层 + Layer 2 通用终端兜底）
 
 1. **Shell Layer 1 增强**：`lib/compactor/matcher.js` 支持零输出无害前置拆包（`cd`/`Set-Location`/`Push-Location`、`$env:K=...`/`export K=...`、编码首选项、Unix 行首 `KEY=VAL` 与尾部 `2>&1` + 唯一目标命令）；`lib/compactor/sidecar.js` 的 `prune()` 升级为节流（每 25 次写入或 60s）+ 单飞后台异步清理。
-2. **Shell Layer 2 兜底（`terminal-clean-v1`）**：第 13 个过滤器，覆盖所有未命中 Layer 1 的链式/管道/多行脚本、未枚举 CLI 与后台 `job_output`，并严格绕开文件读取命令（`Get-Content`/`cat`/`head`/`tail`/`sed`/`awk`/`type` 等）与 `read` 工具；仅执行客观净化（剥 ANSI、折叠 `\r` 进度覆盖、连续重复行 `[×N]`、超长 base64 折叠、合并多余空行与行尾空白）。当本次清洗 100% 无损（仅 ANSI/空白清理）时跳过旁存与召回提示行，实现零额外开销净省。
+2. **Shell Layer 2 兜底（`terminal-clean-v1`）**：第 13 个过滤器，覆盖所有未命中 Layer 1 的链式/管道/多行脚本与未枚举 CLI，并严格绕开文件读取命令（`Get-Content`/`cat`/`head`/`tail`/`sed`/`awk`/`type` 等）、可能读取源码的解释器包装与 `read` 工具；仅执行客观净化（剥 ANSI、折叠 `\r` 进度覆盖、连续重复行 `[×N]`、超长 base64 折叠、合并多余空行与行尾空白）。当本次清洗 100% 无损（仅 ANSI/空白清理）时跳过旁存与召回提示行，实现零额外开销净省。后台 `job_output` 自 [ADR 0026](adr/0026-output-compactor-evidence-and-rollout.md) 起改为完全保护、不改写：宿主在增量消费与 `finalizeContent` 阶段仍会追加或转换状态尾注，插件改写会破坏最终状态。
 
 ### 9.4 Phase 2 路线图：TOON 无损表格化（面向 MCP / API 均匀对象数组 JSON）
 
