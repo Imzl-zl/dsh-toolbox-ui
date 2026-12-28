@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "protocol": 1,
   "target": "wasm32-unknown-unknown",
-  "bytes": 347880,
-  "sha256": "1a53a382d82816d95558b74e4652c9bc9e505abfe6f0247fea23d67db90b0d35",
+  "bytes": 358351,
+  "sha256": "9a74ea02c80ca95e20987ff0514b66fabf3dfdc44627161132bc268a1e973903",
   "filters": [
     {
       "id": "pytest-v1",
@@ -111,7 +111,9 @@
       "defaultSelector": "file:<path>",
       "selectors": [
         "file:<path>",
+        "file:#<n>",
         "hunk:<path>:<n>",
+        "hunk:#<n>:<m>",
         "lines:<start>:<count>",
         "grep:<text>",
         "tail:<n>"

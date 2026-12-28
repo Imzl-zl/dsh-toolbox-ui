@@ -49,4 +49,4 @@ Status: accepted
 
 ## Later evolution
 
-[0026-output-compactor-evidence-and-rollout.md](0026-output-compactor-evidence-and-rollout.md) evolves this decision in the uncommitted v2.4.0 worktree: `output_recall` is registered only when an enabled lossy rule exists or unexpired sidecars still need recall (reversible and always-lossless rules register nothing), sidecars store a single copy (`version: 2`), `job_output` is fully protected, and two byte-reversible navigation filters join the registry. The rest of this record still applies.
+[ADR 0026](0026-output-compactor-evidence-and-rollout.md) extends this decision. The candidate protects `job_output`, stores one original display per v3 cache entry and reads older entries. With recall enabled, Active can register `output_recall` for potentially lossy rules. Active and Shadow can also retain it for earlier results. The planner checks availability for the current agent before a lossy replacement. See the [recovery review](../history/output-compactor-follow-up.md#spec).

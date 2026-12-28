@@ -62,7 +62,10 @@ test('an explicit project request without workspaceRegistry is a contextual erro
 
 test('workspaceRegistry.list failures and malformed data keep context and cause', async () => {
   const failure = new Error('registry storage failed')
-  const invalidResults = [undefined, null, {}, [{ path: 1 }], [null]]
+  const throwingShape = new Proxy({}, {
+    has() { throw new Error('shape descriptor failed') },
+  })
+  const invalidResults = [undefined, null, {}, [{ path: 1 }], [null], [throwingShape]]
   const contexts = [
     { get: () => ({ list: () => { throw failure } }) },
     ...invalidResults.map((result) => ({ get: () => ({ list: () => result }) })),

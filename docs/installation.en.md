@@ -7,32 +7,34 @@ This document distinguishes between a regular install and a local development in
 
 ## Requirements
 
-- DeepSeek Harness `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`; verified `0.3.0-rc.4`, `0.3.0-rc.5` (Cordis 4.2.1 / Loader 1.2.1), and `0.4.0-alpha.1` (Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3).
+- Version 2.4.0 accepts only these five DeepSeek Harness versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`.
 - An initialized `web` profile
 - Node.js and pnpm callable normally by DSH's plugin commands
 
-The plugin declares the DSH host API as `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` in both `peerDependencies` and `engines.dsh`; `@deepseek-ai/cordis` is `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0` and `@deepseek-ai/cordis-plugin-loader` is `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`. `0.3.0-rc.3` and earlier are **outside this version's window**; published historical releases remain available for those hosts.
+The plugin declares the DSH host API as `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1` in both `peerDependencies` and `engines.dsh`; `@deepseek-ai/cordis` is `=4.2.1 || =4.2.2-alpha.4 || =4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `=1.2.1 || =1.2.2-alpha.4 || =1.3.0`. `0.3.0-rc.3`, `0.4.0-alpha.1`, `0.4.0-beta.1`, `0.4.0-rc.2`, stable 0.4.0, and later patches are **outside admission**; published historical releases remain available for older hosts.
 
 Historical loader regression notes (`0.2.0` / `0.2.1` are a **past** window, unsupported since this release; both adaptations below are still in the code because they are the facts of that history):
 
 - **Startup-error propagation**: 1.0.3 throws from `Entry.update()` when `apply` fails, so `loader.create()` itself rejects; 1.0.6 only logs it, so `create()` always resolves and the error hangs off the fiber. The plugin waits on `fiber.await()` instead — otherwise adding a server that cannot connect would not roll the patch back.
 - **What a dispose writes**: 1.0.3's unload handler had an `_disposing` early-return guard; 1.0.6 dropped it, so `fiber.entry.parent.tree.write()` really runs — for an include-subtree entry that is `Include.write()`, which writes the base config together with **every remaining patch row**. The plugin marks the entry `disabled` before removing it (the only remaining early-return criterion in that handler); otherwise removing one server would bake its siblings' patch rows into `cordis.yml`.
 
-The development baseline tracks the current target host, `0.4.0-alpha.1`, and mirrors every peer dependency (plus a test-only `@deepseek-ai/dsh-typert-loader`, see [Design and Limitations](design.en.md#how-the-version-range-is-chosen-and-what-it-does-not-cover)); after upgrading DSH, run `pnpm install && npm test` to verify.
+The development baseline tracks `0.4.0-rc.1` (Cordis 4.3.0 / Loader·Include 1.3.0) and mirrors every peer dependency (plus a test-only `@deepseek-ai/dsh-typert-loader`, see [Design and Limitations](design.en.md#how-the-version-range-is-chosen-and-what-it-does-not-cover)); after upgrading DSH, run `pnpm install && npm test` to verify.
 
 ## Install
+
+> The npm and tag examples below install version 2.4.0. It includes the project MCP and skill discovery fixes for DSH `0.4.0-rc.1`, together with project isolation and write revalidation across all five supported hosts.
 
 Installing via npm is recommended: the `^2.x` range in the package lets a later `dsh plugin update` upgrade minor versions automatically.
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^2.3.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.0
 ```
 
 You can also pin a GitHub release tag (useful when you need to lock a specific version):
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.3.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.0
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -87,7 +89,7 @@ The behavior differs depending on the spec used at install time:
 
 | Install spec | Effect of `update` | How to cross versions |
 |---|---|---|
-| `dsh-toolbox-ui@^2.3.0` (npm, recommended) | Automatically upgrades to the latest minor version within `^2.x` | Already automatic |
+| `dsh-toolbox-ui@^2.4.0` (npm, recommended) | Automatically upgrades to the latest minor version within `^2.x` | Already automatic |
 | `github:...#v1.4.0` (tag) | Re-resolves the same tag, **does not move** | Switch to a new tag and `add` again: `... #<new tag>` |
 | `github:...#<commit>` | Same as above, pinned to the commit | `add` again with a new commit/tag |
 | `github:...#main` (branch) | Pulls the latest main | Already automatic; but not recommended for production (no release gate) |
@@ -135,9 +137,9 @@ git switch main && git pull --ff-only
 git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 ```
 
-After the tag is pushed, the release workflow reuses CI: its `pack` job builds one tgz, and generated-file checks, development-baseline tests, and the supported host matrix all consume that artifact. If any check fails, publishing does not start. Only `refs/tags/v*` can enter the publishing job; once CI passes, it verifies that the tag matches `package.json`, then runs `npm publish` (trusted publishing, no token needed) against that same downloaded tgz and creates the GitHub Release. Manually running the same workflow only validates it and never publishes.
+Pushing a version tag runs CI on that commit. The pack job builds one tgz. The three-platform CLI flow and five-host matrix download and unpack that same artifact, then run their real commands and complete test suites. Only after all checks pass and the tag matches `package.json` can the job run `npm publish` and `gh release create`. A manual run only verifies the candidate.
 
-Candidate verification packs one tgz once, records its SHA-256, and passes that **same file** to all three host legs (`node scripts/host-matrix.mjs --host <version> --artifact <tgz>`). Each leg checks the digest, loads the entry from that archive, and exercises real session search and tool calls; it never rewrites `package.json` per leg and packs again.
+Pack the candidate once, record its SHA-256 and pass the same file to all five hosts with `node scripts/host-matrix.mjs --host <version> --artifact <tgz>`. Through `DSH_RELEASE_PLUGIN_ROOT`, the matrix and three-platform CLI flow point real session, workspace, skill, Slim and Tool Search entry points at the unpacked artifact. Repository source is only test-driver code and is not used as a fallback when the artifact is missing files.
 
 The release channel is decided by the tag version, in exactly one place: a prerelease containing `-` (such as `2.0.0-rc.1`) publishes to npm's `next` and creates a GitHub pre-release; only a stable version without `-` goes to `latest` and creates a normal Release. `latest` previously served users still on 0.2.1 and earlier hosts through `1.16.4`, so a prerelease must never overwrite it.
 
@@ -151,7 +153,7 @@ Why this cannot be delegated to CI: the symptom of this class of failure is a **
 
 ### Do not bypass CI locally
 
-There is one standard release path: after the protected PR is merged into main, push a `vX.Y.Z` tag and let `release.yml` reuse CI on that commit, verify the version, and publish. `npm publish` does not run a build (the package already contains `lib/`, and there is no `prepare`/`prepublishOnly`), so a local publish can easily upload uncommitted input, code that did not pass the matrix, or files that do not match the tag. Even temporary maintainer credentials do not permit bypassing the required PR checks, the three-leg host matrix, and the tag/version match.
+There is one standard release path: after the protected PR is merged into main, push a `vX.Y.Z` tag and let `release.yml` reuse CI on that commit, verify the version, and publish. `npm publish` does not run a build (the package already contains `lib/`, and there is no `prepare`/`prepublishOnly`), so a local publish can easily upload uncommitted input, code that did not pass the matrix, or files that do not match the tag. Even temporary maintainer credentials do not permit bypassing the required PR checks, the five-host matrix, and the tag/version match.
 
 ## Uninstall
 

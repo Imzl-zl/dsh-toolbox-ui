@@ -219,6 +219,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
   // ctx 上没有 agent 属性）。命名 sessionAgent 而不是 agent，
   // 这样任何读 `agentCtx.agent` 的错读在替身里也拿不到东西。
   const ctxAgentObj = { id: 'a1', session: { header: { cwd: wsRoot } } }
+  const registeredWorkspaces = [{ path: wsRoot, title: 'ws' }]
   const agentCtx = {
     sessionAgent: ctxAgentObj,
     plugin(plugin, config) {
@@ -415,7 +416,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
       if (name === 'agents') return agentsService;
       if (name === 'tools') return ctx.tools;
       // 项目级写路径要求目标是已注册的工作区：真实宿主里这个项目就是被打开的那个。
-      if (name === 'workspaceRegistry') return { list: () => [{ path: wsRoot, title: 'ws' }] };
+      if (name === 'workspaceRegistry') return { list: () => registeredWorkspaces };
       return undefined;
     },
     // 与 cordis 一致：注销时监听器真的从表里消失（否则「卸载后不该再收到事件」这类断言是假的）。
@@ -441,6 +442,12 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
   const sessionDisposers = []
   const fixture = {
     wsRoot, agentCtx, agentsService, ctx, restrictCalls, mounts, effects, handlers, warns, errors, scopedTools, agentOwnTools, createdScopes,
+    registerWorkspace(path, title = 'registered') {
+      registeredWorkspaces.push({ path, title })
+    },
+    replaceWorkspaces(entries) {
+      registeredWorkspaces.splice(0, registeredWorkspaces.length, ...entries)
+    },
     statusHandles,
     globalSchemas,
     toolReads,
@@ -506,7 +513,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
 // 构造一个会话替身：tools.register 写入该会话的 own 层；effect(fn) 按 cordis 语义立即执行 fn，
 // 返回幂等 disposer。session.dispose() 依序跑掉本会话所有 effect 的 disposer 并等待它们的
 // teardown promise —— 等价于 cordis 销毁 agent scope 时做的事。
-function makeSession(fixture, id, effectSink = null) {
+function makeSession(fixture, id, effectSink = null, cwd = fixture.wsRoot) {
   const own = []
   let active = true
   // 契约如实：真实宿主里 setup 的第二个参数才是 agent
@@ -514,7 +521,7 @@ function makeSession(fixture, id, effectSink = null) {
   // 早年这里把 agent 挂在 ctx 上，于是 `agentCtx.agent` 这种错读在替身里“能跑”，
   // 却在真实宿主抛 `cannot get property "agent" without inject`，而 40+ 个用例全部假通过。
   // 因此替身把两者分开：ctx 用 session，agent 用 sessionAgent，调用方必须传两个参数。
-  const sessionAgent = { id, session: { header: { cwd: fixture.wsRoot } } }
+  const sessionAgent = { id, session: { header: { cwd } } }
   const session = {
     plugin: () => { throw new Error('会话不应直接挂 mcp-client') },
     tools: {
@@ -2077,6 +2084,74 @@ test('shared project connection: a config change reloads the shared connection i
   }
 })
 
+test('a moved workspace keeps the old session on its recorded cwd, mounts a new session at the new main directory, and revokes old-path writes', async (t) => {
+  const { installAgentRuntime: install } = await import('../lib/workspace-runtime.js')
+  const { McpManagerGateway } = await import('../lib/index.js')
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  const moved = await mkdtemp(join(tmpdir(), 'dsh-mcp-rt-moved-'))
+  t.after(async () => {
+    await fixture.cleanup()
+    await rm(moved, { recursive: true, force: true })
+  })
+  await mkdir(join(moved, '.dsh'), { recursive: true })
+  await writeFile(join(moved, '.dsh', 'mcp.json'), JSON.stringify({
+    mcpServers: { db: { command: 'psql-moved' } },
+    exclude: [],
+  }), null, 2)
+
+  install(fixture.ctx)
+  const oldSession = makeSession(fixture, 'old-session')
+  await (await fixture.agentsService.create({ setup: undefined })).setup(...spawn(oldSession))
+  await fixture.connectAll()
+  assert.deepEqual(fixture.ownToolNames(oldSession), ['mcp__db__x', 'mcp__db__y'])
+  assert.equal(fixture.mounts[0][1].command, 'psql')
+
+  fixture.replaceWorkspaces([{ path: moved, title: 'moved workspace' }])
+  const newSession = makeSession(fixture, 'new-session', null, moved)
+  await (await fixture.agentsService.create({ setup: undefined })).setup(...spawn(newSession))
+  await fixture.connectAll()
+
+  assert.equal(fixture.createdScopes.length, 2, 'new session must mount its new main directory without replacing the old session')
+  assert.equal(fixture.createdScopes[0].disposed, false)
+  assert.equal(fixture.mounts.at(-1)[1].command, 'psql-moved')
+  assert.deepEqual(fixture.ownToolNames(oldSession), ['mcp__db__x', 'mcp__db__y'])
+  assert.deepEqual(fixture.ownToolNames(newSession), ['mcp__db__x', 'mcp__db__y'])
+  assert.equal(oldSession.sessionAgent.session.header.cwd, fixture.wsRoot)
+  assert.equal(newSession.sessionAgent.session.header.cwd, moved)
+
+  const gateway = { ctx: fixture.ctx }
+  await assert.rejects(
+    McpManagerGateway.prototype.addWorkspaceServer.call(gateway, {
+      wsPath: fixture.wsRoot,
+      spec: { name: 'old-session-is-not-authorization', transport: 'stdio', command: 'node' },
+    }),
+    (error) => error?.code === 'WORKSPACE_NOT_REGISTERED',
+  )
+  await McpManagerGateway.prototype.addWorkspaceServer.call(gateway, {
+    wsPath: moved,
+    spec: { name: 'moved-write', transport: 'stdio', command: 'node' },
+  })
+})
+
+test('the final write transaction rechecks registry authorization after an earlier list snapshot', async () => {
+  const { withRegisteredWorkspaceWrite } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture()
+  try {
+    const configPath = join(fixture.wsRoot, '.dsh', 'mcp.json')
+    const before = await readFile(configPath, 'utf8')
+    await assert.rejects(
+      withRegisteredWorkspaceWrite(fixture.ctx, fixture.wsRoot, async (_config, writeConfig) => {
+        fixture.replaceWorkspaces([])
+        await writeConfig({ servers: [] })
+      }),
+      (error) => error?.code === 'WORKSPACE_NOT_REGISTERED',
+    )
+    assert.equal(await readFile(configPath, 'utf8'), before, 'revocation inside the transaction must prevent any file write')
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
 // ── 面板必须能枚举项目 MCP 的工具：它们注册在共享作用域层里，toolInventory 走的全局视图看不到。
 //    而且必须按 (wsPath, serverName) 精确定位：手工编辑 .dsh/mcp.json 能造出两个项目同名。 ──
 test('shared project connection: the panel enumerates project MCP tools by (wsPath, serverName)', async () => {
@@ -2094,7 +2169,15 @@ test('shared project connection: the panel enumerates project MCP tools by (wsPa
     assert.deepEqual(listed.tools.map((t) => t.name).sort(), ['mcp__db__x', 'mcp__db__y'])
     assert.equal(listed.ambiguous, false)
     // 另一个项目问同名 server：不能把本项目的工具列给它。
+    const other = fixture.wsRoot + '-other'
+    await mkdir(other)
+    fixture.registerWorkspace(other, 'other')
     assert.deepEqual((await listTools({ name: 'db', wsPath: fixture.wsRoot + '-other' })).tools, [], '跨项目同名不得串工具')
+    await assert.rejects(
+      listTools({ name: 'db', wsPath: fixture.wsRoot + '-unregistered' }),
+      (error) => error?.code === 'WORKSPACE_NOT_REGISTERED',
+      '未登记路径不能被当作空项目静默查询',
+    )
     // 全局 MCP 仍走原来的 toolInventory 通路（只传名字）。
     assert.deepEqual((await listTools({ name: 'github' })).tools.map((t) => t.name), ['mcp__github__a'])
   } finally {
@@ -2445,15 +2528,45 @@ test('a workspace registry failure is reported once instead of silently showing 
   try {
     const originalGet = fixture.ctx.get
     const unique = `registry down ${Date.now()}`
+    let failure = unique
     fixture.ctx.get = (name) => (name === 'workspaceRegistry'
-      ? { list() { throw new Error(unique) } }
+      ? { list() {
+          if (failure) throw new Error(failure)
+          return [{ path: fixture.wsRoot, title: 'ws' }]
+        } }
       : originalGet(name))
 
-    assert.deepEqual(await rt.listWorkspaceRecords(fixture.ctx), [])
-    assert.deepEqual(await rt.listWorkspaceRecords(fixture.ctx), [])
+    const first = await rt.listWorkspaceRecords(fixture.ctx)
+    assert.equal(first.ok, false)
+    assert.equal(first.error.retryable, true)
+    assert.equal(first.error.code, 'WORKSPACE_REGISTRY_READ_FAILED')
+    assert.deepEqual(first.records, [])
+    assert.deepEqual(first.paths, [])
+    assert.deepEqual(await rt.listWorkspaceRecords(fixture.ctx), first)
     const warnings = fixture.warns.filter((line) => line.includes('读取工作区注册表失败'))
     assert.equal(warnings.length, 1, '轮询会重复走到这里，同一故障只该打一条日志')
     assert.match(warnings[0], new RegExp(unique))
+
+    failure = ''
+    const recovered = await rt.listWorkspaceRecords(fixture.ctx)
+    assert.equal(recovered.ok, true)
+    assert.equal(recovered.records.length, 1)
+    assert.deepEqual(recovered.records[0], {
+      id: '',
+      title: 'ws',
+      path: recovered.paths[0],
+      key: `workspace-path:${recovered.paths[0]}#0`,
+      sourceShape: 'path',
+      sharedConfig: false,
+    })
+
+    failure = unique
+    assert.equal((await rt.listWorkspaceRecords(fixture.ctx)).ok, false)
+    assert.equal(
+      fixture.warns.filter((line) => line.includes('读取工作区注册表失败')).length,
+      2,
+      '恢复后再次故障必须重新告警，不能被旧告警键永久吞掉',
+    )
   } finally {
     await fixture.cleanup()
   }

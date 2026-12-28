@@ -147,7 +147,8 @@ test('技能面板的两个面各自成 hook，组件只留纯视图状态', () 
   }
   // 反向：两个 hook 都必须真的被调用。
   assert.ok(body.includes('useSkillsHub({ call, localeV })'), 'SkillsPanel 必须调用 useSkillsHub')
-  assert.ok(body.includes('useSkillsManage({ call, workspaces, onSummary, flash })'), 'SkillsPanel 必须调用 useSkillsManage')
+  assert.ok(body.includes('useSkillsManage({ call, workspaces, workspaceRevision, onSummary, flash })'),
+    'SkillsPanel 必须调用 useSkillsManage，并保留工作区 revision 的真实接线')
   // 剩下的 useState 只允许是**纯视图筛选/折叠**状态：它们没有 owner 问题，也不该被搬走
   //（搬进 hook 会让 hook 认识筛选语义，那是视图的事）。
   const states = [...body.matchAll(/const \[([A-Za-z]+), set[A-Za-z]+\] = useState\(/g)].map((match) => match[1])

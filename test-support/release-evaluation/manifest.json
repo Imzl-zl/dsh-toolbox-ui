@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-12-28",
+  "description": "Frozen independent release evaluation for v2.4.0 navigation compaction. Tasks and thresholds are fixed before candidate results are inspected.",
+  "baseline": {
+    "tag": "v2.3.0",
+    "commit": "5ccb9264cee65445dd418a1ecdd351fe1b5a6305",
+    "packageVersion": "2.3.0"
+  },
+  "candidate": {
+    "packageVersion": "2.4.0"
+  },
+  "host": {
+    "version": "0.4.0-rc.1"
+  },
+  "platforms": {
+    "win32": {
+      "shellTool": "pwsh",
+      "search": [
+        { "id": "rg:search", "templateId": "rg:search", "filter": "search-paths-v1" },
+        { "id": "git:grep", "templateId": "git:grep", "filter": "search-paths-v1" },
+        { "id": "pwsh:select-string", "templateId": "pwsh:select-string", "filter": "search-paths-v1" }
+      ],
+      "list": [
+        { "id": "git:ls-files", "templateId": "git:ls-files", "filter": "file-list-v1" },
+        { "id": "git:ls-tree", "templateId": "git:ls-tree", "filter": "file-list-v1" },
+        { "id": "rg:files", "templateId": "rg:files", "filter": "file-list-v1" }
+      ]
+    },
+    "linux": {
+      "shellTool": "bash",
+      "search": [
+        { "id": "rg:search", "templateId": "rg:search", "filter": "search-paths-v1" },
+        { "id": "git:grep", "templateId": "git:grep", "filter": "search-paths-v1" },
+        { "id": "grep:search", "templateId": "grep:search", "filter": "search-paths-v1" }
+      ],
+      "list": [
+        { "id": "git:ls-files", "templateId": "git:ls-files", "filter": "file-list-v1" },
+        { "id": "git:ls-tree", "templateId": "git:ls-tree", "filter": "file-list-v1" },
+        { "id": "rg:files", "templateId": "rg:files", "filter": "file-list-v1" }
+      ]
+    },
+    "darwin": {
+      "shellTool": "bash",
+      "search": [
+        { "id": "rg:search", "templateId": "rg:search", "filter": "search-paths-v1" },
+        { "id": "git:grep", "templateId": "git:grep", "filter": "search-paths-v1" },
+        { "id": "grep:search", "templateId": "grep:search", "filter": "search-paths-v1" }
+      ],
+      "list": [
+        { "id": "git:ls-files", "templateId": "git:ls-files", "filter": "file-list-v1" },
+        { "id": "git:ls-tree", "templateId": "git:ls-tree", "filter": "file-list-v1" },
+        { "id": "rg:files", "templateId": "rg:files", "filter": "file-list-v1" }
+      ]
+    }
+  },
+  "queries": [
+    { "id": "dominant", "role": "language-declaration" },
+    { "id": "sparse", "role": "sparse-todo", "pattern": "TODO" },
+    { "id": "absent", "role": "no-match", "pattern": "DSH_TOOLBOX_RELEASE_ABSENT_7F3A" }
+  ],
+  "projects": [
+    {
+      "id": "httpx",
+      "snapshotDirectory": "httpx",
+      "repository": "https://github.com/encode/httpx.git",
+      "tag": "0.28.1",
+      "commit": "26d48e0634e6ee9cdc0533996db289ce4b430177",
+      "license": "BSD-3-Clause",
+      "sourceRoot": "httpx",
+      "subdirectory": "httpx/_transports",
+      "language": "python",
+      "dominantPattern": "def "
+    },
+    {
+      "id": "client-golang",
+      "snapshotDirectory": "client_golang",
+      "repository": "https://github.com/prometheus/client_golang.git",
+      "tag": "v1.23.2",
+      "commit": "8179a560819f2c64ef6ade70e6ae4c73aecaca3c",
+      "license": "Apache-2.0",
+      "sourceRoot": "prometheus",
+      "subdirectory": "prometheus/testutil",
+      "language": "go",
+      "dominantPattern": "func "
+    },
+    {
+      "id": "zustand",
+      "snapshotDirectory": "zustand",
+      "repository": "https://github.com/pmndrs/zustand.git",
+      "tag": "v5.0.8",
+      "commit": "0ea8be27db13019819fc1c0492e5b672dd7b6f4b",
+      "license": "MIT",
+      "sourceRoot": "src",
+      "subdirectory": "src/middleware",
+      "language": "typescript",
+      "dominantPattern": "export "
+    }
+  ],
+  "thresholds": {
+    "overallIncrementalGain": 0.20,
+    "perPlatformIncrementalGain": 0.15,
+    "searchIncrementalGain": 0.10,
+    "listIncrementalGain": 0.10,
+    "minimumPositiveProjects": 2,
+    "hotPathP95AddedMs": 5,
+    "hotPathMaximumInputBytes": 65536,
+    "rtkRelativeCoverage": 0.70,
+    "rtkDesiredCoverage": 0.80,
+    "rtkMinimumDistinctComparableTasks": 30,
+    "rtkMinimumSuccessfulTasks": 10
+  },
+  "outputBudgetBytes": 262144,
+  "timeoutMs": 30000
+}

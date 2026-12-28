@@ -14,6 +14,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { mountRootInclude, readProfilePatches } from '@deepseek-ai/dsh-app-boot'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { pluginModuleUrl } from './plugin-under-test.mjs'
 
 export const TEST_TIMEOUT_MS = 60_000
 export const WAIT_MS = 20_000
@@ -146,7 +147,7 @@ export async function createLoaderHost(patchBody, { profileParent = tmpdir() } =
   if (!tools) throw new Error('ToolRuntime 未激活')
   ctx.provide('profileContext', profileContext)
   await mountRootInclude(ctx, baseConfig, readProfilePatches('dsh', profileContext))
-  const { McpManagerGateway } = await import('../lib/index.js')
+  const { McpManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
   await ctx.plugin(McpManagerGateway, {})
   return {
     ctx,

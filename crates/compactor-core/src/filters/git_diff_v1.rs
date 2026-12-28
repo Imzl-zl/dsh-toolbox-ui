@@ -48,13 +48,97 @@ fn is_lockfile_path(path: &str) -> bool {
     )
 }
 
+fn parse_quoted_git_token(input: &str, start: usize) -> Option<(String, usize)> {
+    let bytes = input.as_bytes();
+    if bytes.get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut index = start + 1;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => return String::from_utf8(out).ok().map(|path| (path, index + 1)),
+            b'\\' => {
+                index += 1;
+                let escaped = *bytes.get(index)?;
+                match escaped {
+                    b'\\' | b'"' => out.push(escaped),
+                    b't' => out.push(b'\t'),
+                    b'n' => out.push(b'\n'),
+                    b'r' => out.push(b'\r'),
+                    b'b' => out.push(8),
+                    b'f' => out.push(12),
+                    b'v' => out.push(11),
+                    b'0'..=b'7' => {
+                        let mut value = 0u32;
+                        let mut digits = 0usize;
+                        while digits < 3 && index < bytes.len() && matches!(bytes[index], b'0'..=b'7') {
+                            value = value * 8 + u32::from(bytes[index] - b'0');
+                            index += 1;
+                            digits += 1;
+                        }
+                        if value > 255 {
+                            return None;
+                        }
+                        out.push(value as u8);
+                        continue;
+                    }
+                    _ => return None,
+                }
+                index += 1;
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    None
+}
+
+fn parse_git_path_value(raw: &str) -> Option<String> {
+    if raw.starts_with('"') {
+        let (value, end) = parse_quoted_git_token(raw, 0)?;
+        return (end == raw.len()).then_some(value);
+    }
+    (!raw.is_empty()).then_some(raw.to_string())
+}
+
 fn parse_diff_git_path(line: &str) -> Option<String> {
     let rest = line.strip_prefix("diff --git ")?;
-    if let Some((_, right)) = rest.rsplit_once(" b/") {
-        let trimmed = right.trim().trim_matches('"');
-        if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
+    if rest.starts_with('"') {
+        let (old, old_end) = parse_quoted_git_token(rest, 0)?;
+        if rest.as_bytes().get(old_end) != Some(&b' ') {
+            return None;
         }
+        let (new, new_end) = parse_quoted_git_token(rest, old_end + 1)?;
+        if new_end != rest.len() || !old.starts_with("a/") || !new.starts_with("b/") {
+            return None;
+        }
+        return Some(new[2..].to_string());
+    }
+
+    let rest = rest.strip_prefix("a/")?;
+    let mut candidates = Vec::new();
+    let mut search_from = 0usize;
+    while let Some(relative) = rest[search_from..].find(" b/") {
+        let split = search_from + relative;
+        let left = &rest[..split];
+        let right = &rest[split + 3..];
+        if !left.is_empty() && !right.is_empty() {
+            candidates.push((left, right));
+        }
+        search_from = split + 1;
+    }
+    let equal: Vec<&str> = candidates
+        .iter()
+        .filter_map(|(left, right)| (left == right).then_some(*left))
+        .collect();
+    if equal.len() == 1 {
+        return Some(equal[0].to_string());
+    }
+    if candidates.len() == 1 {
+        return Some(candidates[0].1.to_string());
     }
     None
 }
@@ -127,9 +211,9 @@ fn parse_diff_files<'a>(lines: &[&'a str]) -> Option<Vec<DiffFile<'a>>> {
         } else if line.starts_with("deleted file mode ") {
             file.status = "deleted".to_string();
         } else if let Some(from) = line.strip_prefix("rename from ") {
-            rename_from = Some(from.trim().to_string());
+            rename_from = Some(parse_git_path_value(from)?);
         } else if let Some(to) = line.strip_prefix("rename to ") {
-            let to_str = to.trim().to_string();
+            let to_str = parse_git_path_value(to)?;
             file.path = to_str.clone();
             file.is_lockfile = is_lockfile_path(&file.path);
             if let Some(from) = rename_from.take() {
@@ -139,6 +223,8 @@ fn parse_diff_files<'a>(lines: &[&'a str]) -> Option<Vec<DiffFile<'a>>> {
             }
         } else if line.starts_with("Binary files ") || line == "GIT binary patch" {
             file.is_binary = true;
+        } else if line.starts_with("copy from ") || line.starts_with("copy to ") {
+            return None;
         }
     }
 
@@ -150,7 +236,7 @@ fn parse_diff_files<'a>(lines: &[&'a str]) -> Option<Vec<DiffFile<'a>>> {
     if files.is_empty() { None } else { Some(files) }
 }
 
-fn render_compact_hunk(out: &mut String, file_path: &str, hunk_index: usize, hunk: &DiffHunk<'_>) -> usize {
+fn render_compact_hunk(out: &mut String, file_index: usize, hunk_index: usize, hunk: &DiffHunk<'_>) -> usize {
     out.push_str(hunk.header);
     out.push('\n');
 
@@ -161,7 +247,7 @@ fn render_compact_hunk(out: &mut String, file_path: &str, hunk_index: usize, hun
         }
         let omitted = hunk.lines.len() - LONG_HUNK_HEAD_LINES - LONG_HUNK_TAIL_LINES;
         out.push_str(&format!(
-            "... ({omitted} lines omitted in hunk #{hunk_index}, +{}/-{}; recall: hunk:{file_path}:{hunk_index})\n",
+            "... ({omitted} lines omitted in hunk #{hunk_index}, +{}/-{}; recall: hunk:#{file_index}:{hunk_index})\n",
             hunk.added, hunk.removed
         ));
         for &line in &hunk.lines[hunk.lines.len() - LONG_HUNK_TAIL_LINES..] {
@@ -234,21 +320,26 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
     let mut total_omitted = 0usize;
     let mut lockfiles_folded = 0usize;
     let mut file_paths = Vec::with_capacity(files.len());
+    let mut first_loss_selector: Option<String> = None;
 
-    for file in &files {
+    for (file_offset, file) in files.iter().enumerate() {
+        let file_index = file_offset + 1;
         file_paths.push(file.path.clone());
         if file.is_lockfile {
             lockfiles_folded += 1;
             let hunk_lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
             total_omitted += hunk_lines;
+            if hunk_lines > 0 && first_loss_selector.is_none() {
+                first_loss_selector = Some(format!("file:#{file_index}"));
+            }
             out.push_str(&format!(
-                "--- {} [lockfile, {}]: +{}/-{}, {} hunks (folded; recall: file:{})\n",
+                "--- {} [lockfile, {}]: +{}/-{}, {} hunks (folded; recall: file:#{})\n",
                 file.path,
                 file.status,
                 file.added,
                 file.removed,
                 file.hunks.len(),
-                file.path
+                file_index
             ));
             continue;
         }
@@ -265,20 +356,19 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
             file.hunks.len()
         ));
         for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
-            total_omitted += render_compact_hunk(&mut out, &file.path, hunk_idx + 1, hunk);
+            let omitted = render_compact_hunk(&mut out, file_index, hunk_idx + 1, hunk);
+            total_omitted += omitted;
+            if omitted > 0 && first_loss_selector.is_none() {
+                first_loss_selector = Some(format!("hunk:#{file_index}:{}", hunk_idx + 1));
+            }
         }
     }
 
-    let selector_hint = if lockfiles_folded > 0 {
-        "file:<path>"
-    } else {
-        "hunk:<path>:<n>"
-    };
     let losses = if total_omitted > 0 {
         vec![LossItem {
             kind: "diff-context-and-lockfiles".to_string(),
             count: total_omitted,
-            selector_hint: selector_hint.to_string(),
+            selector_hint: first_loss_selector.unwrap_or_else(|| "lines:1:120".to_string()),
         }]
     } else {
         Vec::new()
@@ -361,7 +451,28 @@ index 111..222 100644\n\
         assert!(out.contains("pnpm-lock.yaml [lockfile, modified]: +40/-40, 1 hunks"));
         assert!(out.contains("src/core.ts [modified]: +35/-0, 1 hunks"));
         assert!(out.contains("@@ -10,5 +10,35 @@ export function run() {"));
-        assert!(out.contains("recall: hunk:src/core.ts:1"));
+        assert!(out.contains("recall: hunk:#2:1"));
         assert!(out.len() < raw.len());
+    }
+
+    #[test]
+    fn keeps_copy_detection_metadata_instead_of_mislabelling_the_target() {
+        let mut raw = String::from(
+            "diff --git a/src/source.txt b/src/copy.txt\n\
+             similarity index 71%\n\
+             copy from src/source.txt\n\
+             copy to src/copy.txt\n\
+             index aaa..bbb 100644\n\
+             --- a/src/source.txt\n\
+             +++ b/src/copy.txt\n\
+             @@ -1,60 +1,60 @@\n",
+        );
+        for i in 0..60 {
+            raw.push_str(&format!("-source line {i} {}\n+copy line {i} {}\n", "a".repeat(24), "b".repeat(24)));
+        }
+        assert!(raw.len() > super::SMALL_DIFF_KEEP_THRESHOLD);
+        let res = apply(&req(&raw));
+        assert_eq!(res.decision, Decision::Keep);
+        assert_eq!(res.diagnostics, vec!["not-unified-git-diff"]);
     }
 }

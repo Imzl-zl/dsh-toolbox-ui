@@ -10,14 +10,14 @@
 // 用法：
 //   node scripts/host-matrix.mjs --host 0.3.0-rc.4
 //   node scripts/host-matrix.mjs --host 0.3.0-rc.5 --dir D:/tmp/matrix-rc5 --no-install
-//   node scripts/host-matrix.mjs --host 0.4.0-alpha.1 --keep        # 保留安装树（排障用）
+//   node scripts/host-matrix.mjs --host 0.4.0-rc.1 --keep           # 保留安装树（排障用）
 //   node scripts/host-matrix.mjs --host 0.3.0-rc.5 --artifact ./dsh-toolbox-ui-2.1.0.tgz
 //
 // 不传 --dir 时每次用 mkdtemp 创建独占临时树，仅成功后清理本次创建且归属校验通过的叶目录。
 // --dir 指向的外部目录始终保留；非空目录只有在带匹配归属标记、同一宿主组合且已有真实
 // node_modules 时，才允许用 --no-install 复用。缺少标记或组合不符时拒绝接管。
 // --artifact 把同一个 tgz 解包到该腿并注入 DSH_RELEASE_ARTIFACT* / DSH_RELEASE_PLUGIN_ROOT，
-// 供制品入口与真实会话用例逐腿加载；三腿必须传同一文件，绝不按腿重新打包。
+// 供制品入口与真实会话用例逐腿加载；五腿必须传同一文件，绝不按腿重新打包。
 import { createHash } from 'node:crypto'
 import { cp, lstat, readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -70,7 +70,7 @@ function run(command, args, options = {}) {
 const args = parseArgs(process.argv.slice(2))
 async function main() {
   const host = args.host
-  if (!host) throw new Error('必须给 --host <版本>（例如 0.3.0-rc.4、0.3.0-rc.5 或 0.4.0-alpha.1）')
+  if (!host) throw new Error('必须给 --host <版本>（例如 0.3.0-rc.4、0.4.0-alpha.2 或 0.4.0-rc.1）')
   const preset = HOSTS[host]
   if (!preset) throw new Error(`未知宿主版本 ${host}；已知：${Object.keys(HOSTS).join(' / ')}`)
   const cordis = args.cordis ?? preset.cordis

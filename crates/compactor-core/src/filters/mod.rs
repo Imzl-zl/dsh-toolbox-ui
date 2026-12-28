@@ -64,7 +64,15 @@ pub const SUPPORTED_FILTERS: &[&str] = &[
 ];
 
 const TEST_SELECTORS: &[&str] = &["test:<name>", "lines:<start>:<count>", "grep:<text>", "tail:<n>"];
-const DIFF_SELECTORS: &[&str] = &["file:<path>", "hunk:<path>:<n>", "lines:<start>:<count>", "grep:<text>", "tail:<n>"];
+const DIFF_SELECTORS: &[&str] = &[
+    "file:<path>",
+    "file:#<n>",
+    "hunk:<path>:<n>",
+    "hunk:#<n>:<m>",
+    "lines:<start>:<count>",
+    "grep:<text>",
+    "tail:<n>",
+];
 const LOG_SELECTORS: &[&str] = &["commit:<hash>", "lines:<start>:<count>", "grep:<text>", "tail:<n>"];
 const STATUS_SELECTORS: &[&str] = &["lines:<start>:<count>", "grep:<text>", "tail:<n>"];
 const DIAG_SELECTORS: &[&str] = &["file:<path>", "lines:<start>:<count>", "grep:<text>", "tail:<n>"];

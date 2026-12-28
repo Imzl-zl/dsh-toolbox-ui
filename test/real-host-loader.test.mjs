@@ -5,9 +5,7 @@ import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { DEFAULTS } from '../lib/tool-search-runtime.js'
-import { readToolSearchSettingsFromPatch } from '../lib/tool-search-settings.js'
-import { readManagedMcpServers } from '../lib/mcp-config.js'
+import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
 import {
   createLoaderHost,
   FIXTURE_SERVER,
@@ -17,6 +15,10 @@ import {
   waitFor,
 } from '../test-support/loader-host.mjs'
 import { toolList, toolNames, toolNamed } from '../test-support/tool-read.mjs'
+
+const { DEFAULTS } = await import(pluginModuleUrl('lib/tool-search-runtime.js'))
+const { readToolSearchSettingsFromPatch } = await import(pluginModuleUrl('lib/tool-search-settings.js'))
+const { readManagedMcpServers } = await import(pluginModuleUrl('lib/mcp-config.js'))
 
 // 这一组用例打的是 **O1 的生产形状**：真 cordis Context + 真 Loader + **官方 mountRootInclude**
 // 挂的根 Include + 真 ToolRuntime + 真 mcp-client 连**真 stdio 子进程**。

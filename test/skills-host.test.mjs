@@ -22,12 +22,14 @@ import { mkdtemp, mkdir, readdir, readFile, writeFile, rm, symlink } from 'node:
 import { existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { SkillsManagerGateway } from '../lib/index.js'
-import { listSkillViews, skillRowKey } from '../lib/skills-registry.js'
-import { diagnoseSkill } from '../lib/skills-frontmatter.js'
+import { pathToFileURL } from 'node:url'
+import { pluginModuleUrl, pluginRoot } from '../test-support/plugin-under-test.mjs'
 
-const hostIndex = readFileSync(fileURLToPath(new URL('../lib/index.js', import.meta.url)), 'utf8')
+const { SkillsManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
+const { listSkillViews, skillRowKey } = await import(pluginModuleUrl('lib/skills-registry.js'))
+const { diagnoseSkill } = await import(pluginModuleUrl('lib/skills-frontmatter.js'))
+
+const hostIndex = readFileSync(join(pluginRoot, 'lib', 'index.js'), 'utf8')
 
 // 真 watcher 的用例要等宿主的文件事件（stabilityThreshold 200ms）+ 重扫，60s 是硬上限：
 // 它是「卡死」的兜底，不是期望耗时（实测这几条都在 1s 内收敛）。
@@ -39,7 +41,7 @@ test('MCP panel still activates on a real cordis Context when skills is absent',
   // 还会表现为「静默失效」。这里用真 cordis Context 装载两个 gateway，在**不提供 skills**
   // 的环境里确认 mcpManager 照常激活——那正是这条约束要保住的东西。
   const { Context } = await import('@deepseek-ai/cordis')
-  const { McpManagerGateway } = await import('../lib/index.js')
+  const { McpManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
   const root = await mkdtemp(join(tmpdir(), 'dsh-inject-'))
   const patch = join(root, 'cordis.patch.yml')
   await writeFile(patch, '[]\n')
@@ -160,6 +162,42 @@ test('the skills Host Remote writes only to registered canonical project targets
   await assert.rejects(importSkill(request(unregistered)), /registered workspace/)
 })
 
+test('project skill listing authorizes once before the first host query and reuses that snapshot for targets', async (t) => {
+  const project = await mkdtemp(join(tmpdir(), 'dsh-skill-snapshot-'))
+  t.after(() => rm(project, { recursive: true, force: true }))
+  let registryReads = 0
+  let skillQueries = 0
+  const ctx = {
+    loader: { entries: () => [] },
+    get(name) {
+      if (name === 'workspaceRegistry') {
+        return {
+          list() {
+            registryReads += 1
+            assert.equal(skillQueries, 0, 'the project target must be authorized before the first host skill query')
+            return [{ id: 'snapshot-project', title: 'Snapshot', path: project }]
+          },
+        }
+      }
+      if (name === 'skills') {
+        return {
+          async list() {
+            skillQueries += 1
+            assert.equal(registryReads, 1, 'listing and target projection must share the already authorized snapshot')
+            return []
+          },
+        }
+      }
+      return undefined
+    },
+  }
+
+  const listed = await SkillsManagerGateway.prototype.list.call({ ctx }, { workspaces: [project] })
+  assert.deepEqual(listed.skills, [])
+  assert.equal(registryReads, 1, 'the registry must be read exactly once for both the list and target projection')
+  assert.ok(skillQueries > 0, 'the real host skills catalog must actually be queried')
+})
+
 /** 造一个只提供 skills 服务的宿主替身。 */
 function skillsHost(ctx = {}) {
   return { ...ctx, get: (name) => (name === 'skills' ? ctx.skills : ctx[name]) }
@@ -171,7 +209,7 @@ test('mounting the plugin exposes the skills service without a second patch entr
   // 只导出类而没挂载，生产里 skillsManager 就永远不存在（面板「技能服务未连接」）。
   // 这条走真实装载路径：只 mount 默认导出（= McpManagerGateway，与 patch 里那个 name 对应）。
   const { Context } = await import('@deepseek-ai/cordis')
-  const pluginDefault = (await import('../lib/index.js')).default
+  const pluginDefault = (await import(pluginModuleUrl('lib/index.js'))).default
   const root = await mkdtemp(join(tmpdir(), 'dsh-mount-'))
   const patch = join(root, 'cordis.patch.yml')
   const ctx = new Context()
@@ -405,13 +443,13 @@ test('no second cordis.patch.yml entry was added for the skills service', () => 
   // ⚠️ 必须数**条目总数**，不能只数某个特定 id——首版只断言 `id: mcp-manager-ui` 出现 1 次，
   // 于是「新增一条别的 id 的条目」照样通过（变异测试抓到）。真正的约束是
   // 「不得为 skills 新增 patch 条目」，与那条新条目叫什么名字无关。
-  const patch = readFileSync(fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)), 'utf8')
+  const patch = readFileSync(join(pluginRoot, 'cordis.patch.yml'), 'utf8')
   const ids = [...patch.matchAll(/^\s*-\s*id:\s*(\S+)/gm)].map((match) => match[1])
   assert.deepEqual(ids, ['mcp-manager-ui'],
     `cordis.patch.yml 必须恰好只有一条挂载条目，实际：${JSON.stringify(ids)}`)
   // 名字也只能出现一次（内容层面）。
   // 挂载名等于包名——从 package.json 推导，改名只发生在一个地方。
-  const packageName = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).name
+  const packageName = JSON.parse(readFileSync(join(pluginRoot, 'package.json'), 'utf8')).name
   assert.equal((patch.match(new RegExp('name: ' + packageName, 'g')) ?? []).length, 1)
 })
 
@@ -1117,7 +1155,7 @@ test('the three mutating RPCs take effect in the running host, not only on disk'
   const { Context } = await import('@deepseek-ai/cordis')
   const { SkillRegistry, isModelInvocable, isUserInvocable } = await import('@deepseek-ai/dsh-skill')
   const fsProvider = await import('@deepseek-ai/dsh-skill-filesystem')
-  const { SkillsManagerGateway } = await import('../lib/index.js')
+  const { SkillsManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
 
   const base = await mkdtemp(join(tmpdir(), 'dsh-runtime-effect-'))
   const agentsHome = join(base, 'agents-home')

@@ -28,4 +28,4 @@ Status: implemented
 - 收益：任何未见工具名/owner/描述版本无需加入白名单或配置即可走同一规则；预算足够的改名库存用途等价、首句等长改义更新、生效scope与完整索引/schema均经独立回归验证。旧五种真实说明按此通用规则仍能显示五项，正文788字符；这是样例结构数，不是全用户预算效果或token收益。
 - 代价：ICU只提供文本边界，不理解purpose；例如Dr. Adams可以误分成Dr.。首句引用不保证完整语义或后文限定；160/240与800、长标签和有限MCP例可能漏显，且没有任何固定核心优先保证。未示不能推断不可用，模型仍应搜索完整schema。
 - 信任边界：description只是当前发布方声明；JSON字面量和interpolate:false不是语义注入安全或权限证明。真实调用契约和用户限制仍是原schema/guard的责任。
-- 验证边界：[独立通用回归](<../../test/tool-discovery-generic-hints.test.mjs>)与[真实宿主回归](<../../test/tool-search-capability-cues.test.mjs>)所在本批取得同68项正确RED/冻结独立GREEN；本地全量1251测试/1218pass/33原legacy skip/0fail，57 RPC与11分片9625行client只读check。原始实验日志仅在本地保留，发布前验证另行执行。本批无新增模型请求或用户MCP连接，不能宣称泛化模型任务质量/工具采纳率提高。
+- 验证边界：[独立通用回归](<../../test/tool-discovery-generic-hints.test.mjs>)与[真实宿主回归（删除前的历史文件）](https://github.com/Imzl-zl/dsh-toolbox-ui/blob/088a136aa7df6e2d686d0b9f5cff13fa9f4f3339/test/tool-search-capability-cues.test.mjs)所在本批取得同68项正确RED/冻结独立GREEN；本地全量1251测试/1218pass/33原legacy skip/0fail，57 RPC与11分片9625行client只读check。原始实验日志仅在本地保留，发布前验证另行执行。本批无新增模型请求或用户MCP连接，不能宣称泛化模型任务质量/工具采纳率提高。

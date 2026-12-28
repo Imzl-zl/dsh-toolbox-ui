@@ -17,6 +17,8 @@ const toolPrefix = `mcp__${SERVER_NAME}__`
 async function createScopeFixture(t, globalTools) {
   const host = await createLoaderHost('[]\n')
   t.after(() => host.cleanup())
+  const registered = []
+  host.ctx.provide('workspaceRegistry', { list: () => registered })
 
   const server = join(host.root, 'global-server.mjs')
   // 空集也来自一次成功握手的真实 tools/list；disabled 行不会进入 live loader，
@@ -67,14 +69,15 @@ async function createScopeFixture(t, globalTools) {
     assert.notDeepEqual(project, global, '前置：项目工具集与全局工具集必须可区分')
     workspaces.push(wsPath)
     expected.push(project)
+    registered.push({ id: `scope-${suffix}`, title: `Scope ${suffix}`, path: canonical })
   }
   assert.notDeepEqual(expected[0], expected[1], '前置：两个项目的同名服务器必须提供不同工具')
-  return { host, global, workspaces, expected }
+  return { host, global, workspaces, expected, registered }
 }
 
 for (const globalTools of [true, false]) {
   test(`tools(payload): 项目作用域不被全局${globalTools ? '非空' : '空'}同名条目抢答`, { timeout: TEST_TIMEOUT_MS }, async t => {
-    const { host, global, workspaces, expected } = await createScopeFixture(t, globalTools)
+    const { host, global, workspaces, expected, registered } = await createScopeFixture(t, globalTools)
     const listTools = payload => McpManagerGateway.prototype.tools.call(host.manager, payload)
 
     for (let index = 0; index < workspaces.length; index += 1) {
@@ -87,9 +90,18 @@ for (const globalTools of [true, false]) {
     await t.test('未挂载项目不得回退到同名全局工具或另一个项目', async () => {
       const wsPath = join(host.root, 'workspace-unmounted')
       await mkdir(wsPath)
+      registered.push({ id: 'scope-unmounted', title: 'Unmounted', path: canonicalWorkspacePath(wsPath) })
       const result = await listTools({ name: SERVER_NAME, wsPath })
       assert.deepEqual(result.tools, [])
       assert.equal(result.ambiguous, false)
+    })
+    await t.test('未登记项目必须先被拒绝，不得把显式查询降级成空集', async () => {
+      const wsPath = join(host.root, 'workspace-unregistered')
+      await mkdir(wsPath)
+      await assert.rejects(() => listTools({ name: SERVER_NAME, wsPath }), (error) => {
+        assert.equal(error?.code, 'WORKSPACE_NOT_REGISTERED')
+        return true
+      })
     })
     await t.test('不传 wsPath 保留全局工具集，包括全局空集', async () => {
       const result = await listTools({ name: SERVER_NAME })

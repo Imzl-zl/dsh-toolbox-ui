@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
+import { DSH_PEER_PACKAGES, DSH_PEER_RANGE } from '../scripts/host-presets.mjs'
 import { extractNpmTarball, readNpmTarballArchive } from '../scripts/npm-tarball.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -14,20 +15,8 @@ const projectRoot = new URL('..', import.meta.url)
 // 版本号只有一处真源（package.json）：这里断言的是"打包产物带着**仓库当前**的版本"，
 // 而不是"等于某个写死的字符串"。写死过一次，bump 版本时就变成第三个真源。
 const projectManifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-const dshHostPackages = [
-  '@deepseek-ai/dsh-agent',
-  '@deepseek-ai/dsh-agent-loop',
-  '@deepseek-ai/dsh-app-boot',
-  '@deepseek-ai/dsh-atomic-write',
-  '@deepseek-ai/dsh-mcp-client',
-  '@deepseek-ai/dsh-scope',
-  '@deepseek-ai/dsh-skill',
-  '@deepseek-ai/dsh-home-paths',
-  '@deepseek-ai/dsh-tools',
-  '@deepseek-ai/dsh-typert-protocol',
-]
-// 支持窗口：DSH 0.3.0-rc.4 起并显式覆盖 0.4.0-alpha.1（与 package-contract 的窗口常量同义）。
-const COMPAT_WINDOW = '>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0'
+const dshHostPackages = [...DSH_PEER_PACKAGES]
+const COMPAT_WINDOW = DSH_PEER_RANGE
 
 async function npmPack(packDir) {
   const cwd = fileURLToPath(projectRoot)
@@ -102,6 +91,7 @@ test('packed artifact resolves required DSH peers from the host fallback', async
     // 它们，说明 files 字段被人放宽了，顺带会把开发期才需要的依赖关系带进用户环境。
     assert.equal(paths.some((path) => path.startsWith('package/scripts/')), false, 'scripts/ 不得随包发布')
     assert.equal(paths.some((path) => path.startsWith('package/test/')), false, 'test/ 不得随包发布')
+    assert.equal(paths.some((path) => path.startsWith('package/test-support/')), false, '测试支持与评测夹具不得随包发布')
     // 客户端分片是**构建输入**（源），随包发布的只有拼好的单文件产物：
     // 两份都进 tarball 等于让使用者同时看到"哪份是真的"这个问题。
     assert.equal(paths.some((path) => path.startsWith('package/lib/client/')), false, 'lib/client/ 分片不得随包发布')
@@ -109,6 +99,11 @@ test('packed artifact resolves required DSH peers from the host fallback', async
     // 输出精简的预编译 WASM 与校验清单必须随包发布，而 Rust 源码与 target 构建产物不得进 tarball。
     assert.ok(paths.includes('package/lib/compactor/core.wasm'), 'lib/compactor/core.wasm 必须在包里')
     assert.ok(paths.includes('package/lib/compactor/core.wasm.json'), 'lib/compactor/core.wasm.json 必须在包里')
+    assert.ok(paths.includes('package/lib/compactor/evaluation.js'), '会话评估模块必须在包里')
+    const packedTypert = await readFile(join(packageRoot, 'lib', 'typert.js'), 'utf8')
+    const packedClient = await readFile(join(packageRoot, 'lib', 'client.js'), 'utf8')
+    assert.match(packedTypert, /inv\('outputCompactor', 'startEvaluation'/, '宿主契约必须随包提供会话评估入口')
+    assert.match(packedClient, /outputCompactor\/startEvaluation/, '客户端描述符必须随包提供会话评估入口')
     assert.equal(paths.some((path) => path.startsWith('package/crates/')), false, 'crates/ 不得随包发布')
 
     const hostModules = join(root, 'profiles', 'node_modules')
@@ -126,6 +121,61 @@ test('packed artifact resolves required DSH peers from the host fallback', async
 
     const entry = await import(`${pathToFileURL(join(packageRoot, 'lib', 'index.js')).href}?artifact`)
     assert.equal(typeof entry.default, 'function')
+
+    const downloadDir = join(root, 'download')
+    await mkdir(downloadDir)
+    const downloadArtifact = join(downloadDir, archivePath.split(/[\\/]/).at(-1))
+    await copyFile(archivePath, downloadArtifact)
+    const artifactDigest = createHash('sha256').update(await readFile(downloadArtifact)).digest('hex')
+    await writeFile(join(downloadDir, 'SHA256SUMS'), `${artifactDigest}  ${downloadArtifact.split(/[\\/]/).at(-1)}\n`)
+    const githubEnv = join(root, 'github.env')
+    const prepared = spawnSync(process.execPath, [
+      join(fileURLToPath(projectRoot), 'scripts', 'prepare-release-artifact.mjs'),
+      '--input', downloadDir,
+      '--extract', join(root, 'prepared-package'),
+    ], {
+      cwd: fileURLToPath(projectRoot),
+      env: { ...process.env, GITHUB_ENV: githubEnv },
+      encoding: 'utf8',
+      timeout: 30_000,
+    })
+    assert.equal(prepared.status, 0, prepared.stderr)
+    const preparedEnv = await readFile(githubEnv, 'utf8')
+    assert.match(preparedEnv, new RegExp(`DSH_RELEASE_ARTIFACT_SHA256=${artifactDigest}`))
+    assert.match(preparedEnv, /DSH_RELEASE_PLUGIN_ROOT=/)
+    await writeFile(join(downloadDir, 'SHA256SUMS'), `${'0'.repeat(64)}  ${downloadArtifact.split(/[\\/]/).at(-1)}\n`)
+    const mismatched = spawnSync(process.execPath, [
+      join(fileURLToPath(projectRoot), 'scripts', 'prepare-release-artifact.mjs'),
+      '--input', downloadDir,
+      '--extract', join(root, 'mismatched-package'),
+    ], {
+      cwd: fileURLToPath(projectRoot),
+      env: { ...process.env, GITHUB_ENV: '' },
+      encoding: 'utf8',
+      timeout: 30_000,
+    })
+    assert.notEqual(mismatched.status, 0, 'a changed release artifact must fail before extraction')
+    assert.match(mismatched.stderr, /digest mismatch/i)
+
+    // Reverse check: an unpacked artifact missing its entry must fail at that
+    // isolated root instead of silently loading the repository source tree.
+    const missingRoot = join(root, 'missing-package')
+    await extractNpmTarball(archivePath, missingRoot)
+    await rm(join(missingRoot, 'lib', 'index.js'))
+    const helperUrl = pathToFileURL(join(fileURLToPath(projectRoot), 'test-support', 'plugin-under-test.mjs')).href
+    const probe = spawnSync(process.execPath, [
+      '--input-type=module',
+      '--eval',
+      `import { pluginModuleUrl } from ${JSON.stringify(helperUrl)}; await import(pluginModuleUrl('lib/index.js'))`,
+    ], {
+      cwd: fileURLToPath(projectRoot),
+      env: { ...process.env, DSH_RELEASE_PLUGIN_ROOT: missingRoot },
+      encoding: 'utf8',
+      timeout: 30_000,
+    })
+    assert.notEqual(probe.status, 0, 'the artifact loader must not fall back to checkout sources')
+    assert.match(probe.stderr, /ERR_MODULE_NOT_FOUND|Cannot find module/)
+    assert.match(probe.stderr, /missing-package[\\/]lib[\\/]index\.js/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

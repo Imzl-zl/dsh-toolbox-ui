@@ -7,7 +7,9 @@ import { createRequire } from 'node:module'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import { installAgentRuntime } from '../lib/workspace-runtime.js'
+import { pluginModuleUrl } from './plugin-under-test.mjs'
+
+const { installAgentRuntime } = await import(pluginModuleUrl('lib/workspace-runtime.js'))
 
 const require = createRequire(import.meta.url)
 const checkout = dirname(dirname(fileURLToPath(import.meta.url)))

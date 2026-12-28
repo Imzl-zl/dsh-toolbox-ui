@@ -41,7 +41,7 @@ const exportMarker = 'exports.inject = pluginInject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
   `${exportMarker}
-exports.__chrome = { McpTab, McpMarketView, SkillInstallModal, Btn, ServerList, ServerDetailPane, WorkspaceExportModal, SkillsPanel, ServerDetail, SkillDetail, Notice, DropMenu, ICONS, connectionAnomalyOf, connectionDiagText, base64FromBytes, skillImportPayloadOf, importSkillFile, recentLogLines, mcpStatsText, skillStatsText, sortServers, sortSkills, skillScopeTabs, skillGroups, skillGroupKey, skillScopeOptions, skillTargetOptions, classifyHubError, catalogForScope, SORT_KEYS, deferAllState, setLocaleActiveForTest: (value) => { localeActive = value } };`,
+exports.__chrome = { McpTab, McpMarketView, SkillInstallModal, Btn, ServerList, ServerDetailPane, WorkspaceExportModal, SkillsPanel, ServerDetail, SkillDetail, Notice, DropMenu, ICONS, connectionAnomalyOf, connectionDiagText, base64FromBytes, skillImportPayloadOf, importSkillFile, recentLogLines, mcpStatsText, skillStatsText, sortServers, sortSkills, skillScopeTabs, skillGroups, skillGroupKey, skillScopeOptions, skillTargetOptions, classifyHubError, catalogForScope, SORT_KEYS, deferAllState, workspacePresentation, setLocaleActiveForTest: (value) => { localeActive = value } };`,
 )
 assert.notEqual(instrumentedClient, clientSource, 'client test export marker must stay current')
 
@@ -636,6 +636,245 @@ test('切换到项目时立即作废旧作用域列表，不在请求途中显�
   }
 })
 
+test('工作区列表故障不拖垮全局 MCP，手动恢复后以新 revision 刷新技能面', async (t) => {
+  const renderer = createHookRenderer()
+  const internals = loadClientInternals(renderer)
+  let workspaceMode = 'throw'
+  const operationCalls = []
+  const globalRow = { serverName: 'global-exa', toolCount: 2, scope: 'global', managed: true, enabled: true }
+  const callMcp = async (method) => {
+    if (method === 'list') return { ok: true, servers: [globalRow], revealRevision: '' }
+    if (method === 'disable') {
+      operationCalls.push(method)
+      return { ok: true }
+    }
+    if (method === 'listWorkspaces') {
+      if (workspaceMode === 'throw') throw new Error('registry unavailable')
+      return { ok: true, workspaces: [], revision: 'workspace-ok-empty' }
+    }
+    if (method === 'updateHint') return { ok: true, updateAvailable: false }
+    if (method === 'tools') return { ok: true, tools: [] }
+    return { ok: true }
+  }
+  const callSkills = async () => ({ ok: true, skills: [], targets: [], total: 0, labels: {} })
+  const props = {
+    remotes: { mcp: callMcp, skills: callSkills },
+    timer: internals.timer, pluginManager: null, floating: true, onClose() {},
+  }
+  t.after(() => renderer.__unmount(internals.McpTab))
+
+  internals.__render(internals.McpTab, props)
+  await internals.__settle()
+  let tree = internals.__render(internals.McpTab, props)
+  const initialList = ofType(tree, internals.ServerList)[0]
+  assert.deepEqual(Array.from(initialList.props.servers, (row) => row.serverName), ['global-exa'],
+    '注册表读取抛错时，全局 MCP 主列表仍必须完成加载')
+  const workspaceFailure = ofType(tree, internals.Notice).find((node) => node.props.key === 'workspace-registry-failed')
+  assert.ok(workspaceFailure, '故障不能伪装成正常空项目列表')
+  assert.match(String(workspaceFailure.props.children), /registry unavailable/, '原始故障原因必须显示')
+  const retry = workspaceFailure.props.actions?.[0]
+  assert.equal(typeof retry?.props?.onClick, 'function', '工作区故障必须提供显式重试')
+  await initialList.props.onToggle(initialList.props.servers[0])
+  assert.deepEqual(operationCalls, ['disable'], '项目列表故障不得阻断全局 MCP 的现有操作')
+
+  const skillsTab = collectAll(tree, (node) => node.props?.role === 'tab'
+    && textOf(node).join('').includes('技能'))[0]
+  assert.ok(skillsTab, '找不到技能能力层入口')
+  skillsTab.props.onClick()
+  await internals.__settle()
+  tree = internals.__render(internals.McpTab, props)
+  assert.ok(ofType(tree, internals.Notice).some((node) => node.props.key === 'workspace-registry-failed'),
+    '切到技能面后仍必须看到同一个可重试诊断')
+  workspaceMode = 'ok'
+  const skillFailure = ofType(tree, internals.Notice).find((node) => node.props.key === 'workspace-registry-failed')
+  skillFailure.props.actions[0].props.onClick()
+  await internals.__settle()
+  tree = internals.__render(internals.McpTab, props)
+  assert.ok(ofType(tree, internals.Notice).some((node) => node.props.key === 'workspace-empty'
+    && String(node.props.title).includes('尚未登记项目')),
+  '失败恢复为真实空列表后必须展示引导，而不是保留故障')
+  const skillsPanel = ofType(tree, internals.SkillsPanel)[0]
+  assert.equal(skillsPanel.props.workspaceRevision, 'workspace-ok-empty',
+    '恢复后的 revision 必须传给技能面，即使路径数组仍为空')
+
+  // 单独挂载技能面，验证同一路径数组仅 revision 改变时 effect 确实重取。
+  const skillRenderer = createHookRenderer()
+  const skillInternals = loadClientInternals(skillRenderer)
+  t.after(() => skillRenderer.__unmount(skillInternals.SkillsPanel))
+  let skillListCalls = 0
+  const callSkillList = async (method) => {
+    if (method === 'list') skillListCalls += 1
+    return { ok: true, skills: [], targets: [] }
+  }
+  const skillProps = { call: callSkillList, workspaces: [], workspaceRevision: 'failed' }
+  skillInternals.__render(skillInternals.SkillsPanel, skillProps)
+  await skillInternals.__settle()
+  const beforeRevisionChange = skillListCalls
+  skillInternals.__render(skillInternals.SkillsPanel, { ...skillProps, workspaceRevision: 'recovered' })
+  await skillInternals.__settle()
+  assert.equal(skillListCalls > beforeRevisionChange, true,
+    '工作区失败→恢复即使路径数组仍为空，也必须用 revision 触发技能列表重取')
+})
+
+test('结构化工作区读取失败显示可重试诊断且保留全局 MCP', async () => {
+  const renderer = createHookRenderer()
+  const internals = loadClientInternals(renderer)
+  const globalRow = { serverName: 'still-usable', toolCount: 1, scope: 'global', managed: true, enabled: true }
+  const callMcp = async (method) => {
+    if (method === 'list') return { ok: true, servers: [globalRow], revealRevision: '' }
+    if (method === 'listWorkspaces') {
+      return {
+        ok: false,
+        workspaces: [],
+        revision: 'workspace-failed-rev',
+        error: { code: 'WORKSPACE_REGISTRY_READ_FAILED', detail: 'registry down', retryable: true },
+      }
+    }
+    if (method === 'updateHint') return { ok: true, updateAvailable: false }
+    return { ok: true, tools: [] }
+  }
+  const props = {
+    remotes: { mcp: callMcp, skills: async () => ({ ok: true, skills: [], targets: [] }) },
+    timer: internals.timer, pluginManager: null, floating: true, onClose() {},
+  }
+  internals.__render(internals.McpTab, props)
+  await internals.__settle()
+  const tree = internals.__render(internals.McpTab, props)
+  assert.deepEqual(Array.from(ofType(tree, internals.ServerList)[0].props.servers, (row) => row.serverName),
+    ['still-usable'])
+  const notice = ofType(tree, internals.Notice).find((node) => node.props.key === 'workspace-registry-failed')
+  assert.ok(notice, 'listWorkspaces 的 {ok:false} 结果必须进入专用诊断')
+  assert.equal(notice.props.actions?.[0]?.props?.disabled, false, '恢复后应可直接手动重试')
+  assert.match(String(notice.props.children), /registry down/)
+})
+
+test('迟到的旧工作区列表结果不能覆盖较新的恢复状态', async (t) => {
+  const renderer = createHookRenderer()
+  const internals = loadClientInternals(renderer)
+  let resolveStale
+  let workspaceCall = 0
+  const callMcp = async (method) => {
+    if (method === 'list') return { ok: true, servers: [], revealRevision: '' }
+    if (method === 'listWorkspaces') {
+      workspaceCall += 1
+      if (workspaceCall === 1) {
+        return new Promise((resolve) => { resolveStale = resolve })
+      }
+      return { ok: true, workspaces: [], revision: 'fresh-empty' }
+    }
+    if (method === 'updateHint') return { ok: true, updateAvailable: false }
+    return { ok: true, tools: [] }
+  }
+  const props = {
+    remotes: { mcp: callMcp, skills: async () => ({ ok: true, skills: [], targets: [] }) },
+    timer: internals.timer, pluginManager: null, floating: true, onClose() {},
+  }
+  t.after(() => renderer.__unmount(internals.McpTab))
+  internals.__render(internals.McpTab, props)
+  await internals.__settle()
+  let tree = internals.__render(internals.McpTab, props)
+  const refresh = byClass(tree, 'dsh-mcp-head-actions')[0].children.find((button) =>
+    typeof button?.props?.onClick === 'function' && actionLabel(button) === '刷新')
+  refresh.props.onClick()
+  await internals.__settle()
+  tree = internals.__render(internals.McpTab, props)
+  assert.ok(ofType(tree, internals.Notice).some((node) => node.props.key === 'workspace-empty'))
+
+  resolveStale({
+    ok: false,
+    workspaces: [],
+    revision: 'stale-failure',
+    error: { code: 'WORKSPACE_REGISTRY_READ_FAILED', detail: 'late failure' },
+  })
+  await internals.__settle()
+  tree = internals.__render(internals.McpTab, props)
+  assert.ok(ofType(tree, internals.Notice).some((node) => node.props.key === 'workspace-empty'),
+    '较新的成功空列表必须保留')
+  assert.equal(ofType(tree, internals.Notice).some((node) => node.props.key === 'workspace-registry-failed'), false,
+    '旧请求的失败结果不得回写')
+})
+
+test('已选项目失效时保留项目作用域并禁用操作，恢复后仍回到同一项目', async (t) => {
+  const renderer = createHookRenderer()
+  const internals = loadClientInternals(renderer)
+  const wsPath = '/tmp/ws-retained'
+  let registered = true
+  const pollRuns = []
+  const timer = {
+    interval(run) { pollRuns.push(run); return () => {} },
+    timeout() {},
+  }
+  const projectViewCalls = []
+  const globalListCalls = []
+  const callMcp = async (method, args) => {
+    if (method === 'listWorkspaces') {
+      return registered
+        ? { ok: true, workspaces: [{ path: wsPath, name: 'retained', serverCount: 1 }], revision: 'ws-present' }
+        : { ok: true, workspaces: [], revision: 'ws-gone' }
+    }
+    if (method === 'list') {
+      globalListCalls.push(args)
+      return { ok: true, servers: [], revealRevision: '' }
+    }
+    if (method === 'getWorkspaceView') {
+      projectViewCalls.push(args)
+      if (!registered) throw new Error('目标工作区不在已注册的工作区列表里')
+      return {
+        ok: true,
+        servers: [{ serverName: 'project-db', toolCount: 1, scope: 'workspace', managed: true, enabled: true }],
+        global: [], exclude: [], revision: registered ? 'project-r1' : 'project-r2',
+      }
+    }
+    if (method === 'updateHint') return { ok: true, updateAvailable: false }
+    return { ok: true, tools: [] }
+  }
+  const props = {
+    remotes: { mcp: callMcp, skills: async () => ({ ok: true, skills: [], targets: [] }) },
+    timer, pluginManager: null, floating: true, onClose() {},
+  }
+  t.after(() => renderer.__unmount(internals.McpTab))
+  const render = () => internals.__render(internals.McpTab, props)
+  internals.__render(internals.McpTab, props)
+  await internals.__settle()
+  let tree = render()
+  let tabs = collectAll(tree, (node) => Array.isArray(node.props?.tabs)
+    && node.props.tabs.some((tab) => tab.key === wsPath))[0]
+  tabs.props.onSelect(wsPath)
+  await internals.__settle()
+  tree = render()
+  assert.equal(projectViewCalls.length, 1)
+
+  registered = false
+  pollRuns.at(-1)()
+  await internals.__settle()
+  tree = render()
+  assert.ok(ofType(tree, internals.Notice).some((node) => node.props.key === 'workspace-selection-invalid'),
+    '已选项目从登记表消失时，必须解释为什么操作被锁住')
+  const actions = byClass(tree, 'dsh-mcp-head-actions')[0]
+  const labelOfButton = (button) => actionLabel(button)
+  const add = actions.children.find((button) => typeof button?.props?.onClick === 'function'
+    && labelOfButton(button) === '添加项目 MCP')
+  const exportButton = actions.children.find((button) => typeof button?.props?.onClick === 'function'
+    && labelOfButton(button) === '导出')
+  assert.equal(add?.props?.disabled, true, '项目失效后添加入口必须禁用，不能把操作改投全局')
+  assert.equal(exportButton?.props?.disabled, true, '项目失效后导出入口必须禁用')
+  assert.equal(add !== undefined && exportButton !== undefined, true, '作用域必须仍留在项目面')
+  const globalCallsBeforeRecovery = globalListCalls.length
+
+  registered = true
+  const refresh = actions.children.find((button) => typeof button?.props?.onClick === 'function'
+    && labelOfButton(button) === '刷新')
+  refresh.props.onClick()
+  await internals.__settle()
+  tree = render()
+  tabs = collectAll(tree, (node) => Array.isArray(node.props?.tabs)
+    && node.props.tabs.some((tab) => tab.key === wsPath))[0]
+  assert.equal(tabs.props.active, wsPath, '恢复后必须仍停在同一项目作用域')
+  assert.equal(projectViewCalls.length >= 3, true, '恢复刷新必须重新读取当前项目')
+  assert.equal(globalListCalls.length, globalCallsBeforeRecovery, '刷新项目不得偷换成全局列表 RPC')
+  assert.equal(ofType(tree, internals.ServerList)[0].props.servers.length, 1)
+})
+
 test('能力层计数：技能数由面板回传（skills + disabled 之和），MCP 面不显示数字', async () => {
   const internals = loadClientInternals()
   // 宿主只回**一个**数组：停用不再是「在另一个数组里」，而是行上的派生态（enabled）。
@@ -820,7 +1059,17 @@ test('市场给出明确的安装位置选择，候选来自实际工作区', ()
   assert.deepEqual(picked, ['D:\\w\\one'], '改选要真的写回作用域')
   // 接线：它必须写回**药丸那一份** state，否则市场改了、已安装模式还是旧值（两个真值）。
   assert.match(clientSource, /onScope: switchScope/, '「安装到」必须与作用域药丸共用 switchScope')
-  assert.match(clientSource, /const scopeChoices = useMemo/, '候选由工作区列表派生')
+  const presentation = internals.workspacePresentation([
+    { key: 'workspace:a', path: 'D:\\w\\one', name: 'one', sharedConfig: true, serverCount: 1 },
+    { key: 'workspace:b', path: 'D:\\w\\two', name: 'two', serverCount: 2 },
+  ], 'global', 'global')
+  assert.deepEqual(
+    Array.from(presentation.scopeChoices, (option) => option.key),
+    ['global', 'workspace:a', 'workspace:b'],
+    '候选由工作区列表派生，且用稳定行键区分两个标题',
+  )
+  assert.match(presentation.scopeChoices[1].label, /共享配置/)
+  assert.match(presentation.scopeChoices[1].title, /共享同一配置目录/)
 })
 
 test('MCP market cards show the actual installed placeholder token, not the translated label', async () => {
@@ -946,8 +1195,9 @@ test('安装目标只列可写位置，且默认不是只读的内置目录', ()
   // 接线：弹窗与确认安装都只吃这份可写清单。
   assert.match(clientSource, /const installTargets = scopeOptions\.filter\(\(option\) => option\.writable !== false\)/)
   assert.match(clientSource, /scopeOptions: installTargets/)
-  assert.match(clientSource, /const installTarget = installTargets\.find\(\(option\) => option\.id === scope\) \|\| installTargets\[0\]/)
-  assert.match(clientSource, /setScope\(installTarget\?\.id \|\| ''\)/, '保留已选可写目标，缺省才取首项')
+  assert.match(clientSource, /const installTarget = resolveInstallTarget\(installTargets, scope\)/)
+  assert.match(clientSource, /setScope\(installTarget \? installTarget\.id : scope\)/,
+    '保留已选身份，目标失效时不得回落首项')
 })
 
 test('安装目标优先用宿主报的全部位置，老宿主退回发现集', () => {
@@ -1032,9 +1282,9 @@ test('外部源（skillhub.cn）：安装走同一套落点，但闸门换成披
   assert.match(clientSource, /source: option\.source,/)
   assert.match(clientSource, /projectPath: option\.projectPath,/)
   assert.match(clientSource, /acknowledged: true,/, '确认必须上 wire，不能只留在客户端')
-  assert.match(clientSource, /installTargets\.find\(\(option\) => option\.id === scope\)/,
+  assert.match(clientSource, /const installTarget = resolveInstallTarget\(installTargets, scope\)/,
     '落点必须按安装目标身份解析，不能按 source 取首个')
-  assert.match(clientSource, /const option = installTarget \|\| \{\}/, '摘要、默认选择与实际写入消费同一目标')
+  assert.match(clientSource, /const option = installTarget/, '摘要、默认选择与实际写入消费同一目标')
   // 市场只剩 skillhub.cn 一条来源，所以安装只走 skillHubInstall，不存在第二条「假装能装」的路。
   // 原来这里钉的是「内置精选不得出现 type:'market'」——那条路已经整条删掉了（没有可固定的
   // commit，抓默认分支不可复现），现在钉的是**不再有任何别的安装入口**。

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as pluginScope from '@deepseek-ai/dsh-scope'
-import { projectConnectionsView, workspaceMountErrorsView, workspaceScopeErrorsView } from '../lib/workspace-runtime.js'
 import { createScopeIdentityHost } from '../test-support/scope-identity-host.mjs'
-import { rootContextOf } from '../lib/host-context.js'
 import { toolList } from '../test-support/tool-read.mjs'
+import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
+
+const { projectConnectionsView, workspaceMountErrorsView, workspaceScopeErrorsView } = await import(
+  pluginModuleUrl('lib/workspace-runtime.js')
+)
+const { rootContextOf } = await import(pluginModuleUrl('lib/host-context.js'))
 
 const TIMEOUT = 60_000
 const names = (tools, key) => toolList(tools, key).map(row => row.name).sort()

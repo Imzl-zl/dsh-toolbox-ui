@@ -3,7 +3,7 @@ use serde_json::json;
 use crate::ansi::clean_terminal_text;
 use crate::primitives::column_table::{parse_column_table, render_compact_table};
 use crate::primitives::text::finish_replace;
-use crate::protocol::{TransformRequest, TransformResponse};
+use crate::protocol::{LossItem, TransformRequest, TransformResponse};
 
 pub fn apply(request: &TransformRequest) -> TransformResponse {
     if request.stdout.trim().is_empty() {
@@ -32,9 +32,13 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
             "kind": prefix,
             "rows": table.rows.len(),
             "columns": table.headers.len(),
-            "lossless": true,
+            "lossless": false,
         }),
-        Vec::new(),
+        vec![LossItem {
+            kind: "table-format-and-cell-ambiguity".to_string(),
+            count: table.rows.len(),
+            selector_hint: "lines:1:120".to_string(),
+        }],
     )
 }
 

@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-12-28",
+  "reference": {
+    "name": "rtk",
+    "version": "1.4.0",
+    "command": "rtk pipe -f <filter>"
+  },
+  "taskGroups": [
+    {
+      "id": "grep-target",
+      "family": "grep",
+      "rtkFilter": "grep",
+      "operations": ["rg:search", "git:grep"],
+      "queries": ["dominant", "sparse"],
+      "question": "first-fact"
+    },
+    {
+      "id": "grep-all",
+      "family": "grep",
+      "rtkFilter": "grep",
+      "operations": ["rg:search"],
+      "queries": ["dominant"],
+      "question": "all-facts",
+      "suffix": "all"
+    },
+    {
+      "id": "find-target",
+      "family": "find",
+      "rtkFilter": "find",
+      "operations": ["git:ls-files", "git:ls-tree", "rg:files"],
+      "roots": ["sourceRoot", "subdirectory"],
+      "question": "first-file"
+    },
+    {
+      "id": "find-all",
+      "family": "find",
+      "rtkFilter": "find",
+      "operations": ["git:ls-files"],
+      "roots": ["sourceRoot"],
+      "question": "all-files",
+      "suffix": "all"
+    },
+    {
+      "id": "git-log-latest",
+      "family": "git-log",
+      "rtkFilter": "git-log",
+      "operations": ["git:log"],
+      "question": "latest-commit"
+    }
+  ],
+  "thresholds": {
+    "relativeCoverage": 0.70,
+    "desiredRelativeCoverage": 0.80,
+    "minimumDistinctComparableTasks": 30,
+    "minimumRtkSuccessfulTasks": 10
+  }
+}

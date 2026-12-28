@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.4...0.4.x-blue" alt="DSH 0.3.0-rc.4 through 0.4.x, including 0.4.0-alpha.1">
+  <img src="https://img.shields.io/badge/DSH-5%20pinned%20prereleases-blue" alt="DSH: five pinned prereleases">
 </p>
 
 <p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="README.ru.md">Русский</a></p>
@@ -44,7 +44,7 @@ See every installed skill's **real scope** and cross-scope shadowing, enable/dis
 
 ![Slim pane](docs/images/compactor-slim.png)
 
-A pure Rust/WASM core with 30 built-in output-compaction filters (including two byte-reversible navigation rules that group search paths and file-list directories), off by default. Off, Shadow and Active modes, whitelisted filters, per-session original-output sidecars with scoped `output_recall`, and separate Active/Shadow statistics with recall cost, net savings, rule contributions, bypass reasons and 14-day daily charts. Only post-execute output is touched — commands, permissions, approvals, sandboxing, `read` and file-reading tools stay untouched; output beyond the host budget or marked truncated is passed through unchanged.
+Output Slim starts off. Choose “Shadow only” to estimate savings while keeping the model’s view unchanged. Version 2.4.0 includes 30 filters and adds two byte-reversible navigation rules for search paths and file lists; observe with Shadow first, then enable explicitly. See [How output Slim works and its limits](docs/output-compactor-design.md) for the verified combinations and rollback.
 
 ## ToolSearch effect
 
@@ -86,12 +86,11 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 **Output Slim**
 
-- **Built-in Rust/WASM Output Compactor**: a sibling capability to MCP, Skills and ToolSearch in the same package — 30 filters, a precompiled WASM core, no external CLI, Rust toolchain or RTK, and no subprocesses
-- **Off by default, three modes**: Off / Shadow / Active; only post-execute output is processed by whitelisted filters, leaving commands, permissions, approvals and sandboxing unchanged; ambiguous, truncated, spill-referenced, failed or timed-out output is passed through raw; new installs start off and the panel offers one-click addition of verified reversible rules as a union that never overwrites existing filters or mode
-- **Grouped search paths and file lists**: `search-paths-v1` groups consecutive hits in the same file and `file-list-v1` groups adjacent directory prefixes, both byte-reversible; explicit Git patches, stats and logs stay untouched
-- **Lossless TOON tabulation**: uniform object arrays in `mcp__*` results and structured JSON become strictly reversible TOON tables while image blocks are preserved; duplicate keys and unsupported numeric lexemes are rejected first, and replacement only happens at the 3-row threshold when the result is actually smaller, with no needless sidecar
-- **Sidecars and scoped recall**: in Active mode, lossy results sidecar-store the original per session; `output_recall` supports `test:`, `lines:`, `grep:`, `tail:`, bounded selectors and `page:` continuation; missing, expired or invalid entries fail explicitly instead of fabricating content; reversible and always-lossless rules write no sidecar, and `output_recall` is not registered when no old lossy result needs recovery
-- **Leaves file readers alone**: `read`, every file-reading command (`Get-Content` / `cat` / `head` / `tail` / `sed` / `awk` / `type`, etc.) and interpreter wrappers that may read source are bypassed; the Slim page shows separate Active/Shadow stats, net savings after recall, rule contributions, protected bypasses and optimization opportunities, sidecar usage and 14-day daily charts
+- **Modes**  Off, Shadow and Active control how the built-in Rust/WASM core handles tool output after execution. Commands, permissions, approvals and sandbox settings stay unchanged. No separate Rust or RTK installation is required.
+- **Reversible navigation rules**  `search-paths-v1` groups adjacent hits in the same file. `file-list-v1` groups common directory prefixes across consecutive files. Each can be selected separately, and an independent decoder restores every byte without a raw-output sidecar.
+- **Structured data**  TOON turns uniform arrays of JSON objects into tables and preserves MCP image blocks. The original JSON formatting may change.
+- **Recall and statistics**  Active mode can store selected originals in a session cache for targeted retrieval with `output_recall` and `page:` continuation. The panel separates actual reductions from Shadow projections, recall cost and 14-day trends. Net bytes account for displayed text and recall arguments only. They do not measure billing savings.
+- **Known limitations**  Native `read` is excluded. Unrecognised reader wrappers, explicit Git formats, environment overrides and ambiguous output remain raw; a host/platform combination without exact admission evidence does not actively replace navigation output. Older lossy filters need a valid sidecar for recall, and sidecars are local plaintext.
 
 **Context**
 
@@ -115,10 +114,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.3.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.0
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.3.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.0
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -137,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.3.0`. This release supports `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`; older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
+> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.4.0`. Version 2.4.0 supports the five exact hosts `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`; older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
@@ -185,7 +184,7 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 **Where do I tune the limits?** Panel → Tools → **"Search settings" at the top of the page**: `maxResults` (results per search, default 10) and `maxDiscovered` (discovered-tool limit, default 20). There is also a "Catalog limit" switch (`maxCatalogChars`) that is **off by default** — off lists every tool in the catalog; turn it on only with very many tools and a need to trim context (it prefills 12500, a suggested starting point only). Saving writes them into `config.toolSearch` of the profile patch and takes effect **in the current session immediately** (no restart); values equal to the defaults are not written, so a future default change reaches you. You can also edit that config block by hand — then it applies after restarting `dsh web`. ⚠️ A misspelled key makes the plugin **fail to load and reports the exact path** (it is not silently ignored); fix it and restart.
 
-**How do I use the Slim pane?** Open the panel → Slim. New installs start off; you can first click "Add reversible rules" (a union only, never overwriting existing filters or mode) and then pick Shadow or Active explicitly. Start with Shadow to see what would be compacted without changing what the model sees; then enable filters one by one in Active mode. Lossy originals are sidecar-stored per session and can be fetched with `output_recall`; reversible and always-lossless rules write no sidecar. `read` and file-reading commands are never compacted, and output beyond the host budget or marked truncated is passed through unchanged.
+**How do I use the Slim pane?** A fresh install starts off with no filters. Select Shadow and choose rules to observe predictions, then switch explicitly to Active when satisfied. The panel reports what the current platform, host version, source tool and command template admit; an unverified combination stays raw even if saved. Session-only evaluation compares the same input, and a newly added rule can be undone in one action. Before downgrading, retrieve any originals you need, turn Slim off, remove `search-paths-v1` and `file-list-v1`, confirm the save and handle the v3 cache as described in [How output Slim works and its limits](docs/output-compactor-design.md).
 
 **How do I tell "mount failed", "connection failed" and "scope isolation failed" apart?** Three different things: **mount failed** = it never attached during session mount; **connection failed** = `mcp-client` cannot connect or ran out of retries; **scope isolation failed** = the connection is fine but its tools are not in the shared scope layer. The detail pane gives the specific reason; see [Design & limits](docs/design.md#连接状态语义).
 
@@ -193,14 +192,14 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 ## Compatibility
 
-| Item | Verified |
+| Item | Version 2.4.0 support and verification scope |
 |---|---|
-| DeepSeek Harness | **One plugin version** covers `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`: verified `0.3.0-rc.4`, `0.3.0-rc.5` (Cordis 4.2.1 / Loader 1.2.1), and `0.4.0-alpha.1` (Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3). `0.3.0-rc.3` and earlier are outside this version's window. |
-| Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`, `@deepseek-ai/cordis-plugin-loader` `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0` (exercised with 4.2.1 / 1.2.1 and 4.2.2-alpha.3 / 1.2.2-alpha.3) |
+| DeepSeek Harness | Supports these five exact versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`. `0.4.0-alpha.1`, `0.4.0-beta.1`, `0.4.0-rc.2`, stable 0.4.0, and later patches are outside admission. |
+| Cordis / loader | `@deepseek-ai/cordis` `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`, `@deepseek-ai/cordis-plugin-loader` `=1.2.1 || =1.2.2-alpha.4 || =1.3.0` |
 | Node.js | the runtime DSH ships with / supports |
-| Platform | Windows; Linux and macOS use the same DSH Web contract |
+| Platform | Windows, Linux and macOS; the CLI flow uses real Git, ripgrep, grep and PowerShell/Bash, and verifies the DSH `0.4.0-rc.1` native shell entry |
 
-One package name, one version, one artifact: the support window is **`>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`**, targeting DSH 0.3 registries and step snapshots while explicitly admitting `0.4.0-alpha.1` and later stable 0.4 patch releases. Semver also includes later alpha/beta/rc releases on the same `0.4.0` tuple; that is a range consequence, not individual behavioral endorsement. The `-0` upper bounds reject 0.5 prereleases, while new unlisted tuples such as `0.4.1-alpha` still need explicit range entries for npm's default peer rule. Stable releases publish to `latest`; prereleases containing `-` publish to `next`. The CI host matrix lists `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1`; each runs the full suite in an isolated install tree with that host's declared Cordis/Loader set, and any red leg blocks publishing.
+One package name, one version, one artifact: `engines.dsh` and every DSH peer use **`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`**, and later prereleases or patches do not enter automatically. The CI host matrix lists all five legs; each loads the same candidate tgz in an isolated install tree with that host's declared Cordis / Loader / Include set and runs the full suite. The three-platform CLI flow verifies the same tgz as well. Stable releases publish to `latest`; prereleases containing `-` publish to `next`.
 
 ## Development
 

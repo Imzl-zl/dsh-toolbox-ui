@@ -43,4 +43,4 @@ Expanding Output Compactor from 13 initial filters to broad open-source develope
 
 ## Later evolution
 
-[0026-output-compactor-evidence-and-rollout.md](0026-output-compactor-evidence-and-rollout.md) evolves this decision in the uncommitted v2.4.0 worktree: the registry grows from 28 to 30 filters with a `navigation` category (`search-paths-v1`, `file-list-v1`), and `json-toon-v1` / `kubectl-v1` are marked always-lossless so they need no sidecar or recall registration. The rest of this record still applies.
+[ADR 0026](0026-output-compactor-evidence-and-rollout.md) adds two reversible navigation rules to the original 28. The [fidelity review](../history/output-compactor-follow-up.md#spec) found that a Kubernetes table can lose information. The [registry](../../lib/compactor/registry.js) now requires recovery for `kubectl-v1`. TOON promises structural equivalence for supported JSON, while the navigation rules preserve the original bytes.

@@ -83,3 +83,16 @@ test('publish and the GitHub Release consume the single channel decision', () =>
   assert.match(effectiveCreate(prerelease), /--prerelease/)
   assert.doesNotMatch(effectiveCreate(stable), /--prerelease/)
 })
+
+test('an existing npm version must match the verified artifact before publish is skipped', () => {
+  const publish = steps.find((step) => /\bnpm publish\b/.test(step.run || ''))
+  assert.ok(publish?.run, '找不到真正执行 npm publish 的步骤')
+  assert.match(publish.run, /mapfile -t artifacts/, '必须枚举并限制唯一制品')
+  assert.match(publish.run, /exactly one \.tgz/, '多个 tgz 时不得任选一个')
+  assert.match(publish.run, /createHash\('sha512'\)/, '必须从即将发布的制品计算 SRI')
+  assert.match(publish.run, /dist\.integrity/, '必须读取 npm 上的 dist.integrity')
+  assert.match(publish.run, /already exists with different integrity/, '同版本不同制品必须失败')
+  assert.match(publish.run, /query_status/, '必须保留 npm view 的退出码')
+  assert.match(publish.run, /E404\|404 Not Found\|No match found/, '只有明确的 404 才能视为尚未发布')
+  assert.match(publish.run, /refusing to guess that the version is absent/, '网络或认证查询失败不得降级为发布')
+})

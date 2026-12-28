@@ -36,10 +36,14 @@ const SKILL_MD = [
 const PROVIDER = '@deepseek-ai/dsh-skill-filesystem'
 
 /** 假上游：一个 302 下载端点 + 一份真的 zip。 */
-async function fakeHub() {
+async function fakeHub({ pauseArchive = false } = {}) {
   const zip = makeZip([{ name: 'hub-demo/SKILL.md', data: SKILL_MD }])
   const hits = []
-  const server = createServer((req, res) => {
+  let archiveStarted
+  let releaseArchive
+  const archivePending = new Promise((resolve) => { archiveStarted = resolve })
+  const archiveGate = new Promise((resolve) => { releaseArchive = resolve })
+  const server = createServer(async (req, res) => {
     hits.push(req.url)
     if (req.url.startsWith('/api/v1/download')) {
       // 只认这一个 slug：让「上游 404」成为可测的路径（否则任何下载请求都成功，
@@ -54,6 +58,10 @@ async function fakeHub() {
       return
     }
     if (req.url === '/archive/hub-demo.zip') {
+      if (pauseArchive) {
+        archiveStarted()
+        await archiveGate
+      }
       res.writeHead(200, { 'content-type': 'application/zip', 'content-length': String(zip.length) })
       res.end(zip)
       return
@@ -66,6 +74,8 @@ async function fakeHub() {
     base: 'http://127.0.0.1:' + port,
     zip,
     hits,
+    archivePending,
+    releaseArchive: () => releaseArchive(),
     close: () => new Promise((resolve) => server.close(resolve)),
   }
 }
@@ -99,19 +109,83 @@ async function stage() {
   }
 }
 
+async function projectStage() {
+  const base = await mkdtemp(join(tmpdir(), 'dsh-hub-project-stage-'))
+  const projectA = join(base, 'project-a')
+  const projectB = join(base, 'project-b')
+  const projectC = join(base, 'project-c')
+  const skillRootA = join(projectA, '.agents', 'skills')
+  const skillRootB = join(projectB, '.agents', 'skills')
+  const skillRootC = join(projectC, '.agents', 'skills')
+  const dshHome = join(base, 'dsh-home')
+  const agentsHome = join(base, 'agents-home')
+  const globalRoot = join(agentsHome, 'skills')
+  const bundled = join(base, 'bundled')
+  await Promise.all([
+    mkdir(skillRootA, { recursive: true }),
+    mkdir(skillRootB, { recursive: true }),
+    mkdir(skillRootC, { recursive: true }),
+    mkdir(globalRoot, { recursive: true }),
+    mkdir(dshHome, { recursive: true }),
+    mkdir(bundled, { recursive: true }),
+  ])
+  let records = [
+    { id: 'workspace-a', title: 'Project A', path: projectA },
+    { id: 'workspace-b', title: 'Project B', path: projectB },
+    { id: 'workspace-c', title: 'Project C', path: projectC },
+  ]
+  const registry = {
+    calls: 0,
+    hook: undefined,
+    list() {
+      this.calls += 1
+      const current = records.slice()
+      this.hook?.(this.calls)
+      return current
+    },
+  }
+  return {
+    base,
+    projectA,
+    projectB,
+    projectC,
+    skillRootA,
+    skillRootB,
+    skillRootC,
+    globalRoot,
+    registry,
+    setRecords(next) { records = next },
+    ctx: {
+      get: (name) => name === 'workspaceRegistry' ? registry : undefined,
+      loader: {
+        entries: () => [{
+          options: {
+            name: PROVIDER,
+            config: { dshHome, agentsHome, bundledSkillDir: bundled, includeDefaultRoots: true },
+          },
+        }],
+      },
+    },
+    target(project = projectA, root = join(project, '.agents', 'skills')) {
+      return { source: 'project-agents', root, projectPath: project }
+    },
+  }
+}
+
 /** 系统临时目录里的暂存目录集合。断言用它做**前后对比**：
  *  临时目录是全局共享的，直接断言「一个都没有」会被别的进程/别的用例干扰
  *  （全量并发跑时就撞上过）。要保证的是「本次没留下新的」。 */
 const stagingDirs = async () => (await readdir(tmpdir())).filter((name) => name.startsWith('dsh-skillhub-')).sort()
 
 /** 把假上游挂上，跑一段，再无论成败把环境与临时目录收干净。 */
-async function withHub(fn) {
-  const hub = await fakeHub()
+async function withHub(fn, hubFactory = fakeHub) {
+  const hub = await hubFactory()
   const previous = process.env.DSH_SKILLHUB_BASE
   process.env.DSH_SKILLHUB_BASE = hub.base
   try {
     return await fn(hub)
   } finally {
+    hub.releaseArchive?.()
     if (previous === undefined) delete process.env.DSH_SKILLHUB_BASE
     else process.env.DSH_SKILLHUB_BASE = previous
     await hub.close()
@@ -212,5 +286,61 @@ test('信任边界：裸路径、只读根、缺确认，都在服务端被拒',
   } finally {
     await rm(base, { recursive: true, force: true })
     await rm(evil, { recursive: true, force: true })
+  }
+})
+
+test('市场安装会在暂停的 ZIP 下载完成后复核项目登记，失权时四个根都不落盘', async () => {
+  const fixture = await projectStage()
+  try {
+    await withHub(async (hub) => {
+      const operation = SkillsManagerGateway.prototype.skillHubInstall.call({ ctx: fixture.ctx }, {
+        ...fixture.target(),
+        slug: 'hub-demo',
+        acknowledged: true,
+      })
+      await hub.archivePending
+      fixture.setRecords([
+        { id: 'workspace-b', title: 'Project B', path: fixture.projectB },
+        { id: 'workspace-c', title: 'Project C', path: fixture.projectC },
+      ])
+      hub.releaseArchive()
+      await assert.rejects(operation, (error) => error?.code === 'WORKSPACE_NOT_REGISTERED')
+    }, () => fakeHub({ pauseArchive: true }))
+    assert.deepEqual(await readdir(fixture.skillRootA), [])
+    assert.deepEqual(await readdir(fixture.skillRootB), [])
+    assert.deepEqual(await readdir(fixture.skillRootC), [])
+    assert.deepEqual(await readdir(fixture.globalRoot), [])
+  } finally {
+    await rm(fixture.base, { recursive: true, force: true })
+  }
+})
+
+test('市场安装落盘后若项目立即失权，来源记录写入前复核失败并明确返回 hubError', async () => {
+  const fixture = await projectStage()
+  try {
+    fixture.registry.hook = (calls) => {
+      if (calls === 9) {
+        fixture.setRecords([
+          { id: 'workspace-b', title: 'Project B', path: fixture.projectB },
+          { id: 'workspace-c', title: 'Project C', path: fixture.projectC },
+        ])
+      }
+    }
+    await withHub(async () => {
+      const result = await SkillsManagerGateway.prototype.skillHubInstall.call({ ctx: fixture.ctx }, {
+        ...fixture.target(),
+        slug: 'hub-demo',
+        acknowledged: true,
+      })
+      assert.equal(result.name, 'hub-demo')
+      assert.match(result.hubError, /workspaceRegistry|工作区/)
+      assert.match(await readFile(join(fixture.skillRootA, 'hub-demo', 'SKILL.md'), 'utf8'), /hub-demo/)
+      await assert.rejects(stat(join(fixture.skillRootA, 'hub-demo', '.hub.json')))
+      assert.deepEqual(await readdir(fixture.skillRootB), [])
+      assert.deepEqual(await readdir(fixture.skillRootC), [])
+      assert.deepEqual(await readdir(fixture.globalRoot), [])
+    })
+  } finally {
+    await rm(fixture.base, { recursive: true, force: true })
   }
 })

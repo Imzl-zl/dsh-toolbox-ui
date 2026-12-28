@@ -10,17 +10,21 @@ function decodeNavigation(text, kind) {
   assert.match(lines.shift(), kind === 'files' ? /^\[paths:/ : /^\[search:/)
   const output = []
   let prefix = null
+  let joinWithColon = false
   for (const line of lines) {
     if (line.startsWith('@file ')) {
       prefix = line.slice('@file '.length)
+      joinWithColon = true
       continue
     }
     if (line.startsWith('@dir ')) {
       prefix = line.slice('@dir '.length)
+      joinWithColon = false
       continue
     }
     if (line === '@end') {
       prefix = null
+      joinWithColon = false
       continue
     }
     if (prefix === null) {
@@ -32,7 +36,7 @@ function decodeNavigation(text, kind) {
       continue
     }
     const marker = line.startsWith('> ') || line.startsWith('  ') ? line.slice(0, 2) : ''
-    output.push(marker + prefix + ':' + line.slice(marker.length))
+    output.push(marker + prefix + (joinWithColon ? ':' : '') + line.slice(marker.length))
   }
   return output.join(eol) + (trailing ? eol : '')
 }
@@ -79,6 +83,77 @@ test('navigation filters are byte-reversible through the WASM host for search, c
   }
 })
 
+test('E2 common-ancestor grouping beats the pre-enhancement raw baseline for dispersed lists and searches', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const files = Array.from({ length: 24 }, (_, index) =>
+      `src/modules/payments/components/${String.fromCharCode(97 + (index % 26))}${Math.floor(index / 26)}/index.ts`,
+    ).join('\n') + '\n'
+    // The old exact-prefix-only encoder emitted the header plus every raw
+    // line (larger than input), so the filter kept this input unchanged.
+    const oldFileBaseline = Buffer.byteLength(files)
+    const parsedFiles = wasm.transform({
+      filter: 'file-list-v1',
+      tool: 'pwsh',
+      stdout: files,
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(parsedFiles.decision, 'replace')
+    assert.ok(Buffer.byteLength(parsedFiles.streams.stdout) <= oldFileBaseline * 0.5)
+    assert.equal(decodeNavigation(parsedFiles.streams.stdout, 'files'), files)
+    assert.match(parsedFiles.streams.stdout, /@dir src\/modules\/payments\/components\//)
+    assert.match(parsedFiles.streams.stdout, /a0\/index\.ts/)
+
+    const searches = Array.from({ length: 24 }, (_, index) => {
+      const path = `src/modules/payments/components/${String.fromCharCode(97 + (index % 26))}${Math.floor(index / 26)}/index.ts`
+      return `${path}:${index + 1}:export const value_${index} = ${index}\n`
+    }).join('')
+    const oldSearchBaseline = Buffer.byteLength(searches)
+    const parsedSearch = wasm.transform({
+      filter: 'search-paths-v1',
+      tool: 'pwsh',
+      stdout: searches,
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(parsedSearch.decision, 'replace')
+    assert.ok(Buffer.byteLength(parsedSearch.streams.stdout) < oldSearchBaseline * 0.8)
+    assert.equal(decodeNavigation(parsedSearch.streams.stdout, 'search'), searches)
+    assert.match(parsedSearch.streams.stdout, /@dir src\/modules\/payments\/components\//)
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('E2 shortens the fixed header without regressing exact-prefix grouping or medium searches', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const path = 'src/feature/module.ts'
+    const stdout = Array.from({ length: 10 }, (_, line) =>
+      `${path}:${line + 1}:export const value_${line} = ${line}\n`).join('')
+    const result = wasm.transform({
+      filter: 'search-paths-v1',
+      tool: 'pwsh',
+      stdout,
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(result.decision, 'replace')
+    assert.equal(decodeNavigation(result.streams.stdout, 'search'), stdout)
+    const oldHeader = '[search: @file sets the path until @end. Line numbers and text unchanged.]\n'
+    const oldExactPrefix = `${oldHeader}@file ${path}\n${Array.from({ length: 10 }, (_, line) =>
+      `${line + 1}:export const value_${line} = ${line}\n`).join('')}@end\n`
+    assert.ok(
+      Buffer.byteLength(result.streams.stdout) < Buffer.byteLength(oldExactPrefix),
+      'medium search must be shorter than the previous exact-prefix encoding',
+    )
+    assert.match(result.streams.stdout, /^\[search: @file path:line; @dir prefix\+suffix; @end resets\]/)
+  } finally {
+    wasm.dispose()
+  }
+})
+
 test('navigation filters keep ambiguous, mixed-marker, mixed-EOL, and reserved inputs unchanged', () => {
   const wasm = createWasmCompactor()
   try {
@@ -99,6 +174,25 @@ test('navigation filters keep ambiguous, mixed-marker, mixed-EOL, and reserved i
       const result = wasm.transform({
         filter: 'search-paths-v1', tool: 'pwsh', stdout, stderr: '', exitCode: 0,
         ...(variant ? { variant } : {}),
+      })
+      assert.equal(result.decision, 'keep')
+    }
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('dense-colon search lines stay unchanged without a quadratic parser path', () => {
+  const wasm = createWasmCompactor()
+  try {
+    for (const repeated of [2_048, 4_096, 8_192]) {
+      const stdout = `src/data.ts:1:${'a:'.repeat(repeated)}a\n`
+      const result = wasm.transform({
+        filter: 'search-paths-v1',
+        tool: 'pwsh',
+        stdout,
+        stderr: '',
+        exitCode: 0,
       })
       assert.equal(result.decision, 'keep')
     }

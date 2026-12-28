@@ -49,11 +49,38 @@ const skill = (over = {}) => ({
   ...over,
 })
 
-function ctxWith(skills) {
-  return { get: (name) => (name === 'skills' ? skills : undefined) }
+function workspaceRegistry(paths) {
+  const calls = { list: 0 }
+  return {
+    calls,
+    list() {
+      calls.list += 1
+      return paths.map((path, index) => ({
+        id: `workspace-${index + 1}`,
+        title: `Workspace ${index + 1}`,
+        path,
+      }))
+    },
+  }
 }
 
-test('does not duplicate global skills when a project query returns the merged view', async () => {
+function ctxWith(skills, registry) {
+  return {
+    get: (name) => {
+      if (name === 'skills') return skills
+      if (name === 'workspaceRegistry') return registry
+      return undefined
+    },
+  }
+}
+
+async function workspaceRoot(t, label) {
+  const root = await mkdtemp(join(tmpdir(), `dsh-skill-${label}-`))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return await realpath(root)
+}
+
+test('does not duplicate global skills when a project query returns the merged view', async (t) => {
   // 宿主在传 cwd 时返回的是「项目根 + 用户根 + bundled」的**完整合并视图**——
   // provider 的 roots(cwd) 把项目根 push 进 cwd 分支，而用户根与 bundled 根的 push
   // 在该分支之外无条件执行（dsh-skill-filesystem/lib/index.js）。
@@ -61,11 +88,12 @@ test('does not duplicate global skills when a project query returns the merged v
   // 各重复一份。面板必须只取该项目真正新增的那些。
   const globalSkill = skill()
   const projectSkill = skill({ name: 'proj-only', source: 'project-dsh' })
+  const project = await workspaceRoot(t, 'merged-project')
   const skills = fakeSkills({
     '': [globalSkill],
-    '/proj/a': [globalSkill, projectSkill], // ← 宿主的真实形状：合并视图
+    [project]: [globalSkill, projectSkill], // ← 宿主的真实形状：合并视图
   })
-  const rows = await listSkillViews(ctxWith(skills), { workspaces: ['/proj/a'] })
+  const rows = await listSkillViews(ctxWith(skills, workspaceRegistry([project])), { workspaces: [project] })
 
   assert.deepEqual(
     rows.map((row) => row.name).sort(),
@@ -109,10 +137,15 @@ async function flatSkillsFixture(t, names) {
 
 test('project queries filter inherited global skills before reading their documents', async (t) => {
   const { root, summaries } = await flatSkillsFixture(t, ['user-flat'])
-  const workspaces = ['/proj/a', '/proj/b', '/proj/c']
+  const workspaces = await Promise.all([
+    workspaceRoot(t, 'inherited-a'),
+    workspaceRoot(t, 'inherited-b'),
+    workspaceRoot(t, 'inherited-c'),
+  ])
+  const registry = workspaceRegistry(workspaces)
   const byCwd = Object.fromEntries(['', ...workspaces].map((cwd) => [cwd, summaries]))
   await withSkillIoCounts(t, root, async (counts) => {
-    const rows = await listSkillViews(ctxWith(fakeSkills(byCwd)), { workspaces })
+    const rows = await listSkillViews(ctxWith(fakeSkills(byCwd), registry), { workspaces })
     assert.deepEqual(rows.map((row) => row.name), summaries.map((summary) => summary.name))
     assert.equal(counts.documents, rows.length, 'only returned global documents need to be read')
   })
@@ -127,30 +160,32 @@ test('one skill listing scans a flat skill root only once', async (t) => {
   })
 })
 
-test('lists every scope by querying once per workspace plus the unscoped root', async () => {
+test('lists every scope by querying once per workspace plus the unscoped root', async (t) => {
   // 不传 cwd 只有用户级技能；项目技能必须显式传该项目 cwd —— 这正是宿主 provider
   // 的 roots(cwd) 行为（includeDefaultRoots && cwd !== void 0 才加入项目根）。
+  const workspace = await workspaceRoot(t, 'scope-project')
   const skills = fakeSkills({
     '': [skill()],
-    '/proj/a': [skill({ name: 'proj-only', source: 'project-dsh' })],
+    [workspace]: [skill({ name: 'proj-only', source: 'project-dsh' })],
   })
-  const rows = await listSkillViews(ctxWith(skills), { workspaces: ['/proj/a'] })
+  const rows = await listSkillViews(ctxWith(skills, workspaceRegistry([workspace])), { workspaces: [workspace] })
 
   assert.deepEqual(
     rows.map((row) => row.name).sort(),
     ['proj-only', 'zhanggui'],
   )
   // 两个作用域各查一次：一次无 cwd、一次带项目 cwd。
-  assert.deepEqual(skills.calls.map((call) => call.cwd), [undefined, '/proj/a'])
+  assert.deepEqual(skills.calls.map((call) => call.cwd), [undefined, workspace])
 })
 
-test('keeps same-named skills from different scopes as separate rows', async () => {
+test('keeps same-named skills from different scopes as separate rows', async (t) => {
   // 同名跨作用域必须能区分：DSH 自己按 rank 裁决谁生效，但面板要能分别操作。
+  const workspace = await workspaceRoot(t, 'same-name-scope')
   const skills = fakeSkills({
     '': [skill()],
-    '/proj/a': [skill({ source: 'project-dsh', path: '/proj/a/.dsh/skills/zhanggui/SKILL.md' })],
+    [workspace]: [skill({ source: 'project-dsh', path: join(workspace, '.dsh', 'skills', 'zhanggui', 'SKILL.md') })],
   })
-  const rows = await listSkillViews(ctxWith(skills), { workspaces: ['/proj/a'] })
+  const rows = await listSkillViews(ctxWith(skills, workspaceRegistry([workspace])), { workspaces: [workspace] })
 
   const zhanggui = rows.filter((row) => row.name === 'zhanggui')
   assert.equal(zhanggui.length, 2, '同名跨作用域必须各占一行，不能合并')
@@ -312,20 +347,25 @@ test('resolves the root when the skill directory is a link (the two host fields 
   }
 })
 
-test('one physical skill file is one row, even when two roots resolve to the same directory', async () => {
+test('one physical skill file is one row, even when two roots resolve to the same directory', async (t) => {
   // ⚠️ 真机缺陷（issue #5，2026-10-11 复现）：`DSH_HOME=D:\DSH\.dsh` 而工作区 `D:\DSH`
   // 本身是 git 根，于是 project-dsh 的根 = `<DSH_HOME>/skills` = user-dsh 的根——同一个物理
   // 目录被两种 source 各报一份。实测同一个文件被列成 N+1 行（全局 1 + 每个工作区 1），
   // 名字相同 → 面板互判「被遮蔽」，用户看到一整份重复的技能。
   //
   // 去重判据必须是**物理位置**（宿主给的 path 就是 realpath），不是字符串也不只是 source。
+  const workspace = await workspaceRoot(t, 'physical-root')
+  const nested = join(workspace, 'temp')
+  const skillPath = join(workspace, '.dsh', 'skills', 'decision-notes', 'SKILL.md')
   const skills = fakeSkills({
-    '': [skill({ name: 'decision-notes', path: 'D:/DSH/.dsh/skills/decision-notes/SKILL.md' })],
+    '': [skill({ name: 'decision-notes', path: skillPath })],
     // 项目查询返回合并视图；同一个文件在这里被换了个 source 再报一次。
-    'D:/DSH': [skill({ name: 'decision-notes', source: 'project-dsh', path: 'D:/DSH/.dsh/skills/decision-notes/SKILL.md' })],
-    'D:/DSH/temp': [skill({ name: 'decision-notes', source: 'project-dsh', path: 'D:/DSH/.dsh/skills/decision-notes/SKILL.md' })],
+    [workspace]: [skill({ name: 'decision-notes', source: 'project-dsh', path: skillPath })],
+    [nested]: [skill({ name: 'decision-notes', source: 'project-dsh', path: skillPath })],
   })
-  const rows = await listSkillViews(ctxWith(skills), { workspaces: ['D:/DSH', 'D:/DSH/temp'] })
+  const rows = await listSkillViews(ctxWith(skills, workspaceRegistry([workspace, nested])), {
+    workspaces: [workspace, nested],
+  })
 
   const same = rows.filter((row) => row.name === 'decision-notes')
   assert.equal(same.length, 1, '同一个物理文件只能占一行（原先会出 3 行）')
@@ -333,17 +373,60 @@ test('one physical skill file is one row, even when two roots resolve to the sam
   assert.equal(same[0].source, 'project-dsh', '同一文件两处报时，留 rank 更小（真正生效）的那份')
 })
 
-test('keeps same-named skills in different roots as separate rows (real shadowing)', async () => {
+test('keeps same-named skills in different roots as separate rows (real shadowing)', async (t) => {
   // 与上一条成对：**不同文件**的同名技能是真实的跨作用域遮蔽，必须各占一行。
   // 去重如果按名字做，就会把用户真装了的那份藏起来（这正是 SPEC 约束 12 的边界）。
+  const workspace = await workspaceRoot(t, 'shadow-project')
   const skills = fakeSkills({
-    '': [skill({ name: 'zhanggui', path: 'C:/u/.agents/skills/zhanggui/SKILL.md' })],
-    'C:/proj': [skill({ name: 'zhanggui', source: 'project-dsh', path: 'C:/proj/.dsh/skills/zhanggui/SKILL.md' })],
+    '': [skill({ name: 'zhanggui', path: join(tmpdir(), '.agents', 'skills', 'zhanggui', 'SKILL.md') })],
+    [workspace]: [skill({
+      name: 'zhanggui',
+      source: 'project-dsh',
+      path: join(workspace, '.dsh', 'skills', 'zhanggui', 'SKILL.md'),
+    })],
   })
-  const rows = await listSkillViews(ctxWith(skills), { workspaces: ['C:/proj'] })
+  const rows = await listSkillViews(ctxWith(skills, workspaceRegistry([workspace])), { workspaces: [workspace] })
 
   assert.equal(rows.filter((row) => row.name === 'zhanggui').length, 2, '不同根里的同名技能必须各占一行')
   assert.deepEqual(rows.map((row) => row.scope).sort(), ['global', 'project'])
+})
+
+test('explicit project queries fail before skills are read when authorization is missing or stale', async (t) => {
+  const projectA = await workspaceRoot(t, 'authorized-a')
+  const projectB = await workspaceRoot(t, 'unauthorized-b')
+  const skills = fakeSkills({})
+
+  await assert.rejects(
+    listSkillViews(ctxWith(skills), { workspaces: [projectA] }),
+    (error) => error?.code === 'WORKSPACE_REGISTRY_MISSING',
+  )
+  assert.equal(skills.calls.length, 0, 'a missing registry must reject before the first project query')
+
+  await assert.rejects(
+    listSkillViews(ctxWith(skills, workspaceRegistry([projectA])), { workspaces: [projectB] }),
+    (error) => error?.code === 'WORKSPACE_NOT_REGISTERED',
+  )
+  assert.equal(skills.calls.length, 0, 'request paths must never authorize themselves before a host query')
+})
+
+test('an empty project selection never reads workspaceRegistry', async () => {
+  const skills = fakeSkills({ '': [skill()] })
+  let registryReads = 0
+  const ctx = {
+    get(name) {
+      if (name === 'skills') return skills
+      if (name === 'workspaceRegistry') {
+        registryReads += 1
+        throw new Error('empty selections must not consult the registry')
+      }
+      return undefined
+    },
+  }
+
+  const rows = await listSkillViews(ctx, { workspaces: [] })
+
+  assert.deepEqual(rows.map((row) => row.name), ['zhanggui'])
+  assert.equal(registryReads, 0)
 })
 
 test('real registry winners stay distinct from install targets and disabled losing copies', { timeout: 60_000 }, async (t) => {
