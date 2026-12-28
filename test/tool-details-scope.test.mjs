@@ -3,11 +3,18 @@ import test from 'node:test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import * as scope from '@deepseek-ai/dsh-scope'
-import { McpManagerGateway } from '../lib/index.js'
-import { projectToolSchema } from '../lib/mcp-registry.js'
-import { canonicalWorkspacePath, loaderEntryActive as entryIsActive, workspaceToolSchemas } from '../lib/workspace-runtime.js'
+import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
 import { toolList } from '../test-support/tool-read.mjs'
 import { createLoaderHost, FIXTURE_SERVER, MCP_NAME, TEST_TIMEOUT_MS, waitFor } from '../test-support/loader-host.mjs'
+
+// 这一组用例经 createLoaderHost 加载插件（矩阵腿里是 `--artifact` 注入的候选 tgz）；
+// 被测模块必须与宿主用同一份模块实例，否则 hostStateOf(ctx) 的 WeakMap 对不上，
+// 矩阵腿会看到「项目 MCP 从未挂载」的假超时。普通开发时 pluginModuleUrl 就是当前 checkout。
+const { McpManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
+const { projectToolSchema } = await import(pluginModuleUrl('lib/mcp-registry.js'))
+const { canonicalWorkspacePath, loaderEntryActive: entryIsActive, workspaceToolSchemas } = await import(
+  pluginModuleUrl('lib/workspace-runtime.js')
+)
 
 const SERVER_NAME = 'same'
 const toolPrefix = `mcp__${SERVER_NAME}__`
