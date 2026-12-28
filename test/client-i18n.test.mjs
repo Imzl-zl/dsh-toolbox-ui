@@ -49,8 +49,6 @@ const testSurface = [
   'COMPACTOR_MODE_OPTIONS',
   'COMPACTOR_CATEGORY_LABELS',
   'COMPACTOR_FILTER_META',
-  'compactorReasonLabel',
-  'compactorRecallOutcomeLabel',
   'toolLabel',
   'toolMatchesText',
   'toolLoadingRow',
@@ -184,38 +182,32 @@ test('switching the active locale flips every table-driven label', () => {
   assert.equal(render(i18n.SKILL_MODES.find((mode) => mode.id === 'market').label), '发现市场')
 })
 
-test('compactor admission and reason categories render in Chinese, English and Russian', () => {
+test('compactor mode and savings copy renders in Chinese, English and Russian', () => {
   const i18n = loadI18n()
   const cases = {
     zh: {
-      admission: '准入：推荐',
-      category: '保护',
-      split: '按估算器分列：utf16-4-v1 5',
-      active: '主动 5 token',
-      activeUnknown: '主动 Token 未知',
-      dayUnknown: '12-24：Token 数据未知',
-      capacityUnknown: '原文缓存容量未知',
-      ambiguousCommit: '提交哈希前缀不唯一',
+      off: '保持原始输出',
+      shadow: '只观察',
+      active: '开启精简',
+      activeDesc: '自动精简并保留原文',
+      claim: '实际减少',
+      recall: '需要时可回读原文',
     },
     en: {
-      admission: 'Admission: Recommended',
-      category: 'Protected',
-      split: 'Split by estimator: utf16-4-v1 5',
-      active: 'Active 5 tokens',
-      activeUnknown: 'Active tokens unknown',
-      dayUnknown: '12-24: token data unknown',
-      capacityUnknown: 'Original-output cache capacity unknown',
-      ambiguousCommit: 'Commit hash prefix is ambiguous',
+      off: 'Keep original output',
+      shadow: 'Observe only',
+      active: 'Turn on slimming',
+      activeDesc: 'Slim automatically, keep originals',
+      claim: 'Bytes saved',
+      recall: 'Read originals back when needed',
     },
     ru: {
-      admission: 'Допуск: Рекомендуется',
-      category: 'Защищено',
-      split: 'По оценщикам: utf16-4-v1 5',
-      active: 'Активно 5 токенов',
-      activeUnknown: 'Активные токены неизвестны',
-      dayUnknown: '12-24: данные о токенах неизвестны',
-      capacityUnknown: 'Не удалось определить место в кэше оригиналов',
-      ambiguousCommit: 'Префикс хеша коммита неоднозначен',
+      off: 'Сохранять исходный вывод',
+      shadow: 'Только наблюдать',
+      active: 'Включить сжатие',
+      activeDesc: 'Сжимать автоматически, сохраняя оригинал',
+      claim: 'Сэкономлено байт',
+      recall: 'Возвращать оригинал при необходимости',
     },
   }
   try {
@@ -224,15 +216,12 @@ test('compactor admission and reason categories render in Chinese, English and R
       i18n.setLocaleTForTest((key) => locale === 'ru'
         ? (i18n.RU_DICT[key] ?? i18n.EN_DICT[key] ?? key)
         : locale === 'en' ? (i18n.EN_DICT[key] ?? key) : key)
-      assert.equal(i18n.t('准入：{status}', { status: i18n.t('推荐') }), expected.admission)
-      assert.equal(i18n.t('保护'), expected.category)
-      assert.equal(i18n.t('按估算器分列：{items}', { items: 'utf16-4-v1 5' }), expected.split)
-      assert.equal(i18n.t('主动 {tokens} token', { tokens: '5' }), expected.active)
-      assert.equal(i18n.t('主动 Token 未知'), expected.activeUnknown)
-      assert.equal(i18n.t('{date}：Token 数据未知', { date: '12-24' }), expected.dayUnknown)
-      assert.equal(i18n.t('原文缓存容量未知'), expected.capacityUnknown)
-      assert.equal(i18n.compactorReasonLabel('recall-ambiguous-commit'), expected.ambiguousCommit)
-      assert.equal(i18n.compactorRecallOutcomeLabel('recall-ambiguous-commit'), expected.ambiguousCommit)
+      assert.equal(i18n.t('保持原始输出'), expected.off)
+      assert.equal(i18n.t('只观察'), expected.shadow)
+      assert.equal(i18n.t('开启精简'), expected.active)
+      assert.equal(i18n.t('自动精简并保留原文'), expected.activeDesc)
+      assert.equal(i18n.t('实际减少'), expected.claim)
+      assert.equal(i18n.t('需要时可回读原文'), expected.recall)
     }
   } finally {
     i18n.setLocaleTForTest(null)
@@ -635,9 +624,9 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     const englishKeys = Object.keys(dictionaries.en).sort()
     const russianKeys = Object.keys(dictionaries.ru).sort()
     assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
-assert.equal(englishKeys.length, 1212, '词典覆盖工作区恢复、搜索、文件清单、规则准入、分列统计、会话评估与歧义提交回读词条')
+assert.equal(englishKeys.length, 1065, '词典覆盖工作区恢复、搜索、文件清单与精简页的用户文案')
     const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
-    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 247, '当前分支有 247 个带占位符词条')
+    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 197, '当前分支有 197 个带占位符词条')
     let cyrillicCount = 0
     for (const key of englishKeys) {
       const translation = dictionaries.ru[key]

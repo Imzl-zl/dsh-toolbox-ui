@@ -1174,7 +1174,7 @@ test('project MCP: the tools contract carries wsPath, so the detail pane is not 
   assert.doesNotMatch(client, /call\('tools', selected\)/)
 })
 
-test('session evaluation wire contract matches the shared panel without client-supplied session ownership', async () => {
+test('session evaluation wire contract keeps host-owned session ownership for the retained RPC', async () => {
   const { TYPERT } = await import('../lib/typert.js')
   const invocation = TYPERT.invocations.find((entry) => entry.service === 'outputCompactor' && entry.method === 'startEvaluation')
   assert.ok(invocation)
@@ -1182,7 +1182,7 @@ test('session evaluation wire contract matches the shared panel without client-s
   assert.equal(invocation.parameters[0].wire, 'payload')
   const descriptor = client.match(/outputCompactor\/startEvaluation'[^\n]*/)?.[0] ?? ''
   assert.match(descriptor, /mcpParam\('payload'/)
-  assert.match(client, /call\('startEvaluation', \{ candidateFilters, ttlMinutes: 30 \}\)/)
+  assert.doesNotMatch(client, /call\('startEvaluation'/, 'the simplified panel no longer starts evaluations itself')
   assert.doesNotMatch(client, /call\('startEvaluation',\s*\{[^}]*sessionId/s)
   const compactorHost = await readFile(new URL('../lib/compactor/index.js', import.meta.url), 'utf8')
   assert.match(compactorHost, /async startEvaluation\(payload\) \{[^]*?normalizeEvaluationStart\([^]*?requireEvaluationTarget\(this\.ctx\)/s)
