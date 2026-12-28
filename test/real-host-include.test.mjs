@@ -8,8 +8,10 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { mountRootInclude, readProfilePatches } from '@deepseek-ai/dsh-app-boot'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import { McpManagerGateway } from '../lib/index.js'
 import { toolList, toolNames, toolNamed } from '../test-support/tool-read.mjs'
+import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
+
+const { McpManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
 
 // O1 的**重启终验**：真 Include + 真 Loader + 真 ToolRuntime + 真 mcp-client + 真 stdio 子进程，
 // 并且真的"重启"（dispose 整个 ctx、用同一对配置文件重新起一个宿主）。

@@ -289,9 +289,26 @@ async function connectFixture(ctx, scopes, marker, { multi = false } = {}) {
   return { key, dir, fiber, definitions: () => toolCatalogFor(ctx).own(key) }
 }
 
-async function makeAgent(ctx, id, adapter) {
-  ctx.llm.registerAdapter(['mock'], adapter)
-  return ctx.agentLoop.create(id, { provider: 'mock', model: 'model' })
+const agentHandlesByContext = new WeakMap()
+
+async function makeAgent(ctx, id, adapter, { provider = 'mock', model = 'model' } = {}) {
+  ctx.llm.registerAdapter([provider], adapter)
+  const handle = await ctx.agents.create({
+    sessionId: id,
+    agentOptions: { provider, model },
+    meta: { cwd: process.cwd() },
+  })
+  const handles = agentHandlesByContext.get(ctx) ?? []
+  handles.push(handle)
+  agentHandlesByContext.set(ctx, handles)
+  return handle.agent
+}
+
+async function disposeHost(ctx) {
+  const handles = agentHandlesByContext.get(ctx) ?? []
+  agentHandlesByContext.delete(ctx)
+  for (const handle of handles.reverse()) await handle.dispose()
+  await ctx.fiber.dispose()
 }
 
 /** PTC 的绑定集来自 agent 作用域：把连接作用域的定义投射进去（真实部署由 workspace-runtime 完成）。 */
@@ -356,7 +373,7 @@ test('native：未发现的工具不注册（本步被拒）→ 搜索 → 下�
     candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
     onDiscoveryCommitted: () => project(),
   })
-  t.after(async () => { await runtime(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await ctx.fiber.dispose(); await rm(connection.dir, { recursive: true, force: true }) })
+  t.after(async () => { await runtime(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await disposeHost(ctx); await rm(connection.dir, { recursive: true, force: true }) })
   await runtime.ready
   project()
   assert.equal(runtime.isVisibleFor(agent, 'mcp__catalog__echo'), false, '未发现的受管工具一开始必须不可见')
@@ -398,7 +415,7 @@ test('ptc：绑定保留，但未发现的工具不出现在 tools:sdk 手册里
     serverNames: () => ['catalog'],
     candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
   })
-  t.after(async () => { await runtime(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await ctx.fiber.dispose(); await rm(connection.dir, { recursive: true, force: true }) })
+  t.after(async () => { await runtime(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await disposeHost(ctx); await rm(connection.dir, { recursive: true, force: true }) })
   await runtime.ready
   // 在我们这层 waterfall 之**后**再读一眼：拿到的是宿主最终会捕获的 sections（不是请求折叠后的文本）。
   const presented = []
@@ -518,7 +535,7 @@ async function setupCuaHost(t, adapter, id, {
     offCua()
     await runtime()
     await Promise.all(cuaScopes.map((scope) => scope.dispose()))
-    await ctx.fiber.dispose()
+    await disposeHost(ctx)
   })
   await runtime.ready
   assert.equal(ctx.get('computerUse')?.providerName, providerName, 'fixture provider identity must match setup')
@@ -666,7 +683,7 @@ test('0.3 PTC：CUA provider 晚于 Agent 创建注册时仍自动延迟其长 s
   t.after(async () => {
     await runtime()
     await Promise.all(scopes.map((scope) => scope.dispose()))
-    await ctx.fiber.dispose()
+    await disposeHost(ctx)
   })
   await runtime.ready
   const agent = await makeAgent(ctx, 'issue32-cua-provider-late', new MockAdapter([textResponse('done')]))
@@ -899,8 +916,7 @@ test('0.3 PTC：CUA 说明准入按 Agent 隔离，运行时卸载撤回 shadow 
     toolCallResponse('iso-2', 'run_code', { code: discoverOnlyProgram('cua_run_code'), description: 'Discover CUA on second' }),
     textResponse('second-loaded'),
   ])
-  host.ctx.llm.registerAdapter(['mock-two'], adapter2)
-  const second = await host.ctx.agentLoop.create('cua-isolation-second', { provider: 'mock-two', model: 'model' })
+  const second = await makeAgent(host.ctx, 'cua-isolation-second', adapter2, { provider: 'mock-two' })
   const cuaSectionOf = (assembly) => assembly.sections.find((section) => section.name === 'computer-use:dsh-cua')?.text
   assert.equal(cuaSectionOf(await host.ctx.systemPrompt.assemble({ scope: second })), '', '第二个 Agent 初始也必须遮罩')
 
@@ -923,8 +939,7 @@ test('0.3 PTC：一个 Agent 已准入、另一个仍未发现时卸载，二者
   ])
   const host = await setupCuaHost(t, adapter1, 'cua-unload-mixed-first')
   const adapter2 = new MockAdapter([textResponse('second-plain')])
-  host.ctx.llm.registerAdapter(['mock-two'], adapter2)
-  const second = await host.ctx.agentLoop.create('cua-unload-mixed-second', { provider: 'mock-two', model: 'model' })
+  const second = await makeAgent(host.ctx, 'cua-unload-mixed-second', adapter2, { provider: 'mock-two' })
   const cuaSectionOf = (assembly) => assembly.sections.find((section) => section.name === 'computer-use:dsh-cua')?.text
   assert.equal(cuaSectionOf(await host.ctx.systemPrompt.assemble({ scope: second })), '', '第二个 Agent 初始处于遮罩')
 
@@ -1086,7 +1101,7 @@ test('0.3 PTC：连续多轮发现只追加单工具 SDK 增量段，不重发�
     serverNames: () => ['catalog'],
     candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
   })
-  t.after(async () => { await runtime(); unbindConnectionTools(); resident(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await ctx.fiber.dispose(); await rm(connection.dir, { recursive: true, force: true }) })
+  t.after(async () => { await runtime(); unbindConnectionTools(); resident(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await disposeHost(ctx); await rm(connection.dir, { recursive: true, force: true }) })
   await runtime.ready
 
   await send(agent, 'discover three deferred tools in sequence')
@@ -1165,7 +1180,7 @@ test('0.3 PTC：LRU 淘汰只发单工具撤回，再发现无多余替换提示
     maxResults: 1,
     maxDiscovered: 2,
   })
-  t.after(async () => { await runtime(); unbindConnectionTools(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await ctx.fiber.dispose(); await rm(connection.dir, { recursive: true, force: true }) })
+  t.after(async () => { await runtime(); unbindConnectionTools(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await disposeHost(ctx); await rm(connection.dir, { recursive: true, force: true }) })
   await runtime.ready
 
   await send(agent, 'discover until eviction happens')
@@ -1248,7 +1263,7 @@ test('0.3 Native：连续发现只写 tool-addition，不追加任何 system/mes
     candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
     onDiscoveryCommitted: () => project(),
   })
-  t.after(async () => { await runtime(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await ctx.fiber.dispose(); await rm(connection.dir, { recursive: true, force: true }) })
+  t.after(async () => { await runtime(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await disposeHost(ctx); await rm(connection.dir, { recursive: true, force: true }) })
   await runtime.ready
   project()
 
@@ -1285,7 +1300,7 @@ test('0.3 PTC：关闭 defer 后显式撤回目录/线索/引导与已发现工�
     serverNames: () => ['catalog'],
     candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
   })
-  t.after(async () => { await runtime(); unbindConnectionTools(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await ctx.fiber.dispose(); await rm(connection.dir, { recursive: true, force: true }) })
+  t.after(async () => { await runtime(); unbindConnectionTools(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await disposeHost(ctx); await rm(connection.dir, { recursive: true, force: true }) })
   await runtime.ready
 
   await send(agent, 'discover a tool before disabling defer')
@@ -1363,7 +1378,7 @@ test('0.3 PTC：工具转常驻与 MCP 断连分别按事实精确撤回', { ski
     unbindOnce()
     await connection.fiber.dispose()
     for (const scope of scopes) await scope.dispose()
-    await ctx.fiber.dispose()
+    await disposeHost(ctx)
     await rm(connection.dir, { recursive: true, force: true })
   })
   await runtime.ready
@@ -1439,7 +1454,7 @@ test('0.3 PTC：关闭 requireDiscovery 后显式撤回旧单工具段且无双�
     unbindConnectionTools()
     await connection.fiber.dispose()
     for (const scope of scopes) await scope.dispose()
-    await ctx.fiber.dispose()
+    await disposeHost(ctx)
     await rm(connection.dir, { recursive: true, force: true })
   })
   await runtime.ready
@@ -1497,7 +1512,7 @@ test('0.3 PTC：回退单段时显式撤回旧单工具段且无双份声明', {
     unbindConnectionTools()
     await connection.fiber.dispose()
     for (const scope of scopes) await scope.dispose()
-    await ctx.fiber.dispose()
+    await disposeHost(ctx)
     await rm(connection.dir, { recursive: true, force: true })
   })
   await runtime.ready
@@ -1606,7 +1621,7 @@ test('0.3 Native：LRU 淘汰 0 条 system/message，关闭 defer 显式撤回�
     await runtime()
     await connection.fiber.dispose()
     for (const scope of scopes) await scope.dispose()
-    await ctx.fiber.dispose()
+    await disposeHost(ctx)
     await rm(connection.dir, { recursive: true, force: true })
   })
   await runtime.ready
@@ -1717,7 +1732,7 @@ async function setupInstructedHost(t, adapter, { id, defer = true, ptc = false }
   t.after(async () => {
     await runtime()
     await fiber.dispose()
-    await ctx.fiber.dispose()
+    await disposeHost(ctx)
     await rm(dir, { recursive: true, force: true })
   })
   await runtime.ready

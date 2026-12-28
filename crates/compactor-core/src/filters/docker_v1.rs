@@ -108,8 +108,12 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
                 request,
                 rendered,
                 request.stderr.clone(),
-                json!({ "kind": prefix, "rows": table.rows.len(), "columns": table.headers.len(), "lossless": true }),
-                Vec::new(),
+                json!({ "kind": prefix, "rows": table.rows.len(), "columns": table.headers.len(), "lossless": false }),
+                vec![LossItem {
+                    kind: "table-format-and-cell-ambiguity".to_string(),
+                    count: table.rows.len(),
+                    selector_hint: "lines:1:120".to_string(),
+                }],
             );
         }
     }

@@ -16,6 +16,7 @@ pub mod json_toon_v1;
 pub mod jvm_test_v1;
 pub mod kubectl_v1;
 pub mod native_build_v1;
+pub mod navigation_v1;
 pub mod node_test_v1;
 pub mod pkg_manager_v1;
 pub mod pytest_v1;
@@ -58,10 +59,20 @@ pub const SUPPORTED_FILTERS: &[&str] = &[
     "terraform-v1",
     "json-toon-v1",
     "terminal-clean-v1",
+    "search-paths-v1",
+    "file-list-v1",
 ];
 
 const TEST_SELECTORS: &[&str] = &["test:<name>", "lines:<start>:<count>", "grep:<text>", "tail:<n>"];
-const DIFF_SELECTORS: &[&str] = &["file:<path>", "hunk:<path>:<n>", "lines:<start>:<count>", "grep:<text>", "tail:<n>"];
+const DIFF_SELECTORS: &[&str] = &[
+    "file:<path>",
+    "file:#<n>",
+    "hunk:<path>:<n>",
+    "hunk:#<n>:<m>",
+    "lines:<start>:<count>",
+    "grep:<text>",
+    "tail:<n>",
+];
 const LOG_SELECTORS: &[&str] = &["commit:<hash>", "lines:<start>:<count>", "grep:<text>", "tail:<n>"];
 const STATUS_SELECTORS: &[&str] = &["lines:<start>:<count>", "grep:<text>", "tail:<n>"];
 const DIAG_SELECTORS: &[&str] = &["file:<path>", "lines:<start>:<count>", "grep:<text>", "tail:<n>"];
@@ -99,11 +110,17 @@ pub fn manifest() -> CoreManifest {
             FilterManifestItem { id: "terraform-v1", category: "cloud", default_selector: "grep:# ", selectors: GENERIC_SELECTORS },
             FilterManifestItem { id: "json-toon-v1", category: "data", default_selector: "lines:1:120", selectors: GENERIC_SELECTORS },
             FilterManifestItem { id: "terminal-clean-v1", category: "generic", default_selector: "tail:80", selectors: GENERIC_SELECTORS },
+            FilterManifestItem { id: "search-paths-v1", category: "navigation", default_selector: "", selectors: &[] },
+            FilterManifestItem { id: "file-list-v1", category: "navigation", default_selector: "", selectors: &[] },
         ],
     }
 }
 
 pub fn dispatch(request: &TransformRequest) -> TransformResponse {
+    dispatch_with_variant(request, None)
+}
+
+pub fn dispatch_with_variant(request: &TransformRequest, variant: Option<&str>) -> TransformResponse {
     match request.filter.as_str() {
         "pytest-v1" => pytest_v1::apply(request),
         "node-test-v1" => node_test_v1::apply(request),
@@ -133,6 +150,17 @@ pub fn dispatch(request: &TransformRequest) -> TransformResponse {
         "terraform-v1" => terraform_v1::apply(request),
         "json-toon-v1" => json_toon_v1::apply(request),
         "terminal-clean-v1" => terminal_clean_v1::apply(request),
+        "search-paths-v1" => navigation_v1::apply(
+            request,
+            if variant == Some("select-string") {
+                navigation_v1::Format::SelectString
+            } else if variant == Some("column") {
+                navigation_v1::Format::SearchColumn
+            } else {
+                navigation_v1::Format::Search
+            },
+        ),
+        "file-list-v1" => navigation_v1::apply(request, navigation_v1::Format::Files),
         other => TransformResponse::keep(other, format!("unknown-filter:{other}")),
     }
 }

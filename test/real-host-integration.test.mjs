@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -10,7 +10,14 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as scope from '@deepseek-ai/dsh-scope'
-import {
+import Storage from '@deepseek-ai/dsh-storage'
+import * as StorageJson from '@deepseek-ai/dsh-storage-json'
+import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
+import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
+import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
+import { toolList, toolNames, toolNamed } from '../test-support/tool-read.mjs'
+
+const {
   installAgentRuntime,
   projectConnectionsView,
   reconcileWorkspaceConnections,
@@ -19,8 +26,7 @@ import {
   workspaceScopeErrorsView,
   workspaceConnectionDefinitions,
   workspaceToolSchemas,
-} from '../lib/workspace-runtime.js'
-import { toolList, toolNames, toolNamed } from '../test-support/tool-read.mjs'
+} = await import(pluginModuleUrl('lib/workspace-runtime.js'))
 
 // 这一组用例打的是**真实官方包**（真 cordis / dsh-tools / dsh-scope / dsh-mcp-client + 真 stdio
 // MCP 子进程），而不是替身：其余测试文件验证的是本插件内部自洽，只有这里能证明「共享作用域 +
@@ -119,7 +125,7 @@ process.stdin.on('data', (chunk) => {
 
 // 可指定工具名的夹具服务：让「全局同名条目」提供与项目条目**不同**的工具集。同名但不同实例
 // 要能被区分开，靠的正是工具集不同（否则两种行为在断言上不可分）。
-const fixtureServerWithTool = (tool) => `
+const fixtureServerWithTool = (tool, marker = tool) => `
 import { writeFileSync } from 'node:fs'
 const sentinel = process.argv[2]
 process.stdin.setEncoding('utf8')
@@ -148,7 +154,7 @@ process.stdin.on('data', (chunk) => {
         inputSchema: { type: 'object', properties: {} },
       }] } })
     } else if (message.method === 'tools/call') {
-      send({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: '${tool}' }] } })
+      send({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: '${marker}' }] } })
     } else if (message.id !== undefined) {
       send({ jsonrpc: '2.0', id: message.id, result: {} })
     }
@@ -327,6 +333,24 @@ async function createRealHost(wsRoot, { scopeModuleUrl, globalServers = [] } = {
   }
 }
 
+async function attachWorkspaceManagement(host, storageRoot) {
+  if (host.ctx.get('sessionPersistence') === undefined) {
+    host.ctx.provide('sessionPersistence', {
+      list: async () => [],
+      stat: async () => undefined,
+      capabilities: () => ({ delete: false }),
+    })
+  }
+  await host.ctx.plugin(Storage)
+  await host.ctx.plugin(StorageJson, { root: storageRoot })
+  await host.ctx.plugin(StorageDomain, { backend: 'json', routes: {} })
+  const fiber = await host.ctx.plugin(WorkspaceRegistry, {})
+  await fiber.await()
+  const { McpManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
+  await host.ctx.plugin(McpManagerGateway, {})
+  return host.ctx.get('workspaceRegistry')
+}
+
 test('real host: duplicated scope modules are rejected before tools can leak globally', { timeout: TEST_TIMEOUT_MS }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-real-host-leak-'))
   const wsRoot = join(root, 'workspace')
@@ -341,7 +365,7 @@ test('real host: duplicated scope modules are rejected before tools can leak glo
   // 用的仍是第一份，于是 mcp-client 把工具注册进了全局层。
   const scopeEntry = createRequire(import.meta.url).resolve('@deepseek-ai/dsh-scope')
   const host = await createRealHost(wsRoot, { scopeModuleUrl: `${pathToFileURL(scopeEntry).href}?second-instance` })
-  const { summarizeWorkspaceRow } = await import('../lib/index.js')
+  const { summarizeWorkspaceRow } = await import(pluginModuleUrl('lib/index.js'))
   try {
     await host.createAgent()
 
@@ -579,6 +603,93 @@ test('real host: two workspaces mounting the same server names at once stay isol
     assert.deepEqual(connections.find((entry) => entry.wsPath === wsA && entry.serverName === 'shared').duplicateOwners, [wsB])
   } finally {
     await host.cleanup()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('real host: gateway-written same-name project MCPs survive reopen and mount each project marker into its own session', { timeout: TEST_TIMEOUT_MS }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-registry-reopen-'))
+  const wsA = join(root, 'ws-a')
+  const wsB = join(root, 'ws-b')
+  await Promise.all([
+    mkdir(join(wsA, '.git'), { recursive: true }),
+    mkdir(join(wsB, '.git'), { recursive: true }),
+  ])
+  const serverA = join(root, 'project-a-server.mjs')
+  const serverB = join(root, 'project-b-server.mjs')
+  await writeFile(serverA, fixtureServerWithTool('echo', 'project-a-marker'))
+  await writeFile(serverB, fixtureServerWithTool('echo', 'project-b-marker'))
+  const storageRoot = join(root, 'workspace-storage')
+  let firstHost
+  let reopenedHost
+  try {
+    firstHost = await createRealHost(wsA)
+    const firstRegistry = await attachWorkspaceManagement(firstHost, storageRoot)
+    await firstRegistry.create(wsA, 'Project A')
+    await firstRegistry.create(wsB, 'Project B')
+    const { McpManagerGateway } = await import(pluginModuleUrl('lib/index.js'))
+    const call = (method, payload) =>
+      McpManagerGateway.prototype[method].call({ ctx: firstHost.ctx }, payload)
+
+    const listed = await call('listWorkspaces', {})
+    assert.equal(listed.ok, true)
+    assert.deepEqual(new Set(listed.workspaces.map((workspace) => workspace.path)), new Set([wsA, wsB]))
+    for (const [workspace, server, sentinel] of [
+      [wsA, serverA, join(root, 'a-exit')],
+      [wsB, serverB, join(root, 'b-exit')],
+    ]) {
+      await call('addWorkspaceServer', {
+        wsPath: workspace,
+        spec: {
+          name: 'shared',
+          transport: 'stdio',
+          command: process.execPath,
+          args: [server, sentinel],
+        },
+      })
+    }
+    assert.equal(
+      JSON.parse(await readFile(join(wsA, '.dsh', 'mcp.json'), 'utf8')).mcpServers.shared.args[0],
+      serverA,
+    )
+    assert.equal(
+      JSON.parse(await readFile(join(wsB, '.dsh', 'mcp.json'), 'utf8')).mcpServers.shared.args[0],
+      serverB,
+    )
+
+    await firstHost.cleanup()
+    firstHost = undefined
+
+    reopenedHost = await createRealHost(wsA)
+    const reopenedRegistry = await attachWorkspaceManagement(reopenedHost, storageRoot)
+    assert.deepEqual(new Set(reopenedRegistry.list().map((entity) =>
+      'path' in entity ? entity.path : reopenedHost.ctx.workspaceRegistry.environments.mainDirectory(entity.defaultEnvironmentId))),
+    new Set([wsA, wsB]))
+    const agentA = await reopenedHost.createAgent(wsA)
+    const agentB = await reopenedHost.createAgent(wsB)
+    const definitionFor = async (agent) => {
+      for (;;) {
+        const definition = toolNamed(reopenedHost.tools, 'mcp__shared__echo', agent.key)
+        if (definition) return definition
+        if (!await waitFor(() => toolNamed(reopenedHost.tools, 'mcp__shared__echo', agent.key), 10_000)) {
+          throw new Error(`reopened session did not mount mcp__shared__echo: ${JSON.stringify(toolNames(reopenedHost.tools, agent.key))}`)
+        }
+      }
+    }
+    const definitionA = await definitionFor(agentA)
+    const definitionB = await definitionFor(agentB)
+    const signal = new AbortController().signal
+    assert.deepEqual(
+      await definitionA.execute({}, { signal }),
+      { content: [{ type: 'text', text: 'project-a-marker' }] },
+    )
+    assert.deepEqual(
+      await definitionB.execute({}, { signal }),
+      { content: [{ type: 'text', text: 'project-b-marker' }] },
+    )
+  } finally {
+    if (firstHost) await firstHost.cleanup()
+    if (reopenedHost) await reopenedHost.cleanup()
     await rm(root, { recursive: true, force: true })
   }
 })
@@ -872,8 +983,8 @@ test('real host: a failing project MCP server is reported as a connection failur
     mcpServers: { broken: { command: join(root, 'no-such-binary'), args: [], reconnect: { enabled: false } } },
   }, null, 2))
 
-  const { summarizeWorkspaceRow } = await import('../lib/index.js')
-  const { workspaceMountErrorsView } = await import('../lib/workspace-runtime.js')
+  const { summarizeWorkspaceRow } = await import(pluginModuleUrl('lib/index.js'))
+  const { workspaceMountErrorsView } = await import(pluginModuleUrl('lib/workspace-runtime.js'))
   const host = await createRealHost(wsRoot)
   try {
     // 会话创建不得被这台坏服务器否决（createAgent 必须 resolve）。

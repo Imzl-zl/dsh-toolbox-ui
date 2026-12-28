@@ -39,8 +39,12 @@ fn try_tab_or_padded_rows(request: &TransformRequest, lines: &[&str]) -> Option<
         request,
         out,
         request.stderr.clone(),
-        json!({ "kind": "gh-rows", "rows": out_rows.len(), "lossless": true }),
-        Vec::new(),
+        json!({ "kind": "gh-rows", "rows": out_rows.len(), "lossless": false }),
+        vec![LossItem {
+            kind: "table-format-and-cell-ambiguity".to_string(),
+            count: out_rows.len(),
+            selector_hint: "lines:1:120".to_string(),
+        }],
     ))
 }
 
@@ -113,8 +117,12 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
             request,
             rendered,
             request.stderr.clone(),
-            json!({ "kind": "gh-table", "rows": table.rows.len(), "columns": table.headers.len(), "lossless": true }),
-            Vec::new(),
+            json!({ "kind": "gh-table", "rows": table.rows.len(), "columns": table.headers.len(), "lossless": false }),
+            vec![LossItem {
+                kind: "table-format-and-cell-ambiguity".to_string(),
+                count: table.rows.len(),
+                selector_hint: "lines:1:120".to_string(),
+            }],
         );
     }
     if let Some(res) = try_gh_view(request, &lines) {

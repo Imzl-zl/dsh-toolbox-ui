@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "protocol": 1,
   "target": "wasm32-unknown-unknown",
-  "bytes": 336655,
-  "sha256": "1d4c19edd59e9e5d640ea22ffcb182b9398646f370eb6773285d1edc881cbca2",
+  "bytes": 358351,
+  "sha256": "9a74ea02c80ca95e20987ff0514b66fabf3dfdc44627161132bc268a1e973903",
   "filters": [
     {
       "id": "pytest-v1",
@@ -111,7 +111,9 @@
       "defaultSelector": "file:<path>",
       "selectors": [
         "file:<path>",
+        "file:#<n>",
         "hunk:<path>:<n>",
+        "hunk:#<n>:<m>",
         "lines:<start>:<count>",
         "grep:<text>",
         "tail:<n>"
@@ -305,6 +307,18 @@
         "grep:<text>",
         "tail:<n>"
       ]
+    },
+    {
+      "id": "search-paths-v1",
+      "category": "navigation",
+      "defaultSelector": "",
+      "selectors": []
+    },
+    {
+      "id": "file-list-v1",
+      "category": "navigation",
+      "defaultSelector": "",
+      "selectors": []
     }
   ]
 }

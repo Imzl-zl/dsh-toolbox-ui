@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -8,8 +8,20 @@ import { createWasmCompactor } from '../lib/compactor/wasm-host.js'
 import { isFileReadCommand, matchCommandTemplate } from '../lib/compactor/matcher.js'
 import { CompactorSidecarStore, selectFromSidecar } from '../lib/compactor/sidecar.js'
 import { CompactorAuditLog, estimateTextTokens } from '../lib/compactor/audit.js'
-import { CompactorConfigSchema, setCompactorConfigInPatch, readCompactorConfigFromPatch } from '../lib/compactor/config.js'
-import { FILTER_SPECS, SUPPORTED_FILTERS } from '../lib/compactor/registry.js'
+import { SessionCompactionEvaluator } from '../lib/compactor/evaluation.js'
+import { planCompaction } from '../lib/compactor/plan-compaction.js'
+import {
+  CompactorConfigSchema,
+  DEFAULT_COMPACTOR_CONFIG,
+  setCompactorConfigInPatch,
+  readCompactorConfigFromPatch,
+} from '../lib/compactor/config.js'
+import {
+  FILTER_SPECS,
+  SUPPORTED_FILTERS,
+  filterSpecsForStatus,
+  getFilterAdmission,
+} from '../lib/compactor/registry.js'
 import { ToolboxConfigSchema } from '../lib/toolbox-config.js'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 
@@ -139,6 +151,858 @@ test('CompactorAuditLog persists daily token savings across restarts without dou
     assert.equal(snap2.savedTokens, 950)
     assert.equal(snap2.shadowSavedTokens, 250)
     assert.equal(snap2.daily.at(-1).savedTokens, 950)
+    audit2.record({ mode: 'active', decision: 'bypass', rawBytes: 4800, afterBytes: 4800, reason: 'protected-reader' })
+    audit2.record({ mode: 'shadow', decision: 'bypass', rawBytes: 3000, afterBytes: 3000, reason: 'not-json' })
+    audit2.record({
+      mode: 'active', recalled: true, decision: 'recall', reason: 'selector:lines',
+      rawBytes: 4000, afterBytes: 500, requestBytes: 37,
+    })
+    await audit2.flush()
+    const restored = new CompactorAuditLog({ filePath })
+    await restored.flush()
+    const stats = restored.snapshot()
+    assert.equal(stats.rawBytes, 10_000, 'active denominator includes protected output, excludes shadow and recalls')
+    assert.equal(stats.afterBytes, 6200)
+    assert.equal(stats.shadowRawBytes, 5000)
+    assert.equal(stats.shadowSavedBytes, 1000)
+    assert.equal(stats.recallBytes, 500)
+    assert.equal(stats.recallRequestBytes, 37)
+    assert.equal(stats.netSavedBytes, 3263)
+    assert.equal(stats.byReason['shadow-mode'], undefined)
+    assert.equal(stats.bypassBytesByReason['protected-reader'], 4800)
+    assert.equal(stats.totalCalls, 5)
+    assert.equal(stats.daily.at(-1).activeCalls, 3)
+    assert.equal(stats.daily.at(-1).shadowCalls, 2)
+    assert.equal(stats.daily.at(-1).rawBytes, 10_000)
+    assert.equal(stats.daily.at(-1).afterBytes, 6200)
+    assert.equal(stats.daily.at(-1).shadowRawBytes, 5000)
+    assert.equal(stats.daily.at(-1).shadowAfterBytes, 4000)
+    assert.equal(stats.daily.at(-1).shadowSavedBytes, 1000)
+    assert.equal(stats.daily.at(-1).recallCalls, 1)
+    assert.equal(stats.daily.at(-1).recallBytes, 500)
+    assert.equal(stats.daily.at(-1).recallRequestBytes, 37)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('CompactorAuditLog separates schema, estimator, mode and call type across rotation and restart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-audit-mixed-'))
+  const filePath = join(dir, 'compactor-audit.jsonl')
+  const now = new Date().toISOString()
+  try {
+    await writeFile(`${filePath}.1`, [
+      JSON.stringify({
+        ts: now, mode: 'active', decision: 'replace', rawBytes: 1000, afterBytes: 400, savedBytes: 600,
+      }),
+      JSON.stringify({
+        schemaVersion: 2,
+        estimator: 'utf16-4-v1',
+        ts: now,
+        mode: 'active',
+        decision: 'replace',
+        rawBytes: 2000,
+        afterBytes: 1000,
+        savedBytes: 1000,
+        rawTokens: 500,
+        afterTokens: 250,
+        savedTokens: 250,
+      }),
+    ].join('\n') + '\n')
+    const audit = new CompactorAuditLog({ filePath })
+    await audit.flush()
+
+    audit.record({
+      mode: 'active',
+      decision: 'replace',
+      tool: 'pwsh',
+      toolFamily: 'shell',
+      templateId: 'pytest:direct',
+      shape: 'pytest:direct',
+      candidateFilter: 'pytest-v1',
+      filter: 'pytest-v1',
+      adoptedFilter: 'pytest-v1',
+      ruleVersion: 'pytest-v1',
+      configVersion: 'cfg-current',
+      rawBytes: 4000,
+      afterBytes: 1000,
+      rawTokens: 1000,
+      afterTokens: 250,
+      elapsedMs: 1.5,
+      attempted: ['pytest-v1'],
+      rejections: [{ filter: 'json-toon-v1', stage: 'shape', reason: 'not-json', diagnostics: [] }],
+    })
+    audit.record({
+      mode: 'active',
+      decision: 'bypass',
+      filter: 'pytest-v1',
+      shape: 'pytest:direct',
+      ruleVersion: 'pytest-v1',
+      configVersion: 'cfg-current',
+      rawBytes: 300,
+      afterBytes: 300,
+      rawTokens: 75,
+      afterTokens: 75,
+      reason: 'protected-reader',
+    })
+    audit.record({
+      mode: 'active',
+      decision: 'recall',
+      recalled: true,
+      recallOutcome: 'hit',
+      reason: 'selector:lines',
+      rawBytes: 4000,
+      afterBytes: 3500,
+      rawTokens: 1000,
+      afterTokens: 875,
+      requestBytes: 37,
+    })
+    await audit.flush()
+    const written = audit.snapshot()
+    assert.equal(written.auditWrites.succeeded, 5, 'two hydrated records plus three new writes are all persisted')
+    assert.equal(written.auditWrites.failed, 0)
+
+    const restored = new CompactorAuditLog({ filePath })
+    await restored.flush()
+    const stats = restored.snapshot()
+    assert.equal(stats.schemaVersion, 3)
+    assert.equal(stats.rawBytes, 4300, 'current totals include only current-schema active calls')
+    assert.equal(stats.savedBytes, 3000)
+    assert.equal(stats.recallBytes, 3500)
+    assert.equal(stats.recallRequestBytes, 37)
+    assert.equal(stats.netSavedBytes, -537)
+    assert.equal(stats.bySchemaVersion.v1.records, 1)
+    assert.equal(stats.bySchemaVersion.v2.records, 1)
+    assert.equal(stats.bySchemaVersion.v3.records, 3)
+    assert.equal(stats.legacy.records, 2)
+    assert.equal(stats.legacy.byVersion.v1.rawBytes, 1000)
+    assert.equal(stats.legacy.byVersion.v1.rawTokens, null)
+    assert.equal(stats.legacy.byVersion.v1.unknownFields.rawTokens, 1)
+    assert.equal(stats.legacy.byVersion.v2.rawTokens, 500)
+    assert.equal(stats.byEstimator['utf16-4-v1'].calls, 3)
+    assert.equal(stats.byMode.active.calls, 2)
+    assert.equal(stats.byCallType.replace.calls, 1)
+    assert.equal(stats.byCallType.bypass.calls, 1)
+    assert.equal(stats.byCallType.recall.calls, 1)
+    assert.equal(stats.recallOutcomes.hit, 1)
+    assert.equal(stats.byShape['pytest:direct'].calls, 2)
+    assert.equal(stats.auditWrites.succeeded, 5, 'hydrated records count as successfully persisted records')
+
+    const persisted = (await readFile(filePath, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+    const replace = persisted.find(entry => entry.decision === 'replace' && entry.schemaVersion === 3)
+    assert.equal(replace.configVersion, 'cfg-current')
+    assert.equal(replace.ruleVersion, 'pytest-v1')
+    assert.equal(replace.adoptedFilter, 'pytest-v1')
+    assert.equal(replace.shape, 'pytest:direct')
+    assert.deepEqual(replace.attempted, ['pytest-v1'])
+    assert.equal(replace.rejections[0].reason, 'not-json')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('missing recall request cost marks only request and net unknown while known recall bytes remain', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-audit-incomplete-'))
+  const filePath = join(dir, 'compactor-audit.jsonl')
+  try {
+    const audit = new CompactorAuditLog({ filePath })
+    audit.record({
+      mode: 'active',
+      decision: 'replace',
+      rawBytes: 1000,
+      afterBytes: 400,
+      rawTokens: 250,
+      afterTokens: 100,
+    })
+    audit.record({
+      mode: 'active',
+      decision: 'recall',
+      recalled: true,
+      recallOutcome: 'hit',
+      reason: 'selector:lines',
+      rawBytes: 1000,
+      afterBytes: 500,
+      rawTokens: 250,
+      afterTokens: 125,
+    })
+    await audit.flush()
+
+    const restored = new CompactorAuditLog({ filePath })
+    await restored.flush()
+    const stats = restored.snapshot()
+    assert.equal(stats.rawBytes, 1000)
+    assert.equal(stats.savedBytes, 600)
+    assert.equal(stats.recallBytes, 500)
+    assert.equal(stats.recallRequestBytes, null)
+    assert.equal(stats.netSavedBytes, null, 'missing recall request cost must not be treated as zero')
+    assert.equal(stats.savedTokens, 150)
+    assert.equal(stats.recalled, 1)
+    assert.equal(stats.byCallType.recall.calls, 1)
+    assert.equal(stats.recallOutcomes.hit, 1)
+    assert.equal(stats.metrics.activeBytes, true)
+    assert.equal(stats.metrics.recallBytes, true)
+    assert.equal(stats.metrics.recallRequestBytes, false)
+    assert.equal(stats.metrics.netSavedBytes, false)
+    assert.equal(stats.incompleteRecords, 1)
+    assert.equal(stats.incompleteByField.requestBytes, 1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('mixed estimator audit keeps byte costs and sign while separating tokens across rotation and restart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-audit-estimators-'))
+  const filePath = join(dir, 'compactor-audit.jsonl')
+  try {
+    const now = new Date().toISOString()
+    await writeFile(`${filePath}.1`, JSON.stringify({
+      schemaVersion: 3,
+      estimator: 'utf16-4-v1',
+      ts: now,
+      mode: 'active',
+      decision: 'replace',
+      rawBytes: 200,
+      afterBytes: 140,
+      savedBytes: 60,
+      rawTokens: 10,
+      afterTokens: 5,
+      savedTokens: 5,
+    }) + '\n')
+    const audit = new CompactorAuditLog({ filePath })
+    await audit.flush()
+    audit.record({
+      mode: 'active',
+      decision: 'replace',
+      estimator: 'bytes-4-v1',
+      rawBytes: 300,
+      afterBytes: 240,
+      savedBytes: 60,
+      rawTokens: 40,
+      afterTokens: 25,
+      savedTokens: 15,
+    })
+    audit.record({
+      mode: 'active',
+      decision: 'recall',
+      recalled: true,
+      recallOutcome: 'hit',
+      estimator: 'utf16-4-v1',
+      rawBytes: 1000,
+      afterBytes: 60,
+      requestBytes: 24,
+    })
+    await audit.flush()
+
+    const restored = new CompactorAuditLog({ filePath })
+    await restored.flush()
+    const stats = restored.snapshot()
+    assert.equal(stats.savedBytes, 120)
+    assert.equal(stats.recallBytes, 60)
+    assert.equal(stats.recallRequestBytes, 24)
+    assert.equal(stats.netSavedBytes, 36)
+    assert.equal(stats.savedTokens, null, 'mixed estimators must not expose one combined token total')
+    assert.equal(stats.rawTokens, null)
+    assert.equal(stats.afterTokens, null)
+    assert.equal(stats.metrics.activeBytes, true)
+    assert.equal(stats.metrics.activeTokens, false)
+    assert.equal(stats.metrics.recallBytes, true)
+    assert.equal(stats.metrics.recallRequestBytes, true)
+    assert.equal(stats.metrics.recallTokens, false)
+    assert.equal(stats.metrics.netSavedBytes, true)
+    assert.deepEqual(stats.metrics.activeEstimators, ['bytes-4-v1', 'utf16-4-v1'])
+    assert.equal(stats.byEstimator['utf16-4-v1'].savedTokens, 5)
+    assert.equal(stats.byEstimator['utf16-4-v1'].rawTokens, null)
+    assert.equal(stats.byEstimator['utf16-4-v1'].recallBytes, 60)
+    assert.equal(stats.byEstimator['bytes-4-v1'].savedTokens, 15)
+    assert.equal(stats.byCallType.replace.savedTokens, null)
+    assert.equal(stats.recalled, 1)
+    assert.equal(stats.byCallType.recall.calls, 1)
+    assert.equal(stats.incompleteRecords, 1)
+    assert.equal(stats.incompleteByField.rawTokens, 1)
+    assert.equal(stats.incompleteByField.afterTokens, 1)
+    assert.equal(stats.incompleteByField.savedTokens, 1)
+    assert.equal(stats.incompleteByField.requestBytes, undefined)
+    const today = stats.daily.at(-1)
+    assert.equal(today.savedBytes, 120)
+    assert.equal(today.recallBytes, 60)
+    assert.equal(today.recallRequestBytes, 24)
+    assert.equal(today.netSavedBytes, 36)
+    assert.equal(today.savedTokens, null)
+    assert.equal(today.byEstimator['utf16-4-v1'].savedTokens, 5)
+    assert.equal(today.byEstimator['bytes-4-v1'].savedTokens, 15)
+    assert.equal(today.metrics.activeTokens, false)
+    assert.equal(today.metrics.recallTokens, false)
+    assert.equal(today.metrics.recallRequestBytes, true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('missing fields mark only the affected mode, date, and metric unknown', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-audit-scopes-'))
+  const filePath = join(dir, 'compactor-audit.jsonl')
+  const localKey = (date) => {
+    const year = date.getFullYear()
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }
+  try {
+    const today = new Date()
+    const yesterday = new Date(today)
+    yesterday.setDate(today.getDate() - 1)
+    const events = [
+      {
+        schemaVersion: 3, estimator: 'utf16-4-v1', ts: yesterday.toISOString(),
+        mode: 'active', decision: 'replace',
+        rawBytes: 100, afterBytes: 80, savedBytes: 20,
+        rawTokens: 8, afterTokens: 4, savedTokens: 4,
+      },
+      {
+        schemaVersion: 3, estimator: 'utf16-4-v1', ts: yesterday.toISOString(),
+        mode: 'shadow', decision: 'shadow-replace', reason: 'shadow-mode',
+        rawBytes: 50, afterBytes: 30, savedBytes: 20,
+      },
+      {
+        schemaVersion: 3, estimator: 'utf16-4-v1', ts: today.toISOString(),
+        mode: 'active', decision: 'replace',
+        afterBytes: 30, savedBytes: 10,
+        rawTokens: 10, afterTokens: 5, savedTokens: 5,
+      },
+    ]
+    await writeFile(filePath, events.map(entry => JSON.stringify(entry)).join('\n') + '\n')
+    const audit = new CompactorAuditLog({ filePath })
+    await audit.flush()
+    const stats = audit.snapshot()
+    assert.equal(stats.savedBytes, null, 'one active record without rawBytes makes active bytes unknown')
+    assert.equal(stats.shadowRawBytes, 50)
+    assert.equal(stats.shadowAfterBytes, 30)
+    assert.equal(stats.shadowSavedBytes, 20)
+    assert.equal(stats.savedTokens, 9, 'complete token fields across the same estimator stay comparable')
+    assert.equal(stats.shadowSavedTokens, null)
+    assert.equal(stats.metrics.activeBytes, false)
+    assert.equal(stats.metrics.activeTokens, true)
+    assert.equal(stats.metrics.shadowBytes, true)
+    assert.equal(stats.metrics.shadowTokens, false)
+    assert.equal(stats.incompleteByMode.active, 1)
+    assert.equal(stats.incompleteByMode.shadow, 1)
+    assert.equal(stats.incompleteByField.rawBytes, 1)
+    assert.equal(stats.incompleteByField.rawTokens, 1)
+
+    const yesterdayDay = stats.daily.find(day => day.date === localKey(yesterday))
+    const todayDay = stats.daily.find(day => day.date === localKey(today))
+    assert.ok(yesterdayDay && todayDay)
+    assert.equal(yesterdayDay.savedBytes, 20)
+    assert.equal(yesterdayDay.savedTokens, 4)
+    assert.equal(yesterdayDay.shadowSavedBytes, 20)
+    assert.equal(yesterdayDay.shadowSavedTokens, null)
+    assert.equal(yesterdayDay.metrics.activeBytes, true)
+    assert.equal(yesterdayDay.metrics.activeTokens, true)
+    assert.equal(yesterdayDay.metrics.shadowBytes, true)
+    assert.equal(yesterdayDay.metrics.shadowTokens, false)
+    assert.equal(yesterdayDay.incompleteRecords, 1)
+    assert.equal(yesterdayDay.incompleteByField.rawTokens, 1)
+    assert.equal(todayDay.savedBytes, null)
+    assert.equal(todayDay.savedTokens, 5)
+    assert.equal(todayDay.metrics.activeBytes, false)
+    assert.equal(todayDay.metrics.activeTokens, true)
+    assert.equal(todayDay.incompleteRecords, 1)
+    assert.equal(todayDay.incompleteByField.rawBytes, 1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('net tool bytes keep negative values when recall costs exceed active savings', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-audit-negative-'))
+  const filePath = join(dir, 'compactor-audit.jsonl')
+  try {
+    const audit = new CompactorAuditLog({ filePath })
+    audit.record({
+      mode: 'active',
+      decision: 'replace',
+      rawBytes: 100,
+      afterBytes: 50,
+      savedBytes: 50,
+      rawTokens: 20,
+      afterTokens: 10,
+      savedTokens: 10,
+    })
+    audit.record({
+      mode: 'active',
+      decision: 'recall',
+      recalled: true,
+      recallOutcome: 'hit',
+      rawBytes: 1000,
+      afterBytes: 100,
+      requestBytes: 20,
+      rawTokens: 250,
+      afterTokens: 25,
+      savedTokens: 225,
+    })
+    await audit.flush()
+    const stats = audit.snapshot()
+    assert.equal(stats.savedBytes, 50)
+    assert.equal(stats.recallBytes, 100)
+    assert.equal(stats.recallRequestBytes, 20)
+    assert.equal(stats.netSavedBytes, -70)
+    assert.equal(stats.daily.at(-1).netSavedBytes, -70)
+    assert.equal(stats.metrics.netSavedBytes, true)
+    assert.equal(stats.metrics.recallTokens, true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('an empty audit has no samples instead of fabricated zero savings', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-audit-empty-'))
+  const filePath = join(dir, 'compactor-audit.jsonl')
+  try {
+    const audit = new CompactorAuditLog({ filePath })
+    await audit.flush()
+    const stats = audit.snapshot()
+    assert.equal(stats.coverage.currentRecords, 0)
+    assert.equal(stats.totalCalls, null)
+    assert.equal(stats.rawBytes, null)
+    assert.equal(stats.savedBytes, null)
+    assert.equal(stats.netSavedBytes, null)
+    assert.deepEqual(stats.recallOutcomes, {})
+    assert.equal(stats.auditWrites.succeeded, 0)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('session evaluation expires in memory and cannot keep running after its TTL', () => {
+  const wasm = createWasmCompactor()
+  try {
+    let now = 1_000_000
+    const evaluator = new SessionCompactionEvaluator({ wasm, now: () => now })
+    const started = evaluator.start({ candidateFilters: ['pytest-v1'], ttlMinutes: 1, sessionId: 'session-a' })
+    assert.equal(started.state, 'armed')
+    assert.equal(started.expiresAt, new Date(now + 60_000).toISOString())
+    assert.equal(evaluator.shouldRun('session-a'), true)
+    assert.equal(evaluator.shouldRun('session-b'), false)
+
+    now += 60_001
+    assert.equal(evaluator.shouldRun('session-a'), false)
+    const expired = evaluator.status()
+    assert.equal(expired.state, 'expired')
+    assert.equal(expired.evaluatedCalls, 0)
+    assert.equal(expired.sessionBound, false)
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('session evaluation freezes rules and recall at start and releases its own wasm on stop or expiry', () => {
+  let now = 1_000_000
+  const instances = []
+  const evaluator = new SessionCompactionEvaluator({
+    createWasm: () => {
+      const base = createWasmCompactor()
+      const wrapped = {
+        ...base,
+        disposed: false,
+        dispose() {
+          this.disposed = true
+          base.dispose()
+        },
+      }
+      instances.push(wrapped)
+      return wrapped
+    },
+    now: () => now,
+  })
+  const raw = makePytestFailures(12)
+  const input = {
+    config: { mode: 'off', filters: ['pytest-v1'], recall: { enabled: false } },
+    tool: 'pwsh',
+    command: 'python -m pytest -q',
+    source: { tool: 'pwsh', stdout: raw, stderr: '', exitCode: 1 },
+    original: raw,
+    render: (stdout, _stderr, hint) => `${stdout}${hint ? `\n${hint}` : ''}`,
+    context: { sessionId: 'session-a', callId: 'call-frozen', tool: 'pwsh' },
+    sidecarCapacity: { known: true, availableBytes: DEFAULT_COMPACTOR_CONFIG.recall.maxTotalBytes },
+  }
+  evaluator.start({
+    candidateFilters: ['pytest-v1'],
+    baselineFilters: [],
+    recall: DEFAULT_COMPACTOR_CONFIG.recall,
+    sessionId: 'session-a',
+    ttlMinutes: 1,
+  })
+  assert.equal(instances.length, 1)
+  const result = evaluator.evaluate(input)
+  assert.equal(result.evaluated, true)
+  assert.ok(result.deltaBytes > 0, 'rules and recall must come from start, not the later call config')
+  assert.equal(instances.length, 1)
+  const status = evaluator.status()
+  assert.equal(status.evaluatedCalls, 1)
+  assert.equal(status.observedCalls, 1)
+  assert.ok(status.candidateElapsedMs > 0)
+  assert.equal(status.baselineElapsedMs, 0)
+  assert.equal(status.candidateFactsChecked, 1)
+  assert.equal(status.candidateFactsFailed, 0)
+  assert.equal(status.baselineFactsChecked, 0)
+
+  evaluator.stop('session-a')
+  assert.equal(instances[0].disposed, true)
+  evaluator.start({
+    candidateFilters: ['pytest-v1'],
+    baselineFilters: [],
+    recall: DEFAULT_COMPACTOR_CONFIG.recall,
+    sessionId: 'session-a',
+    ttlMinutes: 1,
+  })
+  assert.equal(instances.length, 2)
+  now += 60_001
+  assert.equal(evaluator.shouldRun('session-a'), false)
+  assert.equal(instances[1].disposed, true)
+  assert.equal(evaluator.status().state, 'expired')
+})
+
+test('session evaluation charges an unmatched side at full size and rejects an identical candidate set', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const evaluator = new SessionCompactionEvaluator({ wasm })
+    assert.throws(() => evaluator.start({
+      candidateFilters: ['pytest-v1', 'git-log-v1'],
+      baselineFilters: ['git-log-v1', 'pytest-v1'],
+      sessionId: 'session-a',
+      ttlMinutes: 1,
+    }), /不能与当前配置相同/)
+
+    evaluator.start({
+      candidateFilters: ['terminal-clean-v1'],
+      baselineFilters: ['pytest-v1'],
+      recall: DEFAULT_COMPACTOR_CONFIG.recall,
+      sessionId: 'session-a',
+      ttlMinutes: 1,
+    })
+    const raw = makePytestFailures(12)
+    const baselineOnly = evaluator.evaluate({
+      config: { mode: 'off', filters: ['pytest-v1'], recall: { enabled: false } },
+      tool: 'pwsh',
+      command: 'python -m pytest -q',
+      source: { tool: 'pwsh', stdout: raw, stderr: '', exitCode: 1 },
+      original: raw,
+      render: (stdout, _stderr, hint) => `${stdout}${hint ? `\n${hint}` : ''}`,
+      context: { sessionId: 'session-a', callId: 'baseline-only', tool: 'pwsh' },
+      sidecarCapacity: { known: true, availableBytes: DEFAULT_COMPACTOR_CONFIG.recall.maxTotalBytes },
+    })
+    assert.equal(baselineOnly.evaluated, true)
+    assert.equal(baselineOnly.candidateBytes, Buffer.byteLength(raw))
+    assert.ok(baselineOnly.baselineBytes < baselineOnly.candidateBytes)
+    assert.ok(baselineOnly.deltaBytes < 0, 'baseline-only savings must remain a negative delta')
+    const status = evaluator.status()
+    assert.equal(status.observedCalls, 1)
+    assert.equal(status.evaluatedCalls, 1)
+    assert.equal(status.byBaseline['pytest-v1'], 1)
+    assert.equal(status.byCandidate['filter-disabled:pytest-v1'], 1)
+
+    evaluator.stop('session-a')
+    evaluator.start({
+      candidateFilters: ['git-log-v1'],
+      baselineFilters: ['terminal-clean-v1'],
+      sessionId: 'session-a',
+      ttlMinutes: 1,
+    })
+    const neither = evaluator.evaluate({
+      config: { mode: 'off', filters: [], recall: { enabled: false } },
+      tool: 'pwsh',
+      command: 'python -m pytest -q',
+      source: { tool: 'pwsh', stdout: raw, stderr: '', exitCode: 1 },
+      original: raw,
+      render: stdout => stdout,
+      context: { sessionId: 'session-a', callId: 'neither-matched', tool: 'pwsh' },
+    })
+    assert.equal(neither.evaluated, false)
+    assert.match(neither.reason, /filter-disabled/)
+    assert.equal(evaluator.status().observedCalls, 1)
+    assert.equal(evaluator.status().unevaluatedCalls, 1)
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('session evaluation rejects a cross-session restart without replacing the bound owner', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const evaluator = new SessionCompactionEvaluator({ wasm })
+    evaluator.start({
+      candidateFilters: ['pytest-v1'],
+      baselineFilters: [],
+      recall: DEFAULT_COMPACTOR_CONFIG.recall,
+      sessionId: 'session-a',
+      ttlMinutes: 1,
+    })
+    assert.throws(
+      () => evaluator.start({
+        candidateFilters: ['file-list-v1'],
+        baselineFilters: [],
+        recall: DEFAULT_COMPACTOR_CONFIG.recall,
+        sessionId: 'session-b',
+        ttlMinutes: 1,
+      }),
+      /另一个会话/,
+    )
+    assert.equal(evaluator.shouldRun('session-a'), true)
+    assert.equal(evaluator.shouldRun('session-b'), false)
+    assert.deepEqual(evaluator.status('session-a').candidateFilters, ['pytest-v1'])
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('session evaluation clears its summary, candidates, expiry and binding on stop, expiry and dispose', () => {
+  let now = 1_000_000
+  const wasm = createWasmCompactor()
+  try {
+    const evaluator = new SessionCompactionEvaluator({ wasm, now: () => now })
+    const raw = makePytestFailures(12)
+    const input = {
+      config: { mode: 'off', filters: ['pytest-v1'], recall: { enabled: false } },
+      tool: 'pwsh',
+      command: 'python -m pytest -q',
+      source: { tool: 'pwsh', stdout: raw, stderr: '', exitCode: 1 },
+      original: raw,
+      render: (stdout, _stderr, hint) => `${stdout}${hint ? `\n${hint}` : ''}`,
+      context: { sessionId: 'session-a', callId: 'call-cleanup', tool: 'pwsh' },
+      sidecarCapacity: { known: true, availableBytes: DEFAULT_COMPACTOR_CONFIG.recall.maxTotalBytes },
+    }
+    const start = () => evaluator.start({
+      candidateFilters: ['pytest-v1'],
+      baselineFilters: [],
+      recall: DEFAULT_COMPACTOR_CONFIG.recall,
+      sessionId: 'session-a',
+      ttlMinutes: 1,
+    })
+    const assertCleared = (status) => {
+      assert.equal(status.evaluatedCalls, 0)
+      assert.equal(status.unevaluatedCalls, 0)
+      assert.equal(status.observedCalls, 0)
+      assert.equal(status.deltaBytes, 0)
+      assert.deepEqual(status.candidateFilters, [])
+      assert.deepEqual(status.baselineFilters, [])
+      assert.equal(status.expiresAt, null)
+      assert.equal(status.sessionBound, false)
+    }
+
+    start()
+    assert.equal(evaluator.evaluate(input).evaluated, true)
+    assert.equal(evaluator.status().evaluatedCalls, 1)
+    evaluator.stop('session-a')
+    const stopped = evaluator.status()
+    assert.equal(stopped.state, 'stopped')
+    assertCleared(stopped)
+
+    start()
+    assert.equal(evaluator.evaluate(input).evaluated, true)
+    now += 60_001
+    assert.equal(evaluator.shouldRun('session-a'), false)
+    const expired = evaluator.status()
+    assert.equal(expired.state, 'expired')
+    assertCleared(expired)
+
+    start()
+    assert.equal(evaluator.evaluate(input).evaluated, true)
+    evaluator.dispose()
+    const disposed = evaluator.status()
+    assert.equal(disposed.state, 'stopped')
+    assertCleared(disposed)
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('session evaluation separates protection, host limits, execution failures, and fact-check results', () => {
+  let mode = 'none'
+  let transforms = 0
+  const wasm = {
+    transform() {
+      transforms += 1
+      if (mode === 'limit') {
+        return {
+          decision: 'keep',
+          diagnostics: ['input-exceeds-host-limit:4096'],
+          elapsedMs: 1,
+        }
+      }
+      if (mode === 'failure') {
+        return {
+          decision: 'keep',
+          diagnostics: ['wasm-degraded:injected'],
+          elapsedMs: 2,
+        }
+      }
+      return {
+        decision: 'replace',
+        streams: { stdout: 'short\n', stderr: '' },
+        losses: [{ kind: 'items', count: 1, selectorHint: 'lines:1:120' }],
+        facts: { lossless: false },
+        diagnostics: [],
+        elapsedMs: 1.5,
+      }
+    },
+  }
+  const evaluator = new SessionCompactionEvaluator({ wasm })
+  evaluator.start({
+    candidateFilters: ['pytest-v1', 'file-list-v1'],
+    baselineFilters: [],
+    recall: DEFAULT_COMPACTOR_CONFIG.recall,
+    sessionId: 'session-a',
+    ttlMinutes: 1,
+  })
+  const rawPytest = makePytestFailures(12)
+  const rawFiles = 'src/a.js\nsrc/b.js\n'
+  const inputFor = (command, original, callId) => ({
+    config: { mode: 'off', filters: [], recall: { enabled: false } },
+    tool: 'pwsh',
+    command,
+    source: { tool: 'pwsh', stdout: original, stderr: '', exitCode: command.includes('pytest') ? 1 : 0 },
+    original,
+    render: (stdout, _stderr, hint) => `${stdout}${hint ? `\n${hint}` : ''}`,
+    context: { sessionId: 'session-a', callId, tool: 'pwsh' },
+    sidecarCapacity: { known: true, availableBytes: DEFAULT_COMPACTOR_CONFIG.recall.maxTotalBytes },
+  })
+
+  const protectedCall = evaluator.evaluate(inputFor('cat data.json', rawPytest, 'call-protected'))
+  assert.equal(protectedCall.evaluated, false)
+  assert.equal(protectedCall.reason, 'protected-reader')
+  assert.equal(transforms, 0)
+
+  mode = 'limit'
+  const limited = evaluator.evaluate(inputFor('python -m pytest -q', rawPytest, 'call-limit'))
+  assert.equal(limited.evaluated, false)
+  assert.equal(limited.reason, 'input-exceeds-host-limit')
+
+  mode = 'failure'
+  const failed = evaluator.evaluate(inputFor('python -m pytest -q', rawPytest, 'call-failure'))
+  assert.equal(failed.evaluated, false)
+  assert.equal(failed.reason, 'evaluation-error')
+
+  mode = 'badfacts'
+  const badFacts = evaluator.evaluate(inputFor('git ls-files src', rawFiles, 'call-facts'))
+  assert.equal(badFacts.evaluated, true)
+  assert.equal(badFacts.candidateReason, 'unexpected-lossy-output')
+
+  const status = evaluator.status()
+  assert.equal(transforms, 3)
+  assert.equal(status.observedCalls, 4)
+  assert.equal(status.evaluatedCalls, 1)
+  assert.equal(status.unevaluatedCalls, 3)
+  assert.deepEqual(status.unevaluatedByReason, {
+    'protected-reader': 1,
+    'input-exceeds-host-limit': 1,
+    'evaluation-error': 1,
+  })
+  assert.equal(status.byCandidate['unexpected-lossy-output'], 1)
+  assert.equal(status.candidateFactsChecked, 1)
+  assert.equal(status.candidateFactsFailed, 1)
+  assert.equal(status.baselineFactsChecked, 0)
+  assert.equal(status.baselineFactsFailed, 0)
+  assert.match(status.lastError, /wasm-degraded:injected/)
+})
+
+test('session evaluation enforces call and byte budgets without extra transforms', () => {
+  const makeWasm = () => {
+    const state = { transforms: 0 }
+    return {
+      state,
+      transform() {
+        state.transforms += 1
+        return {
+          decision: 'replace',
+          streams: { stdout: 'summary\n', stderr: '' },
+          losses: [{ kind: 'items', count: 1, selectorHint: 'lines:1:120' }],
+          facts: { lossless: false },
+          diagnostics: [],
+          elapsedMs: 0.5,
+        }
+      },
+    }
+  }
+  const makeEvaluator = () => {
+    const wasm = makeWasm()
+    const evaluator = new SessionCompactionEvaluator({ wasm })
+    evaluator.start({
+      candidateFilters: ['pytest-v1'],
+      baselineFilters: [],
+      recall: DEFAULT_COMPACTOR_CONFIG.recall,
+      sessionId: 'session-a',
+      ttlMinutes: 1,
+    })
+    return { evaluator, wasm }
+  }
+  const inputFor = (original, callId, command = 'python -m pytest -q') => ({
+    config: { mode: 'off', filters: [], recall: { enabled: false } },
+    tool: 'pwsh',
+    command,
+    source: { tool: 'pwsh', stdout: original, stderr: '', exitCode: 1 },
+    original,
+    render: (stdout, _stderr, hint) => `${stdout}${hint ? `\n${hint}` : ''}`,
+    context: { sessionId: 'session-a', callId, tool: 'pwsh' },
+    sidecarCapacity: { known: true, availableBytes: DEFAULT_COMPACTOR_CONFIG.recall.maxTotalBytes },
+  })
+
+  const calls = makeEvaluator()
+  const raw = 'some failure detail line\n'.repeat(60)
+  for (let index = 0; index < 50; index += 1) {
+    const result = calls.evaluator.evaluate(inputFor(raw, `call-${index}`))
+    assert.equal(result.evaluated, true)
+  }
+  assert.equal(calls.wasm.state.transforms, 50)
+  const overCalls = calls.evaluator.evaluate(inputFor(raw, 'call-51'))
+  assert.equal(overCalls.evaluated, false)
+  assert.equal(overCalls.reason, 'budget-calls')
+  assert.equal(calls.wasm.state.transforms, 50)
+  const callStatus = calls.evaluator.status()
+  assert.equal(callStatus.evaluatedCalls, 50)
+  assert.equal(callStatus.observedCalls, 51)
+  assert.equal(callStatus.unevaluatedCalls, 1)
+  assert.equal(callStatus.unevaluatedByReason['budget-calls'], 1)
+
+  const bytes = makeEvaluator()
+  const huge = `${'x'.repeat(49)}\n`.repeat(20_000)
+  assert.equal(Buffer.byteLength(huge), 1_000_000)
+  for (let index = 0; index < 8; index += 1) {
+    const result = bytes.evaluator.evaluate(inputFor(huge, `byte-${index}`))
+    assert.equal(result.evaluated, true)
+  }
+  assert.equal(bytes.wasm.state.transforms, 8)
+  const overBytes = bytes.evaluator.evaluate(inputFor(huge, 'byte-9'))
+  assert.equal(overBytes.evaluated, false)
+  assert.equal(overBytes.reason, 'budget-bytes')
+  assert.equal(bytes.wasm.state.transforms, 8)
+  const byteStatus = bytes.evaluator.status()
+  assert.equal(byteStatus.evaluatedCalls, 8)
+  assert.equal(byteStatus.observedCalls, 9)
+  assert.equal(byteStatus.unevaluatedCalls, 1)
+  assert.equal(byteStatus.unevaluatedByReason['budget-bytes'], 1)
+  assert.equal(byteStatus.observedBytes, 9_000_000)
+})
+
+test('audit write failures stay visible instead of looking like successful zero writes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-compactor-audit-write-fail-'))
+  const filePath = join(dir, 'audit-is-a-directory')
+  try {
+    await mkdir(filePath)
+    const audit = new CompactorAuditLog({ filePath })
+    audit.record({
+      mode: 'active',
+      decision: 'replace',
+      rawBytes: 1000,
+      afterBytes: 400,
+      rawTokens: 250,
+      afterTokens: 100,
+    })
+    await audit.flush()
+    const stats = audit.snapshot()
+    assert.equal(stats.totalCalls, 1)
+    assert.equal(stats.auditWrites.succeeded, 0)
+    assert.equal(stats.auditWrites.failed, 1)
+    assert.equal(stats.auditWriteErrors, 1)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -220,6 +1084,177 @@ test('command matcher accepts safe pytest templates and bypasses pipes, chains, 
 
   assert.equal(matchCommandTemplate('read', 'pytest -q', enabled).matched, false)
   assert.equal(matchCommandTemplate('pwsh', 'pytest -q', []).reason, 'filter-disabled:pytest-v1')
+})
+
+test('planner records rejected candidates before the actual adopted filter', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const filters = ['json-toon-v1', 'terminal-clean-v1']
+    const match = matchCommandTemplate('bash', 'echo hello', filters)
+    assert.equal(match.matched, true)
+    const original = '\u001b[31mhello\u001b[0m\nhello\nhello\n'
+    const plan = planCompaction({
+      wasm,
+      config: {
+        ...DEFAULT_COMPACTOR_CONFIG,
+        mode: 'shadow',
+        filters,
+      },
+      match,
+      source: { tool: 'bash', stdout: original, stderr: '', exitCode: 0 },
+      original,
+      render: stdout => stdout,
+      context: { sessionId: 'audit-shape-session', callId: 'audit-shape-call', tool: 'bash' },
+      recallAvailable: false,
+      sidecarCapacity: { known: true, availableBytes: DEFAULT_COMPACTOR_CONFIG.recall.maxTotalBytes },
+    })
+    assert.equal(plan.filter, 'terminal-clean-v1')
+    assert.equal(plan.reason, undefined)
+    assert.ok(plan.rejections.some(entry => entry.filter === 'json-toon-v1' && entry.reason === 'not-json'))
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('planner keeps the original when a rendered recall hint does not resolve uniquely', () => {
+  const raw = [
+    'diff --git a/a.js b/a.js',
+    '@@ -1,20 +1,20 @@',
+    ...Array.from({ length: 20 }, (_, index) => `-old-${index}`),
+    ...Array.from({ length: 20 }, (_, index) => `+new-${index}`),
+    '',
+  ].join('\n')
+  const summary = [
+    'git-diff: 1 files (+20/-20, 1 hunks)',
+    '--- a.js [modified]: +20/-20, 1 hunks',
+    '@@ -1,20 +1,20 @@',
+    '... (1 lines omitted in hunk #1, +20/-20; recall: hunk:#1:99)',
+    '',
+  ].join('\n')
+  const plan = planCompaction({
+    wasm: {
+      transform: () => ({
+        decision: 'replace',
+        streams: { stdout: summary, stderr: '' },
+        losses: [{ kind: 'diff-context', count: 1, selectorHint: 'hunk:#1:1' }],
+        facts: { lossless: false },
+        diagnostics: [],
+        elapsedMs: 0,
+      }),
+    },
+    config: { ...DEFAULT_COMPACTOR_CONFIG, mode: 'active', filters: ['git-diff-v1'] },
+    match: { filter: 'git-diff-v1', filters: ['git-diff-v1'], templateId: 'git:diff' },
+    source: { tool: 'bash', stdout: raw, stderr: '', exitCode: 0 },
+    original: raw,
+    render: stdout => stdout,
+    context: { sessionId: 'unresolved-hint-session', callId: 'call', tool: 'bash' },
+    recallAvailable: true,
+  })
+  assert.equal(plan.reason, 'recall-selector-unresolved')
+  assert.equal(plan.text, undefined)
+  assert.ok(plan.rejections.some(entry =>
+    entry.filter === 'git-diff-v1' && entry.stage === 'recovery' && entry.reason === 'recall-selector-unresolved'))
+})
+
+test('planner validates every displayed Git commit hash and keeps the original on ambiguity or missing selectors', () => {
+  const color = (code, text) => `\x1b[${code}m${text}\x1b[m`
+  const log = (hashes) => hashes.map((hash, index) => [
+    color('33', `commit ${hash}`),
+    color('31', `Author: Person ${index} <person${index}@example.com>`),
+    color('36', 'Date:   Mon Dec 21 19:48:45 2026 +0800'),
+    '',
+    color('1', `    commit subject ${index}`),
+    '',
+    color('1', `    omitted body line ${index}-a`),
+    color('1', `    omitted body line ${index}-b`),
+    color('1', `    omitted body line ${index}-c`),
+    '',
+  ].join('\n')).join('')
+  const wasm = createWasmCompactor()
+  try {
+    const match = matchCommandTemplate('pwsh', 'git log -n 2', ['git-log-v1'])
+    const planFor = (raw, transform = wasm) => planCompaction({
+      wasm: transform,
+      config: { ...DEFAULT_COMPACTOR_CONFIG, mode: 'active', filters: ['git-log-v1'] },
+      match,
+      source: { tool: 'pwsh', stdout: raw, stderr: '', exitCode: 0 },
+      original: raw,
+      render: stdout => stdout,
+      context: { sessionId: 'colored-log-session', callId: 'colored-log-call', tool: 'pwsh' },
+      recallAvailable: true,
+      sidecarCapacity: { known: true, availableBytes: DEFAULT_COMPACTOR_CONFIG.recall.maxTotalBytes },
+    })
+
+    const uniqueRaw = log([
+      'abcdef1200000000000000000000000000000001',
+      'bbcdef1200000000000000000000000000000002',
+    ])
+    const unique = planFor(uniqueRaw)
+    assert.equal(unique.filter, 'git-log-v1')
+    assert.ok(unique.facts.hashes.every(hash => selectFromSidecar(
+      JSON.parse(unique.prepared.payload),
+      `commit:${hash}`,
+    ).ok), 'every displayed hash must resolve uniquely against the prepared original')
+
+    const ambiguous = planFor(log([
+      'abcdef1200000000000000000000000000000001',
+      'abcdef1200000000000000000000000000000002',
+    ]))
+    assert.equal(ambiguous.reason, 'recall-selector-unresolved')
+    assert.equal(ambiguous.text, undefined)
+
+    const missingHashes = planFor(uniqueRaw, {
+      transform: () => ({
+        decision: 'replace',
+        streams: { stdout: 'git-log: 2 commits\nabcdef12 a\nbbcdef12 b\n', stderr: '' },
+        losses: [{ kind: 'commit-body', count: 2, selectorHint: 'commit:<hash>' }],
+        facts: { commitCount: 2 },
+        diagnostics: [],
+        elapsedMs: 0,
+      }),
+    })
+    assert.equal(missingHashes.reason, 'recall-selector-unresolved')
+    assert.equal(missingHashes.text, undefined)
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('planner validates 120 displayed commits with one original-stdout index instead of rescanning per hash', () => {
+  const hashes = Array.from({ length: 120 }, (_, index) =>
+    index.toString(16).padStart(8, '0').repeat(5))
+  const raw = hashes.map((hash, index) => [
+    `commit ${hash}`,
+    `Author: Person ${index} <person${index}@example.test>`,
+    'Date:   Mon Dec 21 19:48:45 2026 +0800',
+    '',
+    `    commit subject ${index}`,
+    '',
+    `    omitted body ${index}-${'x'.repeat(32)}`,
+    '',
+  ].join('\n')).join('')
+  const wasm = createWasmCompactor()
+  try {
+    const match = matchCommandTemplate('pwsh', 'git log -n 120', ['git-log-v1'])
+    const started = Date.now()
+    const plan = planCompaction({
+      wasm,
+      config: { ...DEFAULT_COMPACTOR_CONFIG, mode: 'active', filters: ['git-log-v1'] },
+      match,
+      source: { tool: 'pwsh', stdout: raw, stderr: '', exitCode: 0 },
+      original: raw,
+      render: stdout => stdout,
+      context: { sessionId: 'many-commits-session', callId: 'many-commits-call', tool: 'pwsh' },
+      recallAvailable: true,
+      sidecarCapacity: { known: true, availableBytes: DEFAULT_COMPACTOR_CONFIG.recall.maxTotalBytes },
+    })
+    assert.equal(plan.filter, 'git-log-v1')
+    assert.equal(plan.reason, undefined)
+    assert.equal(plan.facts.hashes.length, 120)
+    assert.ok(Date.now() - started < 2_000, 'one index must keep a 120-commit plan well below two seconds')
+  } finally {
+    wasm.dispose()
+  }
 })
 
 test('sidecar enforces session isolation, targeted selectors, and quota cleanup', async () => {
@@ -317,12 +1352,178 @@ test('cross-layer filter registry parity: WASM manifest === core.wasm.json === J
       })),
       'JS registry FILTER_SPECS must match WASM manifest()',
     )
-    assert.equal(SUPPORTED_FILTERS.length, 28)
+    assert.equal(SUPPORTED_FILTERS.length, 30)
     const parsed = CompactorConfigSchema.parse({ mode: 'active', filters: [...SUPPORTED_FILTERS] })
     assert.deepEqual(parsed.filters, [...SUPPORTED_FILTERS])
   } finally {
     wasm.dispose()
   }
+})
+
+test('navigation filter admission separates candidates, active use, and exact per-combination evidence', () => {
+  const windows = getFilterAdmission('search-paths-v1', { platform: 'win32', hostVersion: '0.3.0-rc.4' })
+  assert.equal(windows.candidate, true)
+  assert.equal(windows.activeAllowed, true)
+  assert.equal(windows.recommendation, 'recommended')
+  assert.equal(windows.currentPlatform, 'win32')
+  assert.equal(windows.currentHostVersion, '0.3.0-rc.4')
+  assert.equal(windows.verifiedVersion, '0.3.0-rc.4')
+  assert.ok(windows.platforms.includes('win32'))
+  assert.ok(windows.operations.includes('rg -n'))
+  assert.ok(windows.operations.includes('Select-String'))
+  assert.ok(windows.availableOperations.includes('rg -n'))
+  assert.ok(windows.availableTemplates.includes('rg:search'))
+
+  const linux = getFilterAdmission('search-paths-v1', { platform: 'linux', hostVersion: '0.3.0-rc.4' })
+  assert.equal(linux.candidate, true)
+  assert.equal(linux.activeAllowed, false)
+  assert.equal(linux.recommendation, 'unknown')
+  assert.ok(linux.platforms.includes('win32'))
+  assert.equal(linux.currentPlatform, 'linux')
+  assert.ok(linux.operations.length > 0)
+  assert.deepEqual(linux.availableOperations, [])
+
+  const newerHost = getFilterAdmission('search-paths-v1', { platform: 'win32', hostVersion: '0.3.0-rc.5' })
+  assert.equal(newerHost.candidate, true)
+  assert.equal(newerHost.activeAllowed, false)
+  assert.equal(newerHost.recommendation, 'unknown')
+  assert.equal(newerHost.currentHostVersion, '0.3.0-rc.5')
+  assert.equal(newerHost.verifiedVersion, null)
+  assert.ok(newerHost.verifiedVersions.includes('0.3.0-rc.4'))
+  assert.ok(newerHost.verifiedVersions.includes('0.4.0-rc.1'))
+
+  const unknownHost = getFilterAdmission('file-list-v1', { platform: 'win32', hostVersion: null })
+  assert.equal(unknownHost.candidate, true)
+  assert.equal(unknownHost.activeAllowed, false)
+  assert.equal(unknownHost.recommendation, 'unknown')
+  assert.equal(unknownHost.currentHostVersion, null)
+
+  const admittedTemplate = getFilterAdmission('search-paths-v1', {
+    platform: 'win32',
+    hostVersion: '0.4.0-rc.1',
+    tool: 'pwsh',
+    templateId: 'rg:search',
+  })
+  const unadmittedTemplate = getFilterAdmission('search-paths-v1', {
+    platform: 'win32',
+    hostVersion: '0.4.0-rc.1',
+    tool: 'pwsh',
+    templateId: 'grep:search',
+  })
+  assert.equal(admittedTemplate.activeAllowed, true)
+  assert.equal(admittedTemplate.recommendation, 'recommended')
+  assert.equal(unadmittedTemplate.activeAllowed, false)
+  assert.ok(unadmittedTemplate.missingOperations.includes('grep -nH'))
+  assert.equal(getFilterAdmission('search-paths-v1', {
+    platform: 'linux',
+    hostVersion: '0.4.0-rc.1',
+    tool: 'bash',
+    templateId: 'pwsh:select-string',
+  }).activeAllowed, false)
+  assert.equal(getFilterAdmission('search-paths-v1', {
+    platform: 'win32',
+    hostVersion: '0.4.0-rc.1',
+    tool: 'bash',
+    templateId: 'rg:search',
+  }).activeAllowed, false)
+
+  const unverified = getFilterAdmission('pytest-v1', { platform: 'win32', hostVersion: '0.3.0-rc.4' })
+  assert.equal(unverified.candidate, true)
+  assert.equal(unverified.activeAllowed, true)
+  assert.equal(unverified.recommendation, 'unknown')
+  assert.deepEqual(unverified.operations, [])
+  assert.deepEqual(unverified.platforms, [])
+  assert.equal(unverified.verifiedVersion, null)
+  assert.equal(unverified.currentHostVersion, '0.3.0-rc.4')
+
+  const statusSpecs = filterSpecsForStatus({ platform: 'linux', hostVersion: '0.3.0-rc.4' })
+  assert.equal(statusSpecs.length, FILTER_SPECS.length)
+  assert.ok(statusSpecs.every((spec) => spec.admission && typeof spec.admission.recommendation === 'string'))
+  assert.ok(statusSpecs.every((spec) => typeof spec.admission.candidate === 'boolean'))
+  assert.ok(statusSpecs.every((spec) => typeof spec.admission.activeAllowed === 'boolean'))
+})
+
+test('planner blocks unadmitted active candidates before invoking the transform', () => {
+  let transforms = 0
+  const plan = planCompaction({
+    wasm: {
+      transform: () => {
+        transforms += 1
+        throw new Error('admission must reject before transform')
+      },
+    },
+    config: { ...DEFAULT_COMPACTOR_CONFIG, mode: 'active', filters: ['file-list-v1'] },
+    match: { filter: 'file-list-v1', filters: ['file-list-v1'], templateId: 'git:ls-files' },
+    admissionContext: { platform: 'linux', hostVersion: '0.3.0-rc.4' },
+    source: { tool: 'pwsh', stdout: 'src/a.js\nsrc/b.js\n', stderr: '', exitCode: 0 },
+    original: 'src/a.js\nsrc/b.js\n',
+    render: stdout => stdout,
+    context: { sessionId: 'admission-session', callId: 'admission-call', tool: 'pwsh' },
+    recallAvailable: true,
+  })
+  assert.equal(transforms, 0)
+  assert.deepEqual(plan.attempted, [])
+  assert.equal(plan.reason, 'filter-not-admitted')
+  assert.equal(plan.text, undefined)
+  assert.ok(plan.rejections.some(entry =>
+    entry.filter === 'file-list-v1'
+    && entry.stage === 'admission'
+    && entry.reason === 'filter-not-admitted'))
+})
+
+test('navigation admission is per template and source tool while shadow still evaluates an unadmitted match', () => {
+  const calls = []
+  const wasm = {
+    transform: (request) => {
+      calls.push(request)
+      return { decision: 'keep', diagnostics: ['stub-keep'], facts: { lossless: true }, losses: [] }
+    },
+  }
+  const base = {
+    wasm,
+    config: { ...DEFAULT_COMPACTOR_CONFIG, mode: 'active', filters: ['search-paths-v1'] },
+    source: { tool: 'pwsh', stdout: 'src/a.ts:1:needle\n', stderr: '', exitCode: 0 },
+    original: 'src/a.ts:1:needle\n',
+    render: stdout => stdout,
+    context: { sessionId: 'admission-template', callId: 'call', tool: 'pwsh' },
+    recallAvailable: false,
+    admissionContext: { platform: 'win32', hostVersion: '0.4.0-rc.1' },
+  }
+  const admitted = planCompaction({
+    ...base,
+    match: {
+      filter: 'search-paths-v1',
+      filters: ['search-paths-v1'],
+      templateId: 'rg:search',
+    },
+  })
+  assert.deepEqual(admitted.attempted, ['search-paths-v1'])
+  assert.equal(admitted.reason, 'stub-keep')
+  assert.equal(calls.length, 1)
+
+  const blocked = planCompaction({
+    ...base,
+    match: {
+      filter: 'search-paths-v1',
+      filters: ['search-paths-v1'],
+      templateId: 'grep:search',
+    },
+  })
+  assert.deepEqual(blocked.attempted, [])
+  assert.equal(blocked.reason, 'filter-not-admitted')
+  assert.equal(calls.length, 1)
+
+  const shadow = planCompaction({
+    ...base,
+    config: { ...base.config, mode: 'shadow' },
+    match: {
+      filter: 'search-paths-v1',
+      filters: ['search-paths-v1'],
+      templateId: 'grep:search',
+    },
+  })
+  assert.deepEqual(shadow.attempted, ['search-paths-v1'])
+  assert.equal(calls.length, 2)
 })
 
 function decodeToonOracle(input) {
@@ -925,10 +2126,59 @@ function makeRealFixtures() {
       exitCode: 0,
       mustContain: ['Downloading 100% done', 'warning: retrying [×5]', '[elided data-uri base64:'],
     },
+    {
+      filter: 'search-paths-v1',
+      stdout: Array.from({ length: 24 }, (_, i) => `src/components/settings/account.ts:${i + 1}:export const value${i} = ${i}\n`).join(''),
+      stderr: '', exitCode: 0,
+      mustContain: ['@file src/components/settings/account.ts', '1:export const value0', '24:export const value23', '@end'],
+    },
+    {
+      filter: 'file-list-v1',
+      stdout: Array.from({ length: 24 }, (_, i) => `src/components/settings/account/Entry${i}.ts\n`).join(''),
+      stderr: '', exitCode: 0,
+      mustContain: ['@dir src/components/settings/account/', 'Entry0.ts', 'Entry23.ts', '@end'],
+    },
   ]
 }
 
-test('all 28 filters preserve hard fact invariants and achieve net token savings under @deepseek-ai/dsh-token-meter', () => {
+test('presentation cleanup and ambiguous column tables never claim lossless output', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const presentation = wasm.transform({
+      filter: 'terminal-clean-v1',
+      tool: 'pwsh',
+      stdout: '\x1b[32mStep 1\x1b[0m   \r\n\r\n\r\nStep 2\t\r\n',
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(presentation.decision, 'replace')
+    assert.notEqual(presentation.facts?.lossless, true)
+    assert.ok((presentation.losses?.length ?? 0) > 0, 'ANSI, CRLF, trailing spaces, and blank-line changes require recovery')
+
+    const table = wasm.transform({
+      filter: 'kubectl-v1',
+      tool: 'pwsh',
+      stdout: [
+        'NAMESPACE   NAME          TYPE   AGE',
+        'prod        same                 01',
+        'prod        same          -      1',
+        'prod        two  spaces   x      02',
+        '',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(table.decision, 'replace')
+    assert.notEqual(table.facts?.lossless, true)
+    assert.ok((table.losses?.length ?? 0) > 0, 'empty cells, literal dashes, repeated spaces, and leading zeros are ambiguous after table rendering')
+    assert.match(table.streams.stdout, /prod \| same \| - \| 01/)
+    assert.match(table.streams.stdout, /prod \| two spaces \| x \| 02/)
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('all filters preserve hard facts and reduce estimated tokens under @deepseek-ai/dsh-token-meter', () => {
   const wasm = createWasmCompactor()
   const estimate = (text) => TokenMeter.prototype.estimateMessage({
     role: 'tool',
@@ -937,6 +2187,7 @@ test('all 28 filters preserve hard fact invariants and achieve net token savings
   try {
     const fixtures = makeRealFixtures()
     assert.equal(fixtures.length, SUPPORTED_FILTERS.length)
+    assert.deepEqual(new Set(fixtures.map(fx => fx.filter)), new Set(SUPPORTED_FILTERS))
     for (const fx of fixtures) {
       const res = wasm.transform({
         filter: fx.filter,
@@ -1046,7 +2297,7 @@ test('json-toon-v1 roundtrip oracle verifies 100% semantic JSON equivalence and 
   }
 })
 
-test('declarative command matcher supports all 28 filters, runner unwrapping, package scripts, and flag bypasses', () => {
+test('declarative command matcher supports navigation, runner unwrapping, package scripts, and flag bypasses', () => {
   const semanticOnly = SUPPORTED_FILTERS.filter((id) => id !== 'terminal-clean-v1' && id !== 'json-toon-v1')
   const expectedMatches = [
     ['node --test test/a.test.mjs', 'node-test-v1'],
@@ -1062,7 +2313,9 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     ['mvn test', 'jvm-test-v1'],
     ['./gradlew test', 'jvm-test-v1'],
     ['git -C D:\\repo diff HEAD~1', 'git-diff-v1'],
-    ['git log --stat -n 20', 'git-log-v1'],
+    ['git log -n 20', 'git-log-v1'],
+    ['git grep -n query', 'search-paths-v1'],
+    ['git ls-files', 'file-list-v1'],
     ['git status', 'git-status-v1'],
     ['pnpm exec tsc --noEmit', 'tsc-v1'],
     ['npx eslint src/', 'eslint-v1'],
@@ -1124,8 +2377,17 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     'git diff --stat',
     'git diff --name-only',
     'git log --oneline -n 10',
+    'git log --stat -n 20',
     'git log -p -n 2',
     'git log --format=%H',
+    'git diff -W 5ccb926 fe5e7fc -- lib/compactor/matcher.js',
+    'git diff -u',
+    'git diff --raw',
+    'git diff --compact-summary',
+    'git diff --unknown-format',
+    'git log --dirstat -n 3 fe5e7fc',
+    'git log --raw -n 1',
+    'git log --compact-summary -n 1',
     'git status -s',
     'git status --porcelain',
     'eslint --format json src/',
@@ -1143,12 +2405,16 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     assert.equal(match.matched, false, `must bypass: ${cmd}`)
   }
 
-  // With terminal-clean-v1 enabled: chains/pipes/unlisted CLIs/job_output route to fallback, while file readers stay untouched!
+  // With terminal-clean-v1 enabled: chains/pipes/unlisted CLIs route to fallback, while file readers and job_output stay protected.
   const withGeneric = SUPPORTED_FILTERS.filter((id) => id !== 'json-toon-v1')
   assert.equal(matchCommandTemplate('pwsh', 'docker logs container-a', withGeneric).filter, 'terminal-clean-v1')
   assert.equal(matchCommandTemplate('pwsh', 'mvn test && echo done', withGeneric).filter, 'terminal-clean-v1')
   assert.equal(matchCommandTemplate('pwsh', 'pytest -q | Select-Object -Last 20', withGeneric).filter, 'terminal-clean-v1')
-  assert.equal(matchCommandTemplate('job_output', undefined, withGeneric).filter, 'terminal-clean-v1')
+  assert.deepEqual(matchCommandTemplate('job_output', undefined, withGeneric), {
+    matched: false,
+    reason: 'job-output-protected',
+    templateId: 'job_output:protected',
+  })
   assert.deepEqual(matchCommandTemplate('pwsh', 'cd app && pytest -q', withGeneric).filters, ['pytest-v1'])
   // With json-toon-v1 enabled: mcp__* and --json shell commands route to json-toon-v1, while file readers and read stay untouched!
   const withAll = [...SUPPORTED_FILTERS]
@@ -1171,6 +2437,10 @@ test('declarative command matcher supports all 28 filters, runner unwrapping, pa
     'cd app && head -n 50 a.txt',
     'type foo.json',
     'cat data.json; echo done',
+    'xxd src/index.js',
+    'od -c src/index.js',
+    'diff src/a.js src/b.js',
+    'cut -d: -f1 src/index.js',
   ]) {
     assert.equal(isFileReadCommand(fileReadCmd), true, `should classify as file read: ${fileReadCmd}`)
     assert.equal(matchCommandTemplate('pwsh', fileReadCmd, withAll).matched, false, `must NEVER touch file reader: ${fileReadCmd}`)

@@ -178,7 +178,11 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
         return TransformResponse::keep(&request.filter, "no-cleaning-gain");
     }
 
-    let mut losses = Vec::new();
+    let mut losses = vec![LossItem {
+        kind: "presentation-cleaning".to_string(),
+        count: 1,
+        selector_hint: "lines:1:120".to_string(),
+    }];
     if stats.progress_overwrites > 0 {
         losses.push(LossItem {
             kind: "progress-overwrites".to_string(),
@@ -201,13 +205,13 @@ pub fn apply(request: &TransformRequest) -> TransformResponse {
         });
     }
 
-    let lossless = losses.is_empty();
     finish_replace(
         request,
         cleaned_out,
         cleaned_err,
         json!({
-            "lossless": lossless,
+            "lossless": false,
+            "fidelity": "presentation",
             "ansiRemovedBytes": stats.ansi_removed,
             "progressOverwrites": stats.progress_overwrites,
             "dedupedLines": stats.deduped_lines,
@@ -235,12 +239,14 @@ mod tests {
     }
 
     #[test]
-    fn strips_ansi_and_blank_runs_as_lossless() {
+    fn strips_ansi_and_blank_runs_as_presentation_with_recovery() {
         let raw = "\x1b[32mStep 1\x1b[0m   \r\n\r\n\r\n\r\n\x1b[33mStep 2\x1b[0m\t\r\n";
         let res = apply(&req(raw, ""));
         assert_eq!(res.decision, Decision::Replace);
-        assert_eq!(res.facts.as_ref().unwrap()["lossless"], true);
-        assert!(res.losses.is_empty());
+        assert_eq!(res.facts.as_ref().unwrap()["lossless"], false);
+        assert_eq!(res.facts.as_ref().unwrap()["fidelity"], "presentation");
+        assert_eq!(res.losses.len(), 1);
+        assert_eq!(res.losses[0].kind, "presentation-cleaning");
         assert_eq!(res.streams.unwrap().stdout, "Step 1\n\nStep 2\n");
     }
 
@@ -259,7 +265,7 @@ mod tests {
         let res = apply(&req(&raw, ""));
         assert_eq!(res.decision, Decision::Replace);
         assert_eq!(res.facts.as_ref().unwrap()["lossless"], false);
-        assert_eq!(res.losses.len(), 3);
+        assert_eq!(res.losses.len(), 4);
         let out = res.streams.unwrap().stdout;
         assert!(out.contains("Downloading 100% done"));
         assert!(!out.contains("Downloading 10%"));

@@ -39,7 +39,7 @@
 - 搜索与查询共用通用标识符拆词；原工具名、完整描述和调用 schema 不改，参数索引排除 JSON Schema 结构词、保留真实字段和注释/值。TF/DF/长度统计绑定目录快照；runtime 的 `+server` 使用真实 owner 过滤，不把工具名包含服务器词误当归属。没有 embedding、词典或额外模型部署。
 - 本轮 8 对模型对照中必要实际调用保持 5/5、控制案均零工具；严格输出 6/8 与 7/8 的差别仅为 JSON fence，不证明主动性或召回率提高。能力浏览在新版被实际使用两次。两处元数据/预算边界后续修订只跑本地回归，未追加模型请求；取舍与证据边界见 [来源公平提示与按需浏览决定](adr/0009-toolsearch-source-browse.md) 与 [恢复与 PTC 回执决定](adr/0008-toolsearch-recovery-and-ptc-receipts.md)。
 
-实现见 [用途提示](../lib/tool-discovery-cues.js)、[运行时](../lib/tool-search-runtime.js)、[呈现投影](../lib/tool-search-presentation.js)与 [SDK 拆段](../lib/tool-search-sdk.js)；独立回归见[通用元数据测试](../test/tool-discovery-generic-hints.test.mjs)、[真实宿主测试](../test/tool-search-capability-cues.test.mjs)与 [0.3 宿主测试](../test/tool-search-03-host.test.mjs)。取舍见[通用用途提示决定](adr/0002-toolsearch-generic-purpose-hints.md)与 [append-only sections 决定](adr/0017-toolsearch-append-only-sections.md)。
+实现见 [用途提示](../lib/tool-discovery-cues.js)、[运行时](../lib/tool-search-runtime.js)、[呈现投影](../lib/tool-search-presentation.js)与 [SDK 拆段](../lib/tool-search-sdk.js)；独立回归见[通用元数据测试](../test/tool-discovery-generic-hints.test.mjs)、[用途提示预算测试](../test/tool-search-awareness.test.mjs)与[真实宿主测试](../test/tool-search-03-host.test.mjs)。取舍见[通用用途提示决定](adr/0002-toolsearch-generic-purpose-hints.md)与 [append-only sections 决定](adr/0017-toolsearch-append-only-sections.md)。
 
 ## 1. 目标与非目标
 

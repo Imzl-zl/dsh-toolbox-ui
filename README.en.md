@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.4...0.4.x-blue" alt="DSH 0.3.0-rc.4 through 0.4.x, including 0.4.0-alpha.1">
+  <img src="https://img.shields.io/badge/DSH-5%20pinned%20prereleases-blue" alt="DSH: five pinned prereleases">
 </p>
 
 <p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="README.ru.md">Русский</a></p>
@@ -44,7 +44,7 @@ See every installed skill's **real scope** and cross-scope shadowing, enable/dis
 
 ![Slim pane](docs/images/compactor-slim.png)
 
-A pure Rust/WASM core with 28 built-in output-compaction filters, off by default. Off, Shadow and Active modes, whitelisted filters, per-session original-output sidecars with scoped `output_recall`, and a 14-day daily savings chart. Only post-execute output is touched — commands, permissions, approvals, sandboxing, `read` and file-reading tools stay untouched.
+Output Slim starts off. Choose “Observe only” to preview potential savings while keeping the model’s view unchanged, or “Turn on slimming” to slim automatically while keeping originals — no rule setup needed. Version 2.4.0 includes 30 built-in capabilities and adds byte-reversible compression for search paths and file lists. See [How output Slim works and its limits](docs/output-compactor-design.md) for the verified combinations and rollback.
 
 ## ToolSearch effect
 
@@ -86,11 +86,11 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 **Output Slim**
 
-- **Built-in Rust/WASM Output Compactor**: a sibling capability to MCP, Skills and ToolSearch in the same package — 28 filters, a precompiled WASM core, no external CLI, Rust toolchain or RTK, and no subprocesses
-- **Off by default, three modes**: Off / Shadow / Active; only post-execute output is processed by whitelisted filters, leaving commands, permissions, approvals and sandboxing unchanged; ambiguous, truncated, failed or timed-out output is passed through raw
-- **Lossless TOON tabulation**: uniform object arrays in `mcp__*` results and structured JSON become strictly reversible TOON tables while image blocks are preserved; replacement only happens at the 3-row threshold when the result is actually smaller, with no needless sidecar
-- **Sidecars and scoped recall**: Active mode sidecar-stores the original per session; `output_recall` supports `test:`, `lines:`, `grep:`, `tail:` and bounded selectors; missing or expired entries fail explicitly instead of fabricating content
-- **Leaves file readers alone**: `read` and every file-reading command (`Get-Content` / `cat` / `head` / `tail` / `sed` / `awk` / `type`, etc.) are bypassed; the Slim page shows runtime stats, filter hit/bypass reasons, sidecar usage and a 14-day daily saved-token chart
+- **Modes**  Off, Observe only and Turn on slimming. Observe only keeps the model’s view unchanged and just records potential savings; Turn on slimming slims supported output automatically and keeps originals — no manual rule picking. The built-in Rust/WASM core handles tool output after execution only. Commands, permissions, approvals and sandbox settings stay unchanged. No separate Rust or RTK installation is required.
+- **Search results and file lists**  Repeated search paths are merged per file and file lists share contiguous directory prefixes; line and column numbers, markers, order and all content are kept, and the result restores byte-for-byte.
+- **Structured data**  TOON turns uniform arrays of JSON objects into tables and preserves MCP image blocks. The original JSON formatting may change.
+- **Recall and statistics**  Turning on slimming keeps originals per session for read-back (range-based, with paged continuation). The panel shows only what fits the current mode: actual savings and net savings after read-back when slimming is on, or estimated savings in Observe only — plus one 14-day trend and a read-back card (kept count, space used, read-back toggle and cache clearing). Net bytes account for displayed text and recall arguments only. They do not measure billing savings.
+- **Known limitations**  Native `read` is excluded. Unrecognised reader wrappers, explicit Git formats, environment overrides and ambiguous output remain raw; a host/platform combination without exact admission evidence does not actively replace navigation output. Older lossy filters need a valid sidecar for recall, and sidecars are local plaintext.
 
 **Context**
 
@@ -114,10 +114,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.3.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.0
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.3.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.0
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -136,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to 2.0.0 is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.3.0`. This release supports `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`; older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
+> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.4.0`. Version 2.4.0 supports the five exact hosts `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`; older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
@@ -184,7 +184,7 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 **Where do I tune the limits?** Panel → Tools → **"Search settings" at the top of the page**: `maxResults` (results per search, default 10) and `maxDiscovered` (discovered-tool limit, default 20). There is also a "Catalog limit" switch (`maxCatalogChars`) that is **off by default** — off lists every tool in the catalog; turn it on only with very many tools and a need to trim context (it prefills 12500, a suggested starting point only). Saving writes them into `config.toolSearch` of the profile patch and takes effect **in the current session immediately** (no restart); values equal to the defaults are not written, so a future default change reaches you. You can also edit that config block by hand — then it applies after restarting `dsh web`. ⚠️ A misspelled key makes the plugin **fail to load and reports the exact path** (it is not silently ignored); fix it and restart.
 
-**How do I use the Slim pane?** Open the panel → Slim. Start with Shadow to see what would be compacted without changing what the model sees; then enable filters one by one in Active mode. Originals are sidecar-stored per session and can be fetched with `output_recall`; `read` and file-reading commands are never compacted.
+**How do I use the Slim pane?** A fresh install starts off. Choose “Observe only” to record potential savings without changing what the model sees; once satisfied, choose “Turn on slimming” to enable the built-in capabilities automatically while originals are kept — no need to know or pick internal rules (existing custom settings are preserved). The page shows just mode, actual/estimated savings, a 14-day trend and original read-back; you can switch back to Off at any time and clear kept originals from the read-back card. Before downgrading, handle the cache as described in [How output Slim works and its limits](docs/output-compactor-design.md).
 
 **How do I tell "mount failed", "connection failed" and "scope isolation failed" apart?** Three different things: **mount failed** = it never attached during session mount; **connection failed** = `mcp-client` cannot connect or ran out of retries; **scope isolation failed** = the connection is fine but its tools are not in the shared scope layer. The detail pane gives the specific reason; see [Design & limits](docs/design.md#连接状态语义).
 
@@ -192,14 +192,14 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 ## Compatibility
 
-| Item | Verified |
+| Item | Version 2.4.0 support and verification scope |
 |---|---|
-| DeepSeek Harness | **One plugin version** covers `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`: verified `0.3.0-rc.4`, `0.3.0-rc.5` (Cordis 4.2.1 / Loader 1.2.1), and `0.4.0-alpha.1` (Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3). `0.3.0-rc.3` and earlier are outside this version's window. |
-| Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`, `@deepseek-ai/cordis-plugin-loader` `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0` (exercised with 4.2.1 / 1.2.1 and 4.2.2-alpha.3 / 1.2.2-alpha.3) |
+| DeepSeek Harness | Supports these five exact versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`. `0.4.0-alpha.1`, `0.4.0-beta.1`, `0.4.0-rc.2`, stable 0.4.0, and later patches are outside admission. |
+| Cordis / loader | `@deepseek-ai/cordis` `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`, `@deepseek-ai/cordis-plugin-loader` `=1.2.1 || =1.2.2-alpha.4 || =1.3.0` |
 | Node.js | the runtime DSH ships with / supports |
-| Platform | Windows; Linux and macOS use the same DSH Web contract |
+| Platform | Windows, Linux and macOS; the CLI flow uses real Git, ripgrep, grep and PowerShell/Bash, and verifies the DSH `0.4.0-rc.1` native shell entry |
 
-One package name, one version, one artifact: the support window is **`>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`**, targeting DSH 0.3 registries and step snapshots while explicitly admitting `0.4.0-alpha.1` and later stable 0.4 patch releases. Semver also includes later alpha/beta/rc releases on the same `0.4.0` tuple; that is a range consequence, not individual behavioral endorsement. The `-0` upper bounds reject 0.5 prereleases, while new unlisted tuples such as `0.4.1-alpha` still need explicit range entries for npm's default peer rule. Stable releases publish to `latest`; prereleases containing `-` publish to `next`. The CI host matrix lists `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1`; each runs the full suite in an isolated install tree with that host's declared Cordis/Loader set, and any red leg blocks publishing.
+One package name, one version, one artifact: `engines.dsh` and every DSH peer use **`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`**, and later prereleases or patches do not enter automatically. The CI host matrix lists all five legs; each loads the same candidate tgz in an isolated install tree with that host's declared Cordis / Loader / Include set and runs the full suite. The three-platform CLI flow verifies the same tgz as well. Stable releases publish to `latest`; prereleases containing `-` publish to `next`.
 
 ## Development
 

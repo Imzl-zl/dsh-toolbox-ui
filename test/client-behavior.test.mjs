@@ -233,13 +233,15 @@ test('copy targets exclude the current workspace and entries without a path', ()
   const { internals } = loadClientInternals(() => true)
   const workspaces = [
     { path: 'C:/proj-a', name: 'proj-a' },
+    { path: 'c:\\PROJ-A\\', name: 'proj-a-shared-title' },
     { path: 'C:/proj-b', name: 'proj-b' },
     { name: 'no-path-yet' },
   ]
 
   // Array.from 是必须的：函数在 vm realm 里跑，返回的数组原型不是本 realm 的 Array.prototype，
   // 而 deepEqual 会比原型（同文件的 MCP_PRESETS 断言出于同样原因用了它）。
-  assert.deepEqual(Array.from(internals.copyTargets(workspaces, 'C:/proj-a').map((ws) => ws.name)), ['proj-b'])
+  assert.deepEqual(Array.from(internals.copyTargets(workspaces, 'C:/proj-a').map((ws) => ws.name)), ['proj-b'],
+    'same Windows root with different casing/separators is the source itself, not a copy target')
   assert.deepEqual(Array.from(internals.copyTargets(undefined, 'C:/proj-a')), [])
 })
 

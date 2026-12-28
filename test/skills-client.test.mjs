@@ -1321,6 +1321,61 @@ test('market target summary follows the selected option scope and the actual ins
   assert.match(summaryOf(tree), /装入项目/)
 })
 
+test('a disappeared project install target never falls back to global without an explicit choice', async () => {
+  const internals = loadClientInternals()
+  const globalTarget = {
+    source: 'user-agents', scope: 'global', root: '/home/u/.agents/skills', writable: true,
+  }
+  const projectTarget = {
+    source: 'project-agents', scope: 'project', root: '/work/project/.agents/skills',
+    projectPath: '/work/project', writable: true,
+  }
+  let targets = [globalTarget, projectTarget]
+  const installs = []
+  const entry = hubSkill('stale-target')
+  const call = async (method, request) => {
+    if (method === 'skillTargets') return { ok: true, targets }
+    if (method === 'list') return { ok: true, skills: [] }
+    if (method === 'skillHubSearch') return { ok: true, total: 1, skills: [entry] }
+    if (method === 'skillHubCategories') return { ok: true, labels: {} }
+    if (method === 'skillHubDetail') return { ok: true, pageUrl: entry.pageUrl }
+    if (method === 'skillHubInstall') {
+      installs.push(request)
+      return { ok: true }
+    }
+    return { ok: true }
+  }
+  let props = { call, workspaces: ['/work/project'], mode: 'market' }
+  const render = () => internals.__render(internals.SkillsPanel, props)
+  const modalOf = (tree) => findNode(tree, (node) => node.type === internals.SkillInstallModal)
+  render()
+  await flushEffects(internals)
+
+  let tree = internals.__expand(render())
+  findNode(hubCards(tree)[0], (node) => node.type === 'button' && node.props?.className?.includes('primary')).props.onClick()
+  tree = render()
+  const selected = list(modalOf(tree).props.scopeOptions).find((option) => option.scope === 'project')
+  modalOf(tree).props.onScope(selected.id)
+
+  targets = [globalTarget]
+  props = { ...props, workspaces: [] }
+  render()
+  await flushEffects(internals)
+  tree = render()
+  assert.ok(findNode(tree, (node) => node.props?.key === 'skill-install-target-invalid'),
+    '失效的项目安装目标必须显式提示')
+  await modalOf(tree).props.onConfirm(entry)
+  assert.equal(installs.length, 0, '目标失效时确认不得静默改投全局')
+
+  const globalOption = list(modalOf(tree).props.scopeOptions).find((option) => option.scope === 'global')
+  modalOf(tree).props.onScope(globalOption.id)
+  tree = render()
+  await modalOf(tree).props.onConfirm(entry)
+  assert.equal(installs.length, 1)
+  assert.equal(installs[0].source, globalTarget.source, '只有用户显式选择后才可安装到全局')
+  assert.equal(installs[0].root, globalTarget.root)
+})
+
 test('上游同一页内就会返回重复 slug：条目按 slug 全局去重，React key 不撞车', async () => {
   // 真机证据（2026-10 隔离宿主实测）：api.skillhub.cn 第 1 页（pageSize=100,
   // sortBy=downloads）返回 100 条、只有 88 个不同 slug——agent-browser / anti-fraud

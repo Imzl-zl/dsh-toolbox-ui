@@ -33,11 +33,12 @@ jobs:
           mkdir release-artifact
           npm pack --pack-destination release-artifact
           sha256sum release-artifact/*.tgz
+          (cd release-artifact && sha256sum *.tgz > SHA256SUMS)
 
       - uses: actions/upload-artifact@v7
         with:
           name: release-artifact
-          path: release-artifact/*.tgz
+          path: release-artifact/*
           if-no-files-found: error
           retention-days: 1
 
@@ -74,6 +75,76 @@ jobs:
       - name: Test
         run: npm test
 
+  compactor-cli:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-artifact
+          path: release-artifact
+
+      - name: Install development dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify and unpack the single release artifact
+        run: node scripts/prepare-release-artifact.mjs --input release-artifact --extract .release-artifact/package
+
+      - name: Install ripgrep on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+          rg --version
+          grep --version
+          git --version
+          bash --version
+
+      - name: Install ripgrep on macOS
+        if: runner.os == 'macOS'
+        run: brew install ripgrep
+
+      - name: Verify required CLIs on macOS
+        if: runner.os == 'macOS'
+        run: |
+          rg --version
+          grep --version
+          git --version
+          bash --version
+
+      - name: Install ripgrep on Windows
+        if: runner.os == 'Windows'
+        run: choco install ripgrep -y --no-progress
+
+      - name: Verify required CLIs on Windows
+        if: runner.os == 'Windows'
+        run: |
+          rg --version
+          pwsh --version
+          git --version
+
+      - name: Real CLI through DSH and WASM
+        env:
+          COMPACTOR_CLI_CI: '1'
+        run: node --test --test-timeout=60000 test/compactor-host.test.mjs test/compactor-routing.test.mjs
+
   # 宿主矩阵：同一份源码在每一代宿主的真实安装树上各跑一次全量。
   # 腿**只列宿主版本**：每腿的 cordis / loader / include / stepToolset 在
   # `scripts/host-presets.mjs` 里（唯一一份），`test/package-contract.test.mjs` 断言本
@@ -89,7 +160,9 @@ jobs:
         include:
           - host: 0.3.0-rc.4
           - host: 0.3.0-rc.5
-          - host: 0.4.0-alpha.1
+          - host: 0.4.0-alpha.2
+          - host: 0.4.0-alpha.3
+          - host: 0.4.0-rc.1
     steps:
       - uses: actions/checkout@v7
 

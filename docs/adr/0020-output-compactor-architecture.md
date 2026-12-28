@@ -46,3 +46,7 @@ Status: accepted
 - Benefit: `pytest-v1` preserves 100% of failure node IDs and verified failure counts, rejecting ambiguous or mismatched outputs back to raw text.
 - Cost: contributors rebuilding `lib/compactor/core.wasm` need Rust stable with `wasm32-unknown-unknown` (regular users and JS-only tests consume the precompiled `.wasm` checked by `npm run wasm:check`).
 - Cost: lossy compaction still relies on local cache sidecars for same-session recall; Session logs persist only the final `tool/result.message`.
+
+## Later evolution
+
+[ADR 0026](0026-output-compactor-evidence-and-rollout.md) extends this decision. The candidate protects `job_output`, stores one original display per v3 cache entry and reads older entries. With recall enabled, Active can register `output_recall` for potentially lossy rules. Active and Shadow can also retain it for earlier results. The planner checks availability for the current agent before a lossy replacement. See the [recovery review](../history/output-compactor-follow-up.md#spec).

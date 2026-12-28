@@ -61,7 +61,11 @@ fn is_stat_file_line(line: &str) -> bool {
 fn parse_commit(block: &[&str]) -> Option<CommitEntry> {
     let first = block.first()?;
     let rest = first.strip_prefix("commit ")?;
-    let hash = rest.split_whitespace().next()?;
+    let mut fields = rest.split_whitespace();
+    let hash = fields.next()?;
+    if fields.next().is_some() {
+        return None;
+    }
     if !is_hex_hash(hash) {
         return None;
     }
@@ -248,5 +252,28 @@ mod tests {
         let raw = "commit ab8a38fe89be0a5b35a34071661c50c70071e732\nAuthor: A <a@b>\nDate: Mon Dec 21 19:48:45 2026 +0800\n\n    msg\n\ndiff --git a/x b/x\n";
         let res = apply(&req(raw));
         assert_eq!(res.decision, Decision::Keep);
+    }
+
+    #[test]
+    fn keeps_raw_when_commit_headers_contain_branch_or_tag_decorations() {
+        let raw = "\
+commit ab8a38fe89be0a5b35a34071661c50c70071e732 (HEAD -> main, tag: v1)\n\
+Author: Alice <alice@example.com>\n\
+Date:   Mon Dec 21 19:48:45 2026 +0800\n\
+\n\
+    decorated subject\n\
+    body one\n\
+    body two\n\
+\n\
+commit 482fe6bf1a38152a099bd1b3047f26b1f4e71a9f\n\
+Author: Bob <bob@example.com>\n\
+Date:   Mon Dec 21 16:46:39 2026 +0800\n\
+\n\
+    plain subject\n\
+    body three\n\
+    body four\n";
+        let res = apply(&req(raw));
+        assert_eq!(res.decision, Decision::Keep);
+        assert_eq!(res.diagnostics, vec!["malformed-commit-block"]);
     }
 }

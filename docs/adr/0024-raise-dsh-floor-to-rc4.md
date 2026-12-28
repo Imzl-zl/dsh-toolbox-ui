@@ -28,3 +28,5 @@ Under [ADR 0023](0023-support-dsh-rc3-through-04-alpha.md), the support window s
 
 - `engines.dsh`, `peerDependencies`, `scripts/host-presets.mjs`, and `.github/workflows/ci.yml` align cleanly on `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1` with the same three-leg CI budget.
 - `0.3.0-rc.3` is rejected by `evaluatePluginCompatibility` and npm semver for releases built after this change.
+
+The [five-version support decision](0027-pin-five-dsh-prereleases.md) supersedes this window, peer limits and matrix for the next release. The declarations above are retained as historical implementation evidence only.

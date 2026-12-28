@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-0.3.0--rc.4...0.4.x-blue" alt="DSH 0.3.0-rc.4 through 0.4.x, including 0.4.0-alpha.1">
+  <img src="https://img.shields.io/badge/DSH-5%20pinned%20prereleases-blue" alt="DSH: five pinned prereleases">
 </p>
 
 <p align="center"><b>中文</b> | <a href="README.en.md">English</a> | <a href="README.ru.md">Русский</a></p>
@@ -44,7 +44,7 @@
 
 ![输出精简](docs/images/compactor-slim.png)
 
-纯 Rust/WASM 核心内置 28 个输出压缩过滤器，默认关闭；提供关闭 / 仅记录（Shadow）/ 启用三档模式、白名单过滤器、原文旁存与 `output_recall` 按范围召回，并在页面内展示近 14 天每日节省。只处理工具执行后的输出，不改写命令、权限、审批或沙箱，也不触碰 `read` 与文件读取命令。
+输出精简默认关闭。点「只观察」先看预计能省多少，模型仍看到原文；点「开启精简」自动精简并保留原文，无需配置内部规则。v2.4.0 内置 30 项精简能力，并新增可逐字节还原的搜索路径与文件清单压缩。实际支持组合与回退方式见[输出精简的工作方式与限制](docs/output-compactor-design.md)。
 
 ## ToolSearch 效果
 
@@ -86,11 +86,11 @@
 
 **精简面**
 
-- **内置 Rust/WASM Output Compactor**：与 MCP、技能、ToolSearch 平级的独立能力，内置 28 个过滤器，预编译 WASM 随包发布，不依赖外部 CLI、Rust 或 RTK，也不产生子进程
-- **默认关闭、三档模式**：关闭 / 仅记录（Shadow）/ 启用；只在 `tools/post-execute` 后按白名单过滤器处理输出，不改写命令、权限、审批或沙箱；解析不确定、输出截断、工具失败或超时一律原样放行
-- **无损 TOON 表格化**：把 `mcp__*` 与结构化 JSON 中的均匀对象数组转为严格可逆的 TOON 表格，保留图片块；只在达到 3 行阈值且确实更小时替换，不写无谓旁存
-- **原文旁存与按范围召回**：启用模式下按会话旁存原文，`output_recall` 支持 `test:` / `lines:` / `grep:` / `tail:` 等 selector；缺失或过期明确报错，不伪造原文
-- **只动该动的**：明确绕开 `read` 与所有文件读取命令（`Get-Content` / `cat` / `head` / `tail` / `sed` / `awk` / `type` 等）；「精简」页展示运行统计、过滤器命中/放行原因、旁存占用与近 14 天每日节省 Token 柱状图
+- **运行模式**　关闭、只观察或开启精简。点「只观察」不改模型看到的输出，只记录预计能省多少；点「开启精简」自动精简已支持的输出并保留原文，无需手动挑选规则。内置 Rust/WASM 只处理工具执行后的展示，不改命令、权限、审批或沙箱，无需单独安装 Rust 或 RTK。
+- **搜索结果与文件清单**　按文件合并重复的搜索路径，文件清单共用连续目录前缀；保留行列号、标记、顺序与全部正文，可逐字节还原。
+- **结构化数据**　TOON 将同构 JSON 对象数组转成表格，保留 MCP 图片块。转换后的文本可能与原始 JSON 排版不同。
+- **回读与统计**　开启精简会按会话保留原文，需要时可回读（支持按范围取回与分页续读）。面板只显示当前模式对应的内容：开启精简为实际节省与回读后净节省，只观察为预计节省；另有一条近 14 天趋势和原文回读卡（保留条数、占用空间、回读开关与清理缓存）。净字节只计展示和回读参数，不代表账单节省。
+- **已知限制**　原生 `read` 不参与精简，未识别的包装读取、显式 Git 格式、环境覆盖和歧义输出保持原文；没有精确准入证据的宿主/平台组合也不会主动替换导航结果。旧的有损过滤器需要有效旁存才能回读，旁存为本地明文。
 
 **上下文面**
 
@@ -114,10 +114,10 @@
 
 ```sh
 # 推荐：npm 安装 —— 之后 `dsh plugin update` 在 ^2.x 内自动升小版本
-dsh plugin --profile web add dsh-toolbox-ui@^2.3.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.0
 
 # 或固定 GitHub release tag（不自动跨版本，升级要换 tag 重新 add）
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.3.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.0
 ```
 
 装完**重启 `dsh web`**。卸载（不会删除 profile 里已有的 MCP 条目）：
@@ -136,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 面板顶部有新版时会显示可关闭的提示条，点「升级」走 DSH 官方的 pluginManager。
 
-> 从 `1.x` 升到 2.0.0 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.3.0`。本版支持窗口是 `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；更早宿主留在 npm 上仍兼容它们的已发布版本（`0.3.0-rc.3` 用 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
+> 从 `1.x` 升到 `2.x` 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.4.0`。v2.4.0 的五个宿主为 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`；更早宿主留在 npm 上仍兼容它们的已发布版本（`0.3.0-rc.3` 用 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
 
 > ⚠️ **1.6.1 及更早的版本不会提示 1.6.2 及之后的新版。** 它们的更新检查读的是本仓库的 release feed，而那段时间该 feed 的 latest 被另一条产品线（已冻结在 1.5.5 的旧包）占着，于是永远显示「已是最新」。这个缺陷在 1.6.2 修掉了（改成查**本包在 npm 上的 latest**），修复只能装在新版里——所以请**手动升一次**，之后就恢复正常：
 >
@@ -184,7 +184,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 **三个上限在哪儿调？** 面板 → 工具 → **页面顶部**的「搜索设置」：`maxResults`（单次返回数，默认 10）、`maxDiscovered`（发现工具上限，默认 20）；另外有一个**默认关着**的「目录上限」开关（`maxCatalogChars`）——关着就是全部工具都列进目录，只有工具特别多、又想压上下文时才需要打开它（打开时预填 12500，那只是建议起点）。保存后写进 profile patch 的 `config.toolSearch`，**当前会话立即生效**（不需要重启）；与默认相同的值不写盘，所以将来默认值调整时你会跟着走。也可以直接手写这段配置，改完重启 `dsh web` 生效——⚠️ 拼错键会让插件**加载失败并报出具体路径**（不是静默忽略），改对再重启即可。
 
-**「精简」页怎么用？** 打开面板 →「精简」。建议先选「仅记录（Shadow）」，在不动模型所见输出的前提下看清哪些结果会被精简；确认后再按过滤器白名单逐项切到「启用」。启用模式下原文会按会话旁存，模型可用 `output_recall` 按范围取回；`read` 与文件读取命令永远不参与精简。
+**「精简」页怎么用？** 新装是关闭的。点「只观察」会在不改模型所见输出的前提下记录预计节省；确认后点「开启精简」即自动启用内置能力并保留原文，不需要了解或勾选内部规则（已有的自定义配置会被保留）。页面只显示运行模式、实际/预计节省、近 14 天趋势和原文回读；可随时切回「关闭」，已保留的原文可在「原文回读」里清理。回退前请按[原文与回退说明](docs/output-compactor-design.md)处理缓存。
 
 **「挂载失败」「连接失败」「作用域隔离失败」怎么区分？** 三件不同的事：**挂载失败**=会话挂载阶段就没挂上；**连接失败**=`mcp-client` 连不上或重连耗尽；**作用域隔离失败**=连接正常但工具不在共享作用域层。详情页会给具体原因，排查见[设计与限制](docs/design.md#连接状态语义)。
 
@@ -192,14 +192,14 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 ## 兼容性
 
-| 项目 | 已验证 |
+| 项目 | v2.4.0 支持与验证范围 |
 |---|---|
-| DeepSeek Harness | **同一个插件版本**覆盖 `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`：已验证 `0.3.0-rc.4`、`0.3.0-rc.5`（Cordis 4.2.1 / Loader 1.2.1）与 `0.4.0-alpha.1`（Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3）。`0.3.0-rc.3` 及更早不在本版窗口内。 |
-| Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`、`@deepseek-ai/cordis-plugin-loader` `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`（实测 4.2.1 / 1.2.1 与 4.2.2-alpha.3 / 1.2.2-alpha.3） |
+| DeepSeek Harness | 支持以下五个精确版本：`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`。对应配套组合为 Cordis 4.2.1 / Loader·Include 1.2.1、Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4、Cordis 4.3.0 / Loader·Include 1.3.0；当前开发基线是 `0.4.0-rc.1`。`0.4.0-alpha.1`、`0.4.0-beta.1`、`0.4.0-rc.2`、正式版及后续补丁均不在准入内。 |
+| Cordis / loader | `@deepseek-ai/cordis` `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`、`@deepseek-ai/cordis-plugin-loader` `=1.2.1 || =1.2.2-alpha.4 || =1.3.0` |
 | Node.js | DSH 自带/支持的运行时 |
-| 平台 | Windows；Linux/macOS 使用同一 DSH Web 契约 |
+| 平台 | Windows、Linux、macOS；CLI 流程使用真实 Git、ripgrep、grep、PowerShell/Bash，并在 DSH `0.4.0-rc.1` 原生 Shell 入口验证运行结果 |
 
-一个包名、一个版本、一份制品：支持窗口为 **`>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`**，覆盖 DSH 0.3 注册集合与步骤快照架构，并显式接收 `0.4.0-alpha.1` 及后续 0.4 正式补丁版。同一 `0.4.0` 元组内的后续 alpha/beta/rc 也会被 semver 规则接受（属于范围结果，不是逐个行为背书）；`-0` 上界挡住 0.5 的预发布，未列出的 `0.4.1-alpha` 等新 tuple 在 npm 默认 peer 规则下仍需显式加入。正式版发布到 `latest`，带 `-` 的预发布发布到 `next`。CI 宿主矩阵逐版本列腿（`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-alpha.1`），每条腿按该版宿主自己声明的 Cordis/Loader 组合在独立安装树上跑全量，任一腿红都不发版。
+一个包名、一个版本、一份制品：`engines.dsh` 与全部 DSH peer 都是 **`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`**，不接受后续预发布或补丁自动进入。CI 宿主矩阵逐版本列五条腿，每条腿按该版宿主声明的 Cordis / Loader / Include 组合，在独立安装树上加载同一份候选 tgz 并跑全量；三平台 CLI 流程也验证同一份 tgz。正式版发布到 `latest`，带 `-` 的预发布发布到 `next`。
 
 ## 开发
 

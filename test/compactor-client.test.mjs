@@ -3,13 +3,13 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 import { createHookRenderer } from '../test-support/hook-renderer.mjs'
-import { FILTER_SPECS, SUPPORTED_FILTERS } from '../lib/compactor/registry.js'
+import { FILTER_SPECS, SUPPORTED_FILTERS, filterSpecsForStatus } from '../lib/compactor/registry.js'
 
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
 const exportMarker = 'exports.inject = pluginInject;'
 const instrumented = clientSource.replace(
   exportMarker,
-  `${exportMarker}\nexports.__compactor = { McpOverlay, McpTab, CompactorFace, COMPACTOR_FILTER_META, COMPACTOR_CATEGORY_LABELS, Notice, Toggle, Badge, Btn, panelVisibility, formatCompactorBytes, compactorSavingsRate, compactorRecallRate };`,
+  `${exportMarker}\nexports.__compactor = { McpOverlay, McpTab, CompactorFace, COMPACTOR_FILTER_META, Notice, Toggle, Btn, panelVisibility, formatCompactorBytes, compactorSavingsRate, compactorRecallRate };`,
 )
 assert.notEqual(instrumented, clientSource, 'client export marker must stay current')
 
@@ -71,6 +71,8 @@ function textOf(node) {
 }
 
 function createCompactorBackend(initial = {}) {
+  const supportedFilterSpecs = initial.supportedFilterSpecs
+    ?? filterSpecsForStatus({ platform: 'win32', hostVersion: '0.3.0-rc.4' })
   const state = {
     mode: initial.mode ?? 'off',
     filters: [...(initial.filters ?? [])],
@@ -107,7 +109,14 @@ function createCompactorBackend(initial = {}) {
       rawTokens: 2500,
       afterTokens: 625,
       savedTokens: 1875,
+      shadowRawBytes: 3000,
+      shadowSavedBytes: 1000,
       shadowSavedTokens: 420,
+      recallBytes: 500,
+      recallMisses: 0,
+      netSavedBytes: 7000,
+      auditReadErrors: 0,
+      auditWriteErrors: 0,
       daily: Array.from({ length: 14 }, (_, idx) => ({
         date: `2026-12-${String(11 + idx).padStart(2, '0')}`,
         calls: idx === 13 ? 5 : (idx === 10 ? 2 : 0),
@@ -117,10 +126,6 @@ function createCompactorBackend(initial = {}) {
         savedTokens: idx === 13 ? 1875 : 0,
         shadowSavedTokens: idx === 10 ? 420 : 0,
       })),
-      byFilter: {
-        'pytest-v1': { calls: 4, replaced: 3, shadowMatches: 1, savedBytes: 7500, savedTokens: 1875 },
-      },
-      byReason: { 'shell-control-operator': 1 },
     },
   }
   const calls = []
@@ -139,7 +144,7 @@ function createCompactorBackend(initial = {}) {
         sidecar: { ...state.sidecar },
         supportedModes: ['off', 'shadow', 'active'],
         supportedFilters: [...SUPPORTED_FILTERS],
-        supportedFilterSpecs: FILTER_SPECS.map((spec) => ({ ...spec, selectors: [...spec.selectors] })),
+        supportedFilterSpecs,
         supportedTools: ['pwsh', 'bash', 'job_output', 'mcp__*'],
       }
     }
@@ -153,8 +158,7 @@ function createCompactorBackend(initial = {}) {
         },
         supportedModes: ['off', 'shadow', 'active'],
         supportedFilters: [...SUPPORTED_FILTERS],
-        supportedFilterSpecs: FILTER_SPECS.map((spec) => ({ ...spec, selectors: [...spec.selectors] })),
-        supportedTools: ['pwsh', 'bash', 'job_output', 'mcp__*'],
+        supportedFilterSpecs,
       }
     }
     if (method === 'stats') {
@@ -165,6 +169,20 @@ function createCompactorBackend(initial = {}) {
       }
     }
     if (method === 'updateSettings') {
+      if (args?.expectedSettings) {
+        const expected = args.expectedSettings
+        const current = { mode: state.mode, filters: state.filters, recall: state.recall }
+        const same = expected.mode === current.mode
+          && Array.isArray(expected.filters)
+          && JSON.stringify(expected.filters) === JSON.stringify(current.filters)
+          && expected.recall?.enabled === current.recall.enabled
+          && expected.recall?.ttlHours === current.recall.ttlHours
+          && expected.recall?.maxTotalBytes === current.recall.maxTotalBytes
+          && expected.recall?.maxEntryBytes === current.recall.maxEntryBytes
+        if (!same) {
+          return { ok: false, error: '输出精简设置已在其他窗口更新，请刷新后同步或切换' }
+        }
+      }
       const patch = args?.settings ?? {}
       if (patch.mode !== undefined) state.mode = patch.mode
       if (patch.filters !== undefined) state.filters = [...patch.filters]
@@ -284,167 +302,262 @@ test('McpOverlay forwards remotes to McpTab and switching to 精简 mounts Compa
   assert.equal(faceNode.props.call, backend.call, 'CompactorFace must receive remotes.compactor')
 })
 
-test('CompactorFace supports mode switching, filter toggles, stats display, recall toggle, and sidecar clearing', async (t) => {
+test('CompactorFace speaks plain language and never exposes internal rules, evaluators or engine details', async (t) => {
   const fx = loadClient()
   const backend = createCompactorBackend({ mode: 'off', filters: [] })
-  const flashes = []
-  const props = { call: backend.call, flash: (msg, kind = 'ok') => flashes.push({ msg, kind }) }
-
+  const props = { call: backend.call }
   fx.react.__render(fx.CompactorFace, props)
   t.after(() => fx.react.__unmount(fx.CompactorFace))
   await fx.react.__settle()
-  let tree = fx.react.__render(fx.CompactorFace, props)
+  const tree = fx.react.__render(fx.CompactorFace, props)
+  const text = textOf(tree)
 
-  const renderedText = textOf(tree)
-  assert.match(renderedText, /输出精简/)
-  assert.match(renderedText, /WASM v0\.1\.0 就绪/)
-  assert.match(renderedText, /1\.9K/)
-  assert.match(renderedText, /累计节省 Token/)
-  assert.match(renderedText, /7\.3 KB/)
-  assert.match(renderedText, /平均缩减 75%/)
-  assert.match(renderedText, /每日节省 Token（近 14 天）/)
-  assert.match(renderedText, /今日 1\.9K · 峰值 1\.9K/)
-  assert.match(renderedText, /召回率 33%/)
-  const barSlots = [...walk(tree)].filter((node) => node.props?.className === 'dsh-mcp-compactor-bar-slot')
-  assert.equal(barSlots.length, 14, 'daily chart must render 14 day slots')
-  assert.match(barSlots[10].props.title, /影子预估可省 420 token/)
-  assert.match(barSlots[13].props.title, /节省 1\.9K token/)
-  assert.match(renderedText, /测试运行器/)
-  assert.match(renderedText, /Git 版本控制/)
-  assert.match(renderedText, /类型与静态检查/)
-  assert.match(renderedText, /包管理与构建/)
-  assert.match(renderedText, /容器与云原生/)
-  assert.match(renderedText, /结构化数据/)
-  assert.match(renderedText, /通用净化/)
-  assert.match(renderedText, /shell-control-operator ×1/)
-  assert.match(renderedText, /当前缓存：2 条/)
-  // 所有过滤器分类默认折叠：首屏不渲染具体过滤器卡片（如 pytest-v1），点开分类后才出现。
-  assert.equal([...walk(tree)].some((node) => node.props?.className === 'dsh-mcp-compactor-grid'), false,
-    '过滤器分类默认必须折叠')
-  const testGroupBtn = [...walk(tree)].find(
-    (node) => node.props?.className === 'dsh-mcp-compactor-group-btn' && textOf(node).includes('测试运行器'),
-  )
-  assert.ok(testGroupBtn, '测试运行器分类头必须存在')
-  testGroupBtn.props.onClick()
-  await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
+  assert.match(text, /输出精简/)
+  assert.match(text, /运行模式/)
+  assert.match(text, /保持原始输出/)
+  assert.match(text, /只观察/)
+  assert.match(text, /看看能省多少/)
+  assert.match(text, /开启精简/)
+  assert.match(text, /自动精简并保留原文/)
+  assert.match(text, /实际节省/)
+  assert.match(text, /原文回读/)
+  assert.match(text, /需要时可回读原文/)
+  assert.match(text, /清理缓存/)
 
-  // Switch mode: off -> shadow -> active
-  const radioNamed = (root, label) => [...walk(root)].find(
+  assert.doesNotMatch(text, /pytest-v1|search-paths-v1|file-list-v1/)
+  assert.doesNotMatch(text, /过滤器|规则|评估|估算器|WASM|output_recall|Shadow|准入/)
+  assert.equal([...walk(tree)].some((node) => node.type === 'input'), false,
+    'the simplified page must not list per-rule checkboxes or search inputs')
+  assert.equal([...walk(tree)].some((node) => node.props?.className === 'dsh-mcp-compactor-eval-toggle'), false)
+})
+
+test('choosing 只观察 or 开启精简 turns on built-in rules automatically and later switches keep them', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'off', filters: [] })
+  const props = { call: backend.call }
+  const render = () => fx.react.__render(fx.CompactorFace, props)
+  const radio = (root, label) => [...walk(root)].find(
     (node) => node.props?.role === 'radio' && textOf(node).includes(label),
   )
-  radioNamed(tree, '仅记录（Shadow）').props.onClick()
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
   await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
+  let tree = render()
+
+  assert.equal(radio(tree, '关闭').props['aria-checked'], true)
+  const updatesOf = () => backend.calls.filter((entry) => entry.method === 'updateSettings')
+
+  await radio(tree, '只观察').props.onClick()
+  await fx.react.__settle()
+  tree = render()
   assert.equal(backend.state.mode, 'shadow')
-  assert.equal(radioNamed(tree, '仅记录（Shadow）').props['aria-checked'], true)
+  assert.deepEqual(backend.state.filters, [...SUPPORTED_FILTERS],
+    'turning on observation must enable every built-in rule without asking the user to pick rules')
+  const shadowPatch = updatesOf().at(-1).args
+  assert.equal(shadowPatch.settings.mode, 'shadow')
+  assert.deepEqual(Array.from(shadowPatch.settings.filters), [...SUPPORTED_FILTERS])
+  assert.equal(shadowPatch.expectedSettings.mode, 'off')
+  assert.deepEqual(Array.from(shadowPatch.expectedSettings.filters), [])
+  assert.equal(radio(tree, '只观察').props['aria-checked'], true)
 
-  radioNamed(tree, '启用').props.onClick()
+  await radio(tree, '开启精简').props.onClick()
   await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
+  tree = render()
   assert.equal(backend.state.mode, 'active')
-  assert.match(textOf(tree), /当前尚未启用任何白名单过滤器/)
-  assert.match(textOf(tree), /未注册召回工具/)
-
-  // Toggle pytest-v1 filter ON -> recall tool registers
-  const filterToggle = () => [...walk(tree)].find(
-    (node) => node.type === fx.Toggle && node.props?.label === '切换过滤器 pytest-v1',
-  )
-  filterToggle().props.onChange(true)
-  await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
-  assert.deepEqual(backend.state.filters, ['pytest-v1'])
-  assert.equal(filterToggle().props.on, true)
-  assert.match(textOf(tree), /已注册 output_recall/)
-
-  // Toggle recall OFF -> recall tool unregisters
-  const recallToggle = () => [...walk(tree)].find(
-    (node) => node.type === fx.Toggle && node.props?.label === '允许按范围召回原文',
-  )
-  recallToggle().props.onChange(false)
-  await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
-  assert.equal(backend.state.recall.enabled, false)
-  assert.match(textOf(tree), /未注册召回工具/)
-
-  // Toggle pytest-v1 filter OFF
-  filterToggle().props.onChange(false)
-  await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
-  assert.deepEqual(backend.state.filters, [])
-
-  // Inline empty-state "启用全部过滤器" button enables all 12 filters cleanly
-  const inlineEnableBtn = [...walk(tree)].find(
-    (node) => node.type === fx.Btn && node.props?.children === '启用全部过滤器',
-  )
-  assert.ok(inlineEnableBtn, 'active mode with zero filters shows inline enable-all button')
-  inlineEnableBtn.props.onClick()
-  await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
   assert.deepEqual(backend.state.filters, [...SUPPORTED_FILTERS])
+  const activePatch = updatesOf().at(-1).args.settings
+  assert.equal(activePatch.mode, 'active')
+  assert.equal(Object.prototype.hasOwnProperty.call(activePatch, 'filters'), false,
+    'switching between enabled modes must not rewrite the rule set')
+  assert.equal(radio(tree, '开启精简').props['aria-checked'], true)
 
-  // "全部关闭" clears all filters
-  const disableAllBtn = [...walk(tree)].find(
-    (node) => node.type === fx.Btn && node.props?.children === '全部关闭',
+  const beforeReselect = updatesOf().length
+  await radio(tree, '开启精简').props.onClick()
+  await fx.react.__settle()
+  assert.equal(updatesOf().length, beforeReselect, 're-selecting the running mode must not write again')
+
+  await radio(tree, '关闭').props.onClick()
+  await fx.react.__settle()
+  assert.equal(backend.state.mode, 'off')
+  assert.deepEqual(backend.state.filters, [...SUPPORTED_FILTERS], 'turning off keeps the rule set for next time')
+})
+
+test('an existing customized rule selection is preserved when slimming is turned on', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'off', filters: ['pytest-v1'] })
+  const props = { call: backend.call }
+  const render = () => fx.react.__render(fx.CompactorFace, props)
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  const tree = render()
+  const active = [...walk(tree)].find((node) => node.props?.role === 'radio' && textOf(node).includes('开启精简'))
+  await active.props.onClick()
+  await fx.react.__settle()
+  assert.equal(backend.state.mode, 'active')
+  assert.deepEqual(backend.state.filters, ['pytest-v1'], 'upgraded configurations must not lose their selection')
+})
+
+test('Active shows actual savings only and Shadow shows predictions only', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'active', filters: ['pytest-v1'] })
+  const props = { call: backend.call }
+  const render = () => fx.react.__render(fx.CompactorFace, props)
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+
+  let tree = render()
+  let text = textOf(tree)
+  assert.match(text, /实际节省/)
+  assert.match(text, /7\.3 KB/)
+  assert.match(text, /实际减少/)
+  assert.match(text, /缩减 75% · 精简 3 次/)
+  assert.match(text, /节省 Token/)
+  assert.match(text, /1\.9K/)
+  assert.match(text, /回读后净节省/)
+  assert.match(text, /6\.8 KB/)
+  assert.match(text, /回读 1 次 · 回读 500 B/)
+  assert.match(text, /每日节省 Token（近 14 天）/)
+  assert.match(text, /今日 1\.9K · 峰值 1\.9K/)
+  assert.doesNotMatch(text, /预计节省|预计可减少|预计精简次数|本次只需预估/)
+
+  let bars = [...walk(tree)].filter((node) => node.props?.className === 'dsh-mcp-compactor-bar-slot')
+  assert.equal(bars.length, 14, 'Active mode renders a single 14-day chart')
+  assert.match(bars[13].props.title, /2026-12-24：节省 1\.9K token（精简 3 次 · 7\.3 KB）/)
+
+  const shadowRadio = [...walk(tree)].find((node) => node.props?.role === 'radio' && textOf(node).includes('只观察'))
+  await shadowRadio.props.onClick()
+  await fx.react.__settle()
+  tree = render()
+  text = textOf(tree)
+  assert.match(text, /预计节省/)
+  assert.match(text, /预计可减少/)
+  assert.match(text, /1000 B/)
+  assert.match(text, /约可缩减 33% · 命中 1 次/)
+  assert.match(text, /预计节省 Token/)
+  assert.match(text, /420/)
+  assert.match(text, /预计精简次数/)
+  assert.match(text, /未改动模型看到的输出/)
+  assert.match(text, /每日预计节省 Token（近 14 天）/)
+  assert.doesNotMatch(text, /实际减少|7\.3 KB|回读后净节省|1\.9K/)
+
+  bars = [...walk(tree)].filter((node) => node.props?.className === 'dsh-mcp-compactor-bar-slot')
+  assert.equal(bars.length, 14, 'Shadow mode renders one 14-day chart, never both charts')
+  assert.match(bars[10].props.title, /2026-12-21：预计可省 420 token（命中 1 次）/)
+})
+
+test('missing token estimates and missing net savings stay unknown instead of being invented', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'active', filters: ['pytest-v1'] })
+  delete backend.state.stats.savedTokens
+  delete backend.state.stats.netSavedBytes
+  const props = { call: backend.call }
+  fx.react.__render(fx.CompactorFace, props)
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  const tree = fx.react.__render(fx.CompactorFace, props)
+
+  const tokenCard = [...walk(tree)].find(
+    (node) => node.props?.className === 'dsh-mcp-ctx-stat' && textOf(node).includes('节省 Token'),
   )
-  assert.ok(disableAllBtn)
-  disableAllBtn.props.onClick()
-  await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
-  assert.deepEqual(backend.state.filters, [])
+  assert.ok(tokenCard)
+  assert.match(textOf(tokenCard), /^—/)
+  assert.match(textOf(tokenCard), /数据未知/)
 
-  // One-click category toggle enables all filters in "容器与云原生" (cloud)
-  const cloudCatToggle = [...walk(tree)].find(
-    (node) => node.type === fx.Toggle && node.props?.label === '一键切换分类 容器与云原生',
+  const netCard = [...walk(tree)].find(
+    (node) => node.props?.className === 'dsh-mcp-ctx-stat' && textOf(node).includes('回读后净节省'),
   )
-  assert.ok(cloudCatToggle, 'category header must render one-click category toggle')
-  cloudCatToggle.props.onChange(true)
-  await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
-  const cloudIds = FILTER_SPECS.filter((s) => s.category === 'cloud').map((s) => s.id)
-  assert.deepEqual(backend.state.filters, cloudIds)
+  assert.ok(netCard)
+  assert.match(textOf(netCard), /^—/)
+  assert.match(textOf(netCard), /数据未知/)
+})
 
-  // Search input filters and auto-expands matching collapsed group (docker-v1)
-  const searchInput = [...walk(tree)].find((node) => node.type === 'input' && node.props?.type === 'search')
-  assert.ok(searchInput, 'filter whitelist must include instant search input')
-  searchInput.props.onChange({ target: { value: 'terraform' } })
+test('original read-back toggle and cache clearing work from the simple card', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'active', filters: ['pytest-v1'] })
+  const flashes = []
+  const props = { call: backend.call, flash: (msg, kind = 'ok') => flashes.push({ msg, kind }) }
+  const render = () => fx.react.__render(fx.CompactorFace, props)
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
   await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
-  assert.match(textOf(tree), /terraform-v1/)
-  assert.match(textOf(tree), /当前筛选显示 1 \/ 28 项/)
-  searchInput.props.onChange({ target: { value: '' } })
-  await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
+  let tree = render()
 
-  // Clear sidecar cache
-  const clearBtn = [...walk(tree)].find(
-    (node) => node.type === fx.Btn && node.props?.children === '清空旁存',
+  assert.match(textOf(tree), /已保留 2 条 · 4\.0 KB/)
+  assert.match(textOf(tree), /占用空间 4\.0 KB/)
+
+  const recallToggle = [...walk(tree)].find(
+    (node) => node.type === fx.Toggle && node.props?.label === '需要时可回读原文',
   )
-  assert.ok(clearBtn)
-  assert.equal(clearBtn.props.disabled, false)
-  clearBtn.props.onClick()
+  assert.ok(recallToggle)
+  assert.equal(recallToggle.props.on, true)
+  await recallToggle.props.onChange(false)
   await fx.react.__settle()
-  tree = fx.react.__render(fx.CompactorFace, props)
+  tree = render()
+  assert.equal(backend.state.recall.enabled, false)
+  assert.equal([...walk(tree)].find((node) => node.type === fx.Toggle && node.props?.label === '需要时可回读原文').props.on, false)
+  assert.ok(flashes.some((item) => item.msg === '已关闭原文回读'))
+
+  const clearButton = () => [...walk(tree)].find(
+    (node) => node.type === fx.Btn && node.props?.children === '清理缓存',
+  )
+  assert.ok(clearButton())
+  assert.equal(clearButton().props.disabled, false)
+  await clearButton().props.onClick()
+  await fx.react.__settle()
+  tree = render()
   assert.equal(backend.state.sidecar.count, 0)
-  assert.match(textOf(tree), /当前缓存：0 条/)
-  assert.ok(flashes.some((item) => item.msg.includes('已清空 2 条原文缓存')))
+  assert.match(textOf(tree), /已保留 0 条/)
+  assert.equal(clearButton().props.disabled, true, 'empty cache disables the clear button')
+  assert.ok(flashes.some((item) => item.msg === '已清理 2 条原文缓存'))
   const clearCall = backend.calls.find((entry) => entry.method === 'clearSidecar')
   assert.ok(clearCall && clearCall.args === undefined, 'clearSidecar must be invoked with zero arguments')
 })
 
-test('CompactorFace surfaces service errors and degraded WASM state explicitly', async (t) => {
+test('settings changed elsewhere trigger a refresh instead of a stale write', async (t) => {
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'off', filters: [] })
+  const flashes = []
+  const props = { call: backend.call, flash: (msg, kind = 'ok') => flashes.push({ msg, kind }) }
+  const render = () => fx.react.__render(fx.CompactorFace, props)
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  let tree = render()
+
+  backend.state.mode = 'shadow'
+  backend.state.filters = ['pytest-v1']
+  const activeRadio = [...walk(tree)].find((node) => node.props?.role === 'radio' && textOf(node).includes('开启精简'))
+  await activeRadio.props.onClick()
+  await fx.react.__settle()
+  tree = render()
+
+  assert.equal(backend.state.mode, 'shadow', 'the stale active write must not overwrite the other window')
+  assert.match(textOf(tree), /输出精简设置已在其他窗口更新，请刷新后同步或切换/)
+  const refreshed = [...walk(tree)].find((node) => node.props?.role === 'radio' && textOf(node).includes('只观察'))
+  assert.equal(refreshed.props['aria-checked'], true, 'the panel must show the authoritative state after refreshing')
+  assert.ok(flashes.some((item) => item.kind === 'err'))
+})
+
+test('audit failures and a degraded engine are explained in plain language', async (t) => {
   const fx = loadClient()
   const degraded = createCompactorBackend({
     wasm: { ready: false, degraded: true, protocol: 1, version: '0.1.0', lastError: 'trap limit reached' },
   })
+  degraded.state.stats.auditWriteErrors = 2
   fx.react.__render(fx.CompactorFace, { call: degraded.call })
   t.after(() => fx.react.__unmount(fx.CompactorFace))
   await fx.react.__settle()
   const tree = fx.react.__render(fx.CompactorFace, { call: degraded.call })
   const notices = [...walk(tree)].filter((node) => node.type === fx.Notice)
-  assert.equal(notices.length, 1)
-  assert.equal(notices[0].props.tone, 'warn')
-  assert.match(String(notices[0].props.children), /trap limit reached/)
+  const degradedNotice = notices.find((node) => node.props.title === '暂时无法精简')
+  assert.ok(degradedNotice)
+  assert.match(String(degradedNotice.props.children), /输出会保持原样，工具仍可正常使用。/)
+  assert.doesNotMatch(String(degradedNotice.props.children), /trap limit reached/)
+  const auditNotice = notices.find((node) => node.props.title === '部分统计可能不准确')
+  assert.ok(auditNotice)
+  assert.match(String(auditNotice.props.children), /有 2 次统计记录写入失败/)
 
   const fxErr = loadClient()
   const failingCall = async () => ({ ok: false, error: '输出精简服务未连接' })
@@ -472,4 +585,200 @@ test('client COMPACTOR_FILTER_META stays in exact parity with host registry SUPP
       `client category mismatch for ${spec.id}`,
     )
   }
+  assert.doesNotMatch(
+    fx.COMPACTOR_FILTER_META['kubectl-v1'].description,
+    /100% 无损/,
+    'kubectl column compaction must not claim a lossless transformation',
+  )
+})
+
+function createDriftBackend({ failSyncOnce = false, mismatchSyncOnce = false } = {}) {
+  const backend = createCompactorBackend({ mode: 'off', filters: ['pytest-v1'] })
+  let live = {
+    mode: 'active',
+    filters: ['pytest-v1'],
+    recall: { ...backend.state.recall },
+  }
+  let syncFailures = failSyncOnce ? 1 : 0
+  let syncMismatches = mismatchSyncOnce ? 1 : 0
+  const saved = () => ({
+    mode: backend.state.mode,
+    filters: [...backend.state.filters],
+    recall: { ...backend.state.recall },
+  })
+  const liveView = () => ({
+    mode: live.mode,
+    filters: [...live.filters],
+    recall: { ...live.recall },
+  })
+  const mismatched = () => JSON.stringify(saved()) !== JSON.stringify(liveView())
+  const recallRegistered = () => live.mode === 'active' && live.filters.length > 0 && live.recall.enabled
+  async function call(method, args) {
+    if (method === 'syncLive') {
+      backend.calls.push({ method, args })
+      if (syncFailures > 0) {
+        syncFailures -= 1
+        return { ok: false, error: '同步已保存设置失败' }
+      }
+      if (syncMismatches > 0) {
+        syncMismatches -= 1
+        return {
+          ok: true,
+          persisted: false,
+          live: 'applied',
+          diagnostics: [],
+          settings: saved(),
+          effectiveSettings: saved(),
+          liveSettings: liveView(),
+          runtimeMismatch: true,
+          recallToolRegistered: recallRegistered(),
+        }
+      }
+      live = saved()
+      return {
+        ok: true,
+        persisted: false,
+        live: 'applied',
+        diagnostics: [],
+        settings: saved(),
+        effectiveSettings: saved(),
+        liveSettings: liveView(),
+        runtimeMismatch: mismatched(),
+        recallToolRegistered: recallRegistered(),
+      }
+    }
+    const result = await backend.call(method, args)
+    if (method === 'status') {
+      return {
+        ...result,
+        mode: live.mode,
+        filters: [...live.filters],
+        recall: { ...live.recall },
+        effectiveSettings: saved(),
+        liveSettings: liveView(),
+        runtimeMismatch: mismatched(),
+        recallToolRegistered: recallRegistered(),
+      }
+    }
+    if (method === 'settings') {
+      return {
+        ...result,
+        effectiveSettings: saved(),
+        persistedSettings: saved(),
+        liveSettings: liveView(),
+        runtimeMismatch: mismatched(),
+      }
+    }
+    if (method === 'updateSettings' && result.ok) {
+      live = saved()
+      return {
+        ...result,
+        settings: saved(),
+        effectiveSettings: saved(),
+        liveSettings: liveView(),
+        runtimeMismatch: mismatched(),
+        recallToolRegistered: recallRegistered(),
+      }
+    }
+    return result
+  }
+  return { call, calls: backend.calls, state: backend.state, live: () => liveView() }
+}
+
+test('CompactorFace selects the live mode, reports saved-intent drift, and lets the user stop it explicitly', async (t) => {
+  const fx = loadClient()
+  const backend = createDriftBackend()
+  const render = () => fx.react.__render(fx.CompactorFace, { call: backend.call })
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  let tree = render()
+  const radioNamed = (root, label) => [...walk(root)].find(
+    (node) => node.props?.role === 'radio' && textOf(node).includes(label),
+  )
+  const mismatchNotice = (root) => [...walk(root)].find(
+    (node) => node.type === fx.Notice && node.props?.title === '运行状态与保存设置不一致',
+  )
+  assert.equal(radioNamed(tree, '开启精简').props['aria-checked'], true, 'the selected mode must reflect the running executor')
+  assert.equal(radioNamed(tree, '关闭').props['aria-checked'], false)
+  assert.ok(mismatchNotice(tree))
+  assert.match(textOf(tree), /当前实例仍按「开启精简」执行，已保存设置为「关闭」/)
+  assert.deepEqual(
+    Array.from(mismatchNotice(tree).props.actions, (action) => action.props.children),
+    ['停用当前运行', '同步已保存设置'],
+  )
+
+  await radioNamed(tree, '关闭').props.onClick()
+  await fx.react.__settle()
+  tree = render()
+  const update = backend.calls.find((entry) => entry.method === 'updateSettings')
+  assert.ok(update, 'clicking the already-saved Off mode must still apply it to a drifted live instance')
+  assert.equal(update.args.settings.mode, 'off')
+  assert.equal(backend.live().mode, 'off')
+  assert.equal(radioNamed(tree, '关闭').props['aria-checked'], true)
+  assert.equal(mismatchNotice(tree), undefined)
+})
+
+test('CompactorFace can sync saved settings without writing and keeps live state on failure', async (t) => {
+  const fx = loadClient()
+  const backend = createDriftBackend({ failSyncOnce: true, mismatchSyncOnce: true })
+  const flashes = []
+  const flash = (message, kind = 'ok') => flashes.push({ message, kind })
+  const render = () => fx.react.__render(fx.CompactorFace, {
+    call: backend.call,
+    flash,
+  })
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  let tree = render()
+  const radioNamed = (root, label) => [...walk(root)].find(
+    (node) => node.props?.role === 'radio' && textOf(node).includes(label),
+  )
+  const syncButton = () => [...walk(tree)]
+    .filter((node) => node.type === fx.Notice)
+    .flatMap((node) => node.props?.actions ?? [])
+    .find((node) => node.props?.children === '同步已保存设置')
+  assert.ok(syncButton())
+  await syncButton().props.onClick()
+  await fx.react.__settle()
+  tree = render()
+  assert.equal(backend.live().mode, 'active', 'a failed sync must not make the UI pretend Active stopped')
+  assert.ok([...walk(tree)].some(
+    (node) => node.type === fx.Notice && node.props?.title === '运行状态与保存设置不一致',
+  ))
+  const errorNotice = [...walk(tree)].find(
+    (node) => node.type === fx.Notice && node.props?.title === '输出精简状态不可用',
+  )
+  assert.match(
+    errorNotice?.props?.children,
+    /同步已保存设置失败/,
+    JSON.stringify({
+      notices: [...walk(tree)].filter((node) => node.type === fx.Notice).map((node) => node.props?.title),
+      flashes,
+    }),
+  )
+  assert.ok(flashes.some((item) => item.kind === 'err' && item.message.includes('同步已保存设置失败')))
+
+  const flashesBeforeMismatch = flashes.length
+  await syncButton().props.onClick()
+  await fx.react.__settle()
+  tree = render()
+  assert.equal(backend.live().mode, 'active', 'a response that still reports drift must not be treated as synced')
+  assert.equal([...walk(tree)].some(
+    (node) => node.type === fx.Notice && node.props?.title === '运行状态与保存设置不一致',
+  ), true)
+  assert.ok(flashes.length > flashesBeforeMismatch)
+  assert.ok(flashes.at(-1).kind === 'err' && flashes.at(-1).message.includes('同步已保存设置失败'))
+
+  await syncButton().props.onClick()
+  await fx.react.__settle()
+  tree = render()
+  assert.equal(backend.live().mode, 'off')
+  assert.equal(backend.calls.filter((entry) => entry.method === 'syncLive').length, 3)
+  assert.equal(backend.calls.some((entry) => entry.method === 'updateSettings'), false)
+  assert.equal(radioNamed(tree, '关闭').props['aria-checked'], true)
+  assert.equal([...walk(tree)].some(
+    (node) => node.type === fx.Notice && node.props?.title === '运行状态与保存设置不一致',
+  ), false)
 })

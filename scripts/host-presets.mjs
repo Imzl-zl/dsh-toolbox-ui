@@ -1,6 +1,5 @@
 // 宿主矩阵的腿清单——**唯一**的一份。
-// Note: 当前窗口保留下界、0.3 线最后验证点与 0.4-alpha 当前基线三条腿
-// —— .agents/notes/implemented/2026-12-07-upstream-drift-and-host-window-policy.md
+// ADR 0027 只交付五个指定预发布；它们同时是 peer / engine 精确并集的唯一来源。
 //
 // 为什么单独成模块：这份表原本写在 `scripts/host-matrix.mjs` 的模块顶层，而那个文件被 import
 // 就会真的跑一遍安装（顶层有副作用），所以用例读不到它；`.github/workflows/ci.yml` 于是手抄了
@@ -8,7 +7,8 @@
 // 搬到无副作用的模块后：
 //   · `scripts/host-matrix.mjs` 从这里取每腿的依赖面（`matrixDevDependencies`）；
 //   · `test/package-contract.test.mjs` 断言 ci.yml 的 matrix 与本表的键一一对应。
-// 新增宿主版本时改**两处**：这里加一条，ci.yml 的 matrix 加一行（用例会拦住只改一处）。
+// 新增宿主版本时先在这里加一条，并同步 ci.yml 的 matrix；package.json、锁文件、豁免与文档
+// 由 `test/package-contract.test.mjs` 校验，漏改任何一处都会显式失败。
 //
 // 字段含义：
 //   cordis / loader / include —— 该腿按目标宿主自己声明的 `dependencies` 换掉这三个包
@@ -21,23 +21,65 @@
 /** dsh-* 开发依赖的命名空间。矩阵腿对**所有**这类包负责，不挑着管。 */
 export const DSH_PACKAGE_PREFIX = '@deepseek-ai/dsh-'
 
-/** 当前开发基线（与 package.json 的 devDependencies 与 CI 主腿一致）。 */
-export const DEVELOPMENT_BASELINE = '0.4.0-alpha.1'
+/** 当前开发基线（与 package.json 的 devDependencies 一致）。 */
+export const DEVELOPMENT_BASELINE = '0.4.0-rc.1'
 
+/** 下一版只声明、验证这五个精确宿主版本，不接受后续预发布或补丁自动进入。 */
 export const HOSTS = {
-  // 支持窗口下限：从 0.3.0-rc.4 起，宿主声明 cordis 4.2.1 / loader·include 1.2.1。
   '0.3.0-rc.4': {
     cordis: '4.2.1', loader: '1.2.1', include: '1.2.1', stepToolset: '1',
   },
-  // 0.3 线最后一个验证点：注册集合 + ToolStep，仍有 ralph/workflow 与 structured_output。
   '0.3.0-rc.5': {
     cordis: '4.2.1', loader: '1.2.1', include: '1.2.1', stepToolset: '1',
   },
-  // 当前开发基线：Cordis / Loader / Include 一起进入 alpha.3 预发布线。
-  '0.4.0-alpha.1': {
-    cordis: '4.2.2-alpha.3', loader: '1.2.2-alpha.3', include: '1.2.2-alpha.3', stepToolset: '1',
+  '0.4.0-alpha.2': {
+    cordis: '4.2.2-alpha.4', loader: '1.2.2-alpha.4', include: '1.2.2-alpha.4', stepToolset: '1',
+  },
+  '0.4.0-alpha.3': {
+    cordis: '4.2.2-alpha.4', loader: '1.2.2-alpha.4', include: '1.2.2-alpha.4', stepToolset: '1',
+  },
+  '0.4.0-rc.1': {
+    cordis: '4.3.0', loader: '1.3.0', include: '1.3.0', stepToolset: '1',
   },
 }
+
+export const SUPPORTED_HOSTS = Object.freeze(Object.keys(HOSTS))
+
+/**
+ * How each declared host exposes a workspace's project directory.
+ * Tests choose their assertions from this table instead of inferring the
+ * expected shape from whichever fields happen to exist at runtime.
+ */
+export function workspaceEntityShape(version) {
+  if (!Object.hasOwn(HOSTS, version)) throw new Error(`unsupported DSH host: ${version}`)
+  return version.startsWith('0.3.') ? 'path' : 'environment'
+}
+
+/** 把一串精确版本构造成 npm / DSH 都按字面接受的 semver 并集。 */
+export function exactRange(versions) {
+  const exact = [...new Set(versions)]
+  if (exact.length === 0) throw new Error('精确版本并集不能为空')
+  return exact.map((version) => `=${version}`).join(' || ')
+}
+
+/** package.json 的 DSH peers / engines.dsh 与 CI 矩阵共享同一组精确版本。 */
+export const DSH_PEER_RANGE = exactRange(SUPPORTED_HOSTS)
+export const CORDIS_PEER_RANGE = exactRange(Object.values(HOSTS).map((preset) => preset.cordis))
+export const CORDIS_LOADER_PEER_RANGE = exactRange(Object.values(HOSTS).map((preset) => preset.loader))
+
+/** 插件实际依赖的宿主 API 契约；package.json 不能悄悄增减其中任何一项。 */
+export const DSH_PEER_PACKAGES = Object.freeze([
+  '@deepseek-ai/dsh-agent',
+  '@deepseek-ai/dsh-agent-loop',
+  '@deepseek-ai/dsh-app-boot',
+  '@deepseek-ai/dsh-atomic-write',
+  '@deepseek-ai/dsh-home-paths',
+  '@deepseek-ai/dsh-mcp-client',
+  '@deepseek-ai/dsh-scope',
+  '@deepseek-ai/dsh-skill',
+  '@deepseek-ai/dsh-tools',
+  '@deepseek-ai/dsh-typert-protocol',
+])
 
 /**
  * 一条矩阵腿的 devDependencies。

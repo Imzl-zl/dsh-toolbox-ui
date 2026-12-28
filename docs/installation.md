@@ -7,32 +7,34 @@
 
 ## 环境要求
 
-- DeepSeek Harness `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`；已验证 `0.3.0-rc.4`、`0.3.0-rc.5`（Cordis 4.2.1 / Loader 1.2.1）与 `0.4.0-alpha.1`（Cordis 4.2.2-alpha.3 / Loader 1.2.2-alpha.3）。
+- v2.4.0 只接受以下五个 DeepSeek Harness 版本 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`。对应配套组合为 Cordis 4.2.1 / Loader·Include 1.2.1、Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4、Cordis 4.3.0 / Loader·Include 1.3.0；当前开发基线是 `0.4.0-rc.1`。
 - 已初始化的 `web` profile
 - Node.js 和 pnpm 可由 DSH 的插件命令正常调用
 
-插件把 DSH 宿主 API 声明为 `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` 的 peer，并通过 `engines.dsh` 声明同一准入窗口；`@deepseek-ai/cordis` 的 peer 是 `>=4.2.1 <4.3.0-0 || >=4.2.2-alpha.3 <4.3.0-0`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.2.1 <1.3.0-0 || >=1.2.2-alpha.3 <1.3.0-0`。`0.3.0-rc.3` 及更早**不在本版窗口内**；已发布的历史兼容版本仍可供旧宿主使用。
+插件把 DSH 宿主 API 声明为 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1` 的 peer，并通过 `engines.dsh` 声明同一精确准入集合；`@deepseek-ai/cordis` 的 peer 是 `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`，`@deepseek-ai/cordis-plugin-loader` 是 `=1.2.1 || =1.2.2-alpha.4 || =1.3.0`。`0.3.0-rc.3`、`0.4.0-alpha.1`、`0.4.0-beta.1`、`0.4.0-rc.2`、正式版和后续补丁均不在准入内；已发布的历史兼容版本仍可供旧宿主使用。
 
 历史 Loader 回归说明（`0.2.0` / `0.2.1` 是**过去**的窗口，本版起不再支持；下面两条适配仍在代码里，它们是这段历史的事实）：
 
 - **启动错误传播**：1.0.3 在 `Entry.update()` 里对 apply 失败直接 throw，所以 `loader.create()` 自己就 reject；1.0.6 改成只记日志，`create()` 总是 resolve，错误只挂在 fiber 上。插件以 `fiber.await()` 为准，否则"添加一个连不上的服务器"不会回滚 patch。
 - **dispose 时的写盘**：1.0.3 的 unload 处理器有一道 `_disposing` 早退守卫，1.0.6 删掉了它，于是 `fiber.entry.parent.tree.write()` 会真的执行——对 include 子树条目就是 `Include.write()`，会把 base 配置连同**其余 patch 行**一起写回。插件在移除条目前先置 `disabled`（该处理器里唯一还能早退的判据），否则"删一台服务器"会把兄弟服务器的 patch 行烙进 `cordis.yml`。
 
-开发基线跟随当前目标宿主 `0.4.0-alpha.1`，并镜像每一个 peer 依赖（另有一个仅供测试的 `@deepseek-ai/dsh-typert-loader`，见[设计与限制](design.md#版本范围怎么定以及它管不到什么)）；升级 DSH 后运行 `pnpm install && npm test` 验证。
+开发基线跟随 `0.4.0-rc.1`（Cordis 4.3.0 / Loader·Include 1.3.0），并镜像每一个 peer 依赖（另有一个仅供测试的 `@deepseek-ai/dsh-typert-loader`，见[设计与限制](design.md#版本范围怎么定以及它管不到什么)）；升级 DSH 后运行 `pnpm install && npm test` 验证。
 
 ## 安装
+
+> 下方示例安装 v2.4.0。该版本包含 DSH `0.4.0-rc.1` 的项目 MCP 与技能发现修复，并支持五版宿主的项目隔离和写入复核。
 
 推荐用 npm 安装：包里的 `^2.x` 范围让后续 `dsh plugin update` 能自动升级小版本。
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^2.3.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.0
 ```
 
 也可以固定 GitHub release tag（适合需要锁定某个具体版本时）：
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.3.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.0
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -87,7 +89,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 安装规格 | `update` 的效果 | 怎么跨版本 |
 |---|---|---|
-| `dsh-toolbox-ui@^2.3.0`（npm，推荐） | 在 `^2.x` 内自动升到最新小版本 | 已是自动 |
+| `dsh-toolbox-ui@^2.4.0`（npm，推荐） | 在 `^2.x` 内自动升到最新小版本 | 已是自动 |
 | `github:...#v1.4.0`（tag） | 重新解析同一个 tag，**不会动** | 换成新 tag 重新 `add`：`... #<新 tag>` |
 | `github:...#<commit>` | 同上，固定在 commit | 用新 commit/tag 重新 `add` |
 | `github:...#main`（分支） | 拉取最新 main | 已是自动；但不推荐生产（无 release 门槛） |
@@ -135,9 +137,9 @@ git switch main && git pull --ff-only
 git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 ```
 
-推 tag 后，发布流程先复用 CI：`pack` job 只打一次 tgz，生成物检查、开发基线测试和宿主兼容矩阵都消费这份制品；任何一项失败都不会进入发布。只有 `refs/tags/v*` 才能进入发布 job；随后校验 tag 与 `package.json` 一致，再对下载的同一个 tgz 执行 `npm publish`（trusted publishing，无需 token）并 `gh release create`。手动运行同一工作流只验证，不发布。
+推送版本标签后，发布流程复用同一提交的 CI。打包任务只生成一份 tgz；三平台 CLI 与五版宿主矩阵下载并解包同一份制品，运行各自的真实命令和完整测试。全部检查通过且标签与 `package.json` 一致后，发布任务才使用该制品执行 `npm publish` 与 `gh release create`。手动运行只做验证。
 
-候选阶段的制品验证只打一次 tgz，记下 SHA-256 后把**同一个文件**传给三条宿主腿（`node scripts/host-matrix.mjs --host <版本> --artifact <tgz>`）。每腿都会核对摘要并从该制品解包加载入口、执行真实会话搜索与工具调用；不按腿重写 `package.json` 后再打包。
+候选验证时只打一次包，记录 SHA-256，向五个宿主分别传入同一个文件（`node scripts/host-matrix.mjs --host <版本> --artifact <tgz>`）。矩阵与三平台 CLI 通过 `DSH_RELEASE_PLUGIN_ROOT` 把真实会话、工作区、Skill、精简和工具搜索入口统一指向解包后的制品；仓库源码只作为测试驱动程序，不会在制品缺件时回退加载。
 
 发布渠道由 tag 版本号决定，判定只有一处：带 `-` 的预发布版本（如 `2.0.0-rc.1`）发布到 npm 的 `next` 并建 GitHub pre-release；不带 `-` 的正式版发布到 `latest` 并建正式 Release。`latest` 此前留给仍停在 0.2.1 及更早宿主上的 `1.16.4` 用户，所以预发布绝不能覆盖它。
 
@@ -151,7 +153,7 @@ git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 
 ### 不要从本地绕过 CI
 
-标准发布路径只有一条：受保护 PR 合入 main 后推送 `vX.Y.Z` tag，由 `release.yml` 复用同提交 CI、核对版本并发布。`npm publish` 不会跑构建（包内已含 `lib/`，也没有 `prepare`/`prepublishOnly`），因此本地直接发布很容易把尚未提交、未过矩阵或与 tag 不一致的文件推上 npm。即使临时使用维护者凭据，也不能绕过 PR 必需检查、三腿宿主矩阵和 tag/版本一致性这些发布条件。
+标准发布路径只有一条：受保护 PR 合入 main 后推送 `vX.Y.Z` tag，由 `release.yml` 复用同提交 CI、核对版本并发布。`npm publish` 不会跑构建（包内已含 `lib/`，也没有 `prepare`/`prepublishOnly`），因此本地直接发布很容易把尚未提交、未过矩阵或与 tag 不一致的文件推上 npm。即使临时使用维护者凭据，也不能绕过 PR 必需检查、五版宿主矩阵和 tag/版本一致性这些发布条件。
 
 ## 卸载
 

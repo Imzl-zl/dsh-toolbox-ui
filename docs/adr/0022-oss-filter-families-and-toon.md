@@ -40,3 +40,7 @@ Expanding Output Compactor from 13 initial filters to broad open-source develope
 - Benefit: UI stays compact and searchable across 7 categories with one-click category enablement.
 - Benefit: Real MCP JSON payloads achieve 30%–55%+ net token reduction under `@deepseek-ai/dsh-token-meter` with verified exact JSON roundtrip fidelity and zero sidecar churn.
 - Cost: Users wanting to disable one CLI inside a family (e.g., `mypy` only while keeping `pyright`) toggle the family ID (`python-types-v1`); fine-grained overrides can be added later if real demand emerges.
+
+## Later evolution
+
+[ADR 0026](0026-output-compactor-evidence-and-rollout.md) adds two reversible navigation rules to the original 28. The [fidelity review](../history/output-compactor-follow-up.md#spec) found that a Kubernetes table can lose information. The [registry](../../lib/compactor/registry.js) now requires recovery for `kubectl-v1`. TOON promises structural equivalence for supported JSON, while the navigation rules preserve the original bytes.

@@ -182,6 +182,53 @@ test('switching the active locale flips every table-driven label', () => {
   assert.equal(render(i18n.SKILL_MODES.find((mode) => mode.id === 'market').label), '发现市场')
 })
 
+test('compactor mode and savings copy renders in Chinese, English and Russian', () => {
+  const i18n = loadI18n()
+  const cases = {
+    zh: {
+      off: '保持原始输出',
+      shadow: '只观察',
+      active: '开启精简',
+      activeDesc: '自动精简并保留原文',
+      claim: '实际减少',
+      recall: '需要时可回读原文',
+    },
+    en: {
+      off: 'Keep original output',
+      shadow: 'Observe only',
+      active: 'Turn on slimming',
+      activeDesc: 'Slim automatically, keep originals',
+      claim: 'Bytes saved',
+      recall: 'Read originals back when needed',
+    },
+    ru: {
+      off: 'Сохранять исходный вывод',
+      shadow: 'Только наблюдать',
+      active: 'Включить сжатие',
+      activeDesc: 'Сжимать автоматически, сохраняя оригинал',
+      claim: 'Сэкономлено байт',
+      recall: 'Возвращать оригинал при необходимости',
+    },
+  }
+  try {
+    for (const [locale, expected] of Object.entries(cases)) {
+      i18n.setLocaleActiveForTest(locale)
+      i18n.setLocaleTForTest((key) => locale === 'ru'
+        ? (i18n.RU_DICT[key] ?? i18n.EN_DICT[key] ?? key)
+        : locale === 'en' ? (i18n.EN_DICT[key] ?? key) : key)
+      assert.equal(i18n.t('保持原始输出'), expected.off)
+      assert.equal(i18n.t('只观察'), expected.shadow)
+      assert.equal(i18n.t('开启精简'), expected.active)
+      assert.equal(i18n.t('自动精简并保留原文'), expected.activeDesc)
+      assert.equal(i18n.t('实际减少'), expected.claim)
+      assert.equal(i18n.t('需要时可回读原文'), expected.recall)
+    }
+  } finally {
+    i18n.setLocaleTForTest(null)
+    i18n.setLocaleActiveForTest(null)
+  }
+})
+
 test('every label a table can produce is covered by the dictionary', () => {
   // 表里的值若不在词典里，界面就会漏出中文（t() 原样返回键）。
   // 例外是**刻意的**：路径片段与专有名词（'.dsh/skills'、'MCP'）本来就该原样显示。
@@ -577,9 +624,9 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     const englishKeys = Object.keys(dictionaries.en).sort()
     const russianKeys = Object.keys(dictionaries.ru).sort()
     assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
-    assert.equal(englishKeys.length, 1055, '俄语分母跟着当前源码（含生态家族扩展、TOON 与每日节省 Token 图表词条），不要沿用旧版本的固定数')
+assert.equal(englishKeys.length, 1064, '词典覆盖工作区恢复、搜索、文件清单与精简页的用户文案')
     const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
-    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 207, '当前分支有 207 个带占位符词条')
+    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 196, '当前分支有 196 个带占位符词条')
     let cyrillicCount = 0
     for (const key of englishKeys) {
       const translation = dictionaries.ru[key]
@@ -896,4 +943,3 @@ test('market replacement instruction uses the actual installed placeholder token
   }
   assert.match(clientSource, /names: itemPlaceholders\(item\)\.join/)
 })
-

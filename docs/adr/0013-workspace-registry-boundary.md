@@ -20,3 +20,5 @@ Status: implemented
 
 - registry service lookup 和 canonical path 只有一个实现；技能目标与项目 MCP 写入共享同一授权真源。故障不会被静默转成“未注册”，列表的宽松行为只存在于显式导航投影。
 - 多了一个低层模块和调用依赖，改动涉及 workspace 与技能两侧；严格记录校验也意味着损坏的 registry 会让列表显示为空并告警，而不是部分显示记录。
+
+工作区实体形状、显式项目授权与列表故障语义已由[工作区实体投影、统一授权与可重试列表故障](0028-workspace-entity-projection-and-list-failures.md)取代。
