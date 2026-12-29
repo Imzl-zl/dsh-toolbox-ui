@@ -126,16 +126,18 @@ npm test
 # 2) 真机过一遍（触发条件见下），**必须在打 tag 之前**
 dsh web    # 打开面板点一遍
 
-# 3) 版本变更先走 PR；main 受保护，不能直接推送
+# 3) 推荐用短生命周期分支；协作者走 PR，项目管理员可按 main ruleset 的旁路直接推送
 git switch -c release/vX.Y.Z
 git add -A && git commit -m "chore(release): X.Y.Z"
 git push -u origin release/vX.Y.Z
 gh pr create --base main
 
-# PR 必需检查通过并合并后，在最新 main 上打 tag（CI 会校验 tag 与 version）
+# 确认版本提交已进入最新 main 后打 tag（CI 会校验 tag 与 version）
 git switch main && git pull --ff-only
 git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 ```
+
+`Protect main` ruleset 要求普通协作者通过 PR 并满足必需检查；仓库管理员有旁路，个人维护时可以直接把提交推送到 `main`。PR 不是 Git 的硬性要求，也不要求作者本人审批；是否使用分支只用于个人或团队的审阅习惯。无论是否经过 PR，CI 都会在推送 `main` 和标签时运行，正式发布仍只由版本标签触发。
 
 推送版本标签后，发布流程复用同一提交的 CI。打包任务只生成一份 tgz；三平台 CLI 与五版宿主矩阵下载并解包同一份制品，运行各自的真实命令和完整测试。全部检查通过且标签与 `package.json` 一致后，发布任务才使用该制品执行 `npm publish` 与 `gh release create`。手动运行只做验证。
 
@@ -153,7 +155,7 @@ git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 
 ### 不要从本地绕过 CI
 
-标准发布路径只有一条：受保护 PR 合入 main 后推送 `vX.Y.Z` tag，由 `release.yml` 复用同提交 CI、核对版本并发布。`npm publish` 不会跑构建（包内已含 `lib/`，也没有 `prepare`/`prepublishOnly`），因此本地直接发布很容易把尚未提交、未过矩阵或与 tag 不一致的文件推上 npm。即使临时使用维护者凭据，也不能绕过 PR 必需检查、五版宿主矩阵和 tag/版本一致性这些发布条件。
+正式发布路径只有一条：版本提交进入 main 后推送 `vX.Y.Z` tag，由 `release.yml` 复用同提交 CI、核对版本并发布。管理员可以按 `Protect main` 的旁路直接更新 main，但发布仍由 tag 工作流统一门禁。`npm publish` 不会跑构建（包内已含 `lib/`，也没有 `prepare`/`prepublishOnly`），因此本地直接发布很容易把尚未提交、未过矩阵或与 tag 不一致的文件推上 npm；不要绕过五版宿主矩阵和 tag/版本一致性这些发布条件。
 
 ## 卸载
 

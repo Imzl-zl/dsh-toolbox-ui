@@ -126,16 +126,18 @@ npm test
 # 2) 真机过一遍（触发条件见下），**必须在打 tag 之前**
 dsh web    # 打开面板点一遍
 
-# 3) Open a version PR; main is protected and cannot be pushed to directly
+# 3) Prefer a short-lived branch; contributors use a PR, while repository administrators may use the main ruleset bypass
 git switch -c release/vX.Y.Z
 git add -A && git commit -m "chore(release): X.Y.Z"
 git push -u origin release/vX.Y.Z
 gh pr create --base main
 
-# After required PR checks pass and it is merged, tag the updated main (CI verifies tag/version)
+# Once the version commit is on the latest main, tag it (CI verifies tag/version)
 git switch main && git pull --ff-only
 git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 ```
+
+The `Protect main` ruleset requires contributors to use PRs and pass the required checks; repository administrators have a bypass, so a solo maintainer may push commits directly to `main`. A PR is a collaboration/review convention, not a Git requirement, and the author does not need to approve their own PR. CI runs on every push to `main` and on every tag; publishing still happens only from a version tag.
 
 Pushing a version tag runs CI on that commit. The pack job builds one tgz. The three-platform CLI flow and five-host matrix download and unpack that same artifact, then run their real commands and complete test suites. Only after all checks pass and the tag matches `package.json` can the job run `npm publish` and `gh release create`. A manual run only verifies the candidate.
 
@@ -153,7 +155,7 @@ Why this cannot be delegated to CI: the symptom of this class of failure is a **
 
 ### Do not bypass CI locally
 
-There is one standard release path: after the protected PR is merged into main, push a `vX.Y.Z` tag and let `release.yml` reuse CI on that commit, verify the version, and publish. `npm publish` does not run a build (the package already contains `lib/`, and there is no `prepare`/`prepublishOnly`), so a local publish can easily upload uncommitted input, code that did not pass the matrix, or files that do not match the tag. Even temporary maintainer credentials do not permit bypassing the required PR checks, the five-host matrix, and the tag/version match.
+There is one release path: once the version commit is on `main`, push a `vX.Y.Z` tag and let `release.yml` reuse CI on that commit, verify the version, and publish. Administrators can update `main` through the `Protect main` bypass, but publishing is still gated by the tag workflow. `npm publish` does not run a build (the package already contains `lib/`, and there is no `prepare`/`prepublishOnly`), so a local publish can easily upload uncommitted input, code that did not pass the matrix, or files that do not match the tag; do not bypass the five-host matrix or the tag/version checks.
 
 ## Uninstall
 
