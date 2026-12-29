@@ -128,9 +128,8 @@ test('whole secret container expressions remain visible as hidden expressions in
   const overview = find(tree, (node) => node.props?.className === 'dsh-mcp-card')
   const text = (node) => typeof node === 'string' ? node : Array.isArray(node) ? node.map(text).join(' ') : node && typeof node === 'object' ? text(node.children ?? []) : ''
   const shown = text(overview)
-  assert.match(shown, /环境变量/)
-  assert.match(shown, /Headers/)
-  assert.match(shown, /表达式.*隐藏/)
+  assert.match(shown, /请求头\s+表达式（原值已隐藏）/)
+  assert.match(shown, /环境变量\s+表达式（原值已隐藏）/)
   assert.doesNotMatch(shown, /secretEnvironment|secretHeaders|__jsExpr/)
 })
 
