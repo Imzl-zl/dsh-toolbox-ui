@@ -19,6 +19,7 @@
 ## 文档与事实来源
 
 - 长期决策只写入 `docs/adr/`。当前输出精简行为见 [ADR 0030](docs/adr/0030-compactor-mode-owns-builtins.md) 与[输出精简设计](docs/output-compactor-design.md)。
+- 协作流程：`Protect main` 对普通协作者保留 PR 与必需检查，仓库管理员有直推旁路；个人维护不必自己开 PR，正式发布仍只由版本标签工作流门禁。见 [ADR 0031](docs/adr/0031-admin-direct-main-push.md)。
 - 生成、契约、矩阵和定向验证命令见 `tools.md`；CI 是发布验证入口。
 - MCP 市场核实数据位于 `scripts/data/mcp-servers/`。旧 `.tasks/` 任务提示、执行计划、草稿、日志与一次性脚本已删除；历史复盘只在 `docs/history/` 保留，不能当作执行清单。
 
