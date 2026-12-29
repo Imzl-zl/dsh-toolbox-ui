@@ -44,3 +44,5 @@ Expanding Output Compactor from 13 initial filters to broad open-source develope
 ## Later evolution
 
 [ADR 0026](0026-output-compactor-evidence-and-rollout.md) adds two reversible navigation rules to the original 28. The [fidelity review](../history/output-compactor-follow-up.md#spec) found that a Kubernetes table can lose information. The [registry](../../lib/compactor/registry.js) now requires recovery for `kubectl-v1`. TOON promises structural equivalence for supported JSON, while the navigation rules preserve the original bytes.
+
+[ADR 0030](0030-compactor-mode-owns-builtins.md) supersedes the category controls in decision 2. The Rust primitives and format requirements remain in effect.

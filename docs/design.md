@@ -161,7 +161,7 @@ mcpManager/projectConnections → { connections: [{ wsPath, serverName, state, r
 
 DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1` 声明；`@deepseek-ai/cordis` 是 `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`，`@deepseek-ai/cordis-plugin-loader` 是 `=1.2.1 || =1.2.2-alpha.4 || =1.3.0`。当前准入只包含这五个精确版本（见源码仓库中的 `docs/adr/0027-pin-five-dsh-prereleases.md`）。
 
-**为什么是五个精确版本**：`0.3.0-rc.4` 与 `0.3.0-rc.5` 声明 Cordis `~4.2.1`、Loader/Include `~1.2.1`；`0.4.0-alpha.2` 与 `0.4.0-alpha.3` 声明 Cordis `~4.2.2-alpha.4`、Loader/Include `~1.2.2-alpha.4`；`0.4.0-rc.1` 声明 Cordis `~4.3.0`、Loader/Include `~1.3.0`。这五版共用下面的公开能力，是 v2.4.0 的声明与矩阵集合；连续范围会意外放行明确排除的 `0.4.0-alpha.1`、其他预发布或未来补丁。CI 在五条隔离腿中加载同一份候选 tgz，当前开发基线为 `0.4.0-rc.1`。
+**为什么是五个精确版本**：`0.3.0-rc.4` 与 `0.3.0-rc.5` 声明 Cordis `~4.2.1`、Loader/Include `~1.2.1`；`0.4.0-alpha.2` 与 `0.4.0-alpha.3` 声明 Cordis `~4.2.2-alpha.4`、Loader/Include `~1.2.2-alpha.4`；`0.4.0-rc.1` 声明 Cordis `~4.3.0`、Loader/Include `~1.3.0`。这五版共用下面的公开能力，是 v2.4.1 的声明与矩阵集合；连续范围会意外放行明确排除的 `0.4.0-alpha.1`、其他预发布或未来补丁。CI 在五条隔离腿中加载同一份候选 tgz，当前开发基线为 `0.4.0-rc.1`。
 
 1. **per-agent 的呈现判据**：同一个进程里可以有 native 与 ptc 两种会话，而装配点只能读到部署默认层，所以判据必须下移到 per-agent。当前统一由步骤快照（`ToolStep.declarations` 是否含 `run_code`）与 per-viewer 的注册集合（`getAll(scope)` / 目录定义）表达；模式只缓存权威步骤观测，无步骤期的试探结果绝不写死进缓存。
 2. **PTC 手册段 `tools:sdk`**：PTC 下模型看的是宿主渲染的声明文本，插件能改 `assembly.sections` 才有省字可能。渲染器仍住在 `dsh-tool-registry-ptc`，但 0.4-alpha 改了文本布局；适配器按宿主实际输出识别 declaration maps 或逐工具 fenced section，并复用宿主导出的 schema 投影，不在业务层按版本号分叉。
@@ -210,7 +210,7 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `=0.3.0-rc.4 || =
 
 - **稳定/候选通道（`baseline` / `latest` / `next`）阻断失败（红灯）** → 承诺支持面或即将发布的 RC 候选契约真的变了，按失败点修插件，或在破坏性新代进入 `next`（如 `0.2.3-rc.1`）时切主版本适配并淘汰旧代（不同时维护三代分支）。
 - **预览通道（仅挂 `alpha` 标签的版本与 `source HEAD`）非阻塞预警（`continue-on-error` + Job Summary / warning）** → 每周照常完整跑完测试并汇总上游漂移（动态探测 `dsh-tool-executor-*` 与 `dsh-tool-registry-*`），避免未稳定 `alpha` 高频变更造成告警疲劳。
-- **宿主工具名册漂移由 `test/fixtures/host-tool-names.json` 与 `scripts/update-host-tool-manifest.mjs` 记录/检查**：快照按固定发行标签与提交 SHA 从 `docs/tool-catalog.md`、发行别名及按包名定位的目录外注册点（CUA、Timeline）生成；`upstream-drift.yml` 的 npm 候选按对应发行标签、源码任务按 `source HEAD` 做只读差异检查并写入 Job Summary（预览不阻断运行时验证）。新名字/改名/别名/包迁移或补充源消失会列在报告里；`test/builtin-tools-sync.test.mjs` 离线双向校验工具页单一展示表与快照。
+- **宿主工具名册漂移由 `test/fixtures/host-tool-names.json` 与 `scripts/update-host-tool-manifest.mjs` 记录/检查**：运行时可见工具每次从宿主当前注册读取，静态快照只维护用途分类和中文短名，不限制新工具出现；未收录名字仍会显示，但诚实落到“其他插件与未识别”，不会按名字猜分类。快照按固定发行标签与提交 SHA 从 `docs/tool-catalog.md`、发行别名及按包名定位的目录外注册点（CUA、Timeline）生成，当前证据覆盖到 `0.4.0-rc.1`；`upstream-drift.yml` 的 npm 候选按对应发行标签、源码任务按 `source HEAD` 做只读差异检查并写入 Job Summary（预览不阻断运行时验证）。新增/移除名字、别名、包迁移、schema 摘要变化或补充源消失会列在报告里；`test/builtin-tools-sync.test.mjs` 离线双向校验工具页单一展示表与快照。
 - **本地 `npm test` 里 `package-contract.test.mjs` 的 pin / lockfile 断言失败** → 宿主可用，去同步 pin：先改 `scripts/host-presets.mjs` 的预设和开发基线，再同步 `package.json` 的 devDeps、`.github/workflows/ci.yml` 的 matrix、`pnpm-workspace.yaml`、锁文件与三语兼容文档，然后 `pnpm install && npm test` 确认全绿。腿清单只有预设一份，矩阵只写宿主版本，`package-contract.test.mjs` 会拦住“只改一处”。
 
   这一条**不会**由漂移任务报出来：它的 `files` 是 `grep -v 'package-contract'`，pin 断言按定义就不参与漂移判定。所以「漂移任务绿」不等于 pin 没过期——2026-09-10 到 09-24 之间 pin 停在 `0.1.5-rc.2`，而 `latest` 已经是 `0.1.5-rc.3`、`next` 是 `0.1.7-rc.1`，两周无人发现，就是这条缺口。同步 pin 只有两个触发源：人注意到新 RC，或本地跑完整套件。
@@ -538,7 +538,7 @@ RPC 的四张脸（宿主 `@Remote`、`lib/typert.js`、`lib/client.js` 的 desc
 工具，成员**优先于系统分组显示**（原段标注「N 个在自定义分组里」），一个工具只属于一个组；
 组级策略位于逐工具之下、服务器组之上。分组是**全局**配置，项目作用域只读，写项目策略会明确拒绝。
 
-**工具页按用途与服务器分组，内置在前。** 已知的宿主内置工具按用途分类（文件 / 命令与终端 / 网络 / MCP 资源 / 任务与后台 / 子代理与团队 / 技能与交互 / 定时 / 代码与工作区 / 宿主与插件）排在**最前**——MCP 的整台默认在 MCP 页的芯片上管，来工具页通常是给内置工具做逐工具配置；MCP 服务器按 `serverName` 分组（组头只读、可折叠）排在其后，用来处理某台服务器的逐工具例外。名单外的非 MCP 工具单列「其他插件与未识别」——宿主没有公开的 provenance 接口，分不清新内置与第三方，所以不猜。归不到唯一服务器的 `mcp__*` 工具单列「未归属」，`tool_search` / `run_code` 只读。每个组头显示「整台默认 + 实际分布 + 单独设置条数」三件事，逐工具行显示「跟随服务器 / 宿主默认 / 跟随全局（当前值）/ 常驻 / 按需」。
+**工具页按用途与服务器分组，内置在前。** 已知的宿主内置工具按用途分类（文件 / 命令与终端 / 桌面操作 / 网络 / MCP 资源 / 任务与后台 / 子代理与团队 / 消息 / 技能与交互 / 定时 / 代码与工作区 / 宿主与插件 / 其他内置）排在**最前**——MCP 的整台默认在 MCP 页的芯片上管，来工具页通常是给内置工具做逐工具配置；本插件实际注册并确认归属的非 MCP 工具单列「工具箱插件」，不与宿主名单或未知第三方混淆；MCP 服务器按 `serverName` 分组（组头只读、可折叠）排在其后，用来处理某台服务器的逐工具例外。名单外的非 MCP 工具单列「其他插件与未识别」——宿主没有公开的通用 provenance 接口，分不清新内置与第三方，所以不猜。归不到唯一服务器的 `mcp__*` 工具单列「未归属」，`tool_search` / `run_code` 只读。每个组头显示「整台默认 + 实际分布 + 单独设置条数」三件事，逐工具行显示「跟随服务器 / 宿主默认 / 跟随全局（当前值）/ 常驻 / 按需」。
 
 **作用域。** 全局策略写插件自己的 `config.toolLoading`；项目策略写 `.dsh/mcp.json` 的
 `toolLoading`（与全局同形）。项目页的「跟随」是删项目键，回落全局组 / 旧 `defer` / 模式。

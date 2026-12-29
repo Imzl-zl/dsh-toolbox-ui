@@ -218,7 +218,10 @@ impl Format {
             return true;
         }
         let remainder = &row.path[prefix_len..];
-        !remainder.is_empty() && !reserved(remainder)
+        !remainder.is_empty()
+            && !reserved(remainder)
+            && !(matches!(self, Self::Search | Self::SearchColumn)
+                && (remainder.starts_with("  ") || remainder.starts_with("> ")))
     }
 
     fn block_length(
@@ -463,7 +466,7 @@ fn path_prefixes(path: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{scan_search_row, search_row, search_row_column};
+    use super::{scan_search_row, search_row, search_row_column, Format};
 
     #[test]
     fn search_and_column_parsing_share_single_pass_semantics() {
@@ -503,5 +506,22 @@ mod tests {
             assert!(medium <= small * 2 + 64, "columns={columns}: {small} -> {medium}");
             assert!(large <= medium * 2 + 64, "columns={columns}: {medium} -> {large}");
         }
+    }
+
+    #[test]
+    fn search_prefixes_never_emit_select_string_markers() {
+        let mut input = String::new();
+        for index in 0..15 {
+            input.push_str(&format!(
+                "client\\feature\\checkout\\components\\forms\\  case-{index}.js:1:foo\n"
+            ));
+        }
+        let compact = Format::Search.compact(&input).expect("search output should compact");
+        assert!(
+            !compact
+                .lines()
+                .any(|line| line.starts_with("  case-") || line.starts_with("> case-")),
+            "{compact}"
+        );
     }
 }

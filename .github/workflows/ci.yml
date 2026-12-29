@@ -55,6 +55,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Install ripgrep for native navigation tests
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
       - name: Install development dependencies
         run: pnpm install --frozen-lockfile
 
@@ -173,6 +176,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+
+      - name: Install ripgrep for native navigation tests
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
 
       - uses: actions/download-artifact@v8
         with:

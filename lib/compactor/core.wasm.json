@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "protocol": 1,
   "target": "wasm32-unknown-unknown",
-  "bytes": 358351,
-  "sha256": "9a74ea02c80ca95e20987ff0514b66fabf3dfdc44627161132bc268a1e973903",
+  "bytes": 358408,
+  "sha256": "82cf7114b2486de7cc8cb7c1db5a1e641a40b09f94b213222df912622668ed29",
   "filters": [
     {
       "id": "pytest-v1",

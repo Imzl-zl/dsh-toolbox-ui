@@ -1,5 +1,39 @@
 # 当前交接
 
+2026-12-29 · **2.4.1 候选包含输出精简统一总控、工具页归属修复和宿主工具五版证据；全量、同包五版矩阵与隔离 Web 已通过，尚待提交、PR CI 与发布。** 现行决策见 [ADR 0030](docs/adr/0030-compactor-mode-owns-builtins.md)，实施与证据见 [统一总控计划](docs/plans/compactor-unified-mode.md#实施与验证记录)。分支仍为 `main`，跟踪 `origin/main`；版本已 bump 到 `2.4.1`。
+
+## 本轮结果
+
+- **宿主与配置**：`lib/compactor/config.js` 将历史输入、保存设置与派生运行状态分开；Off 无候选，Shadow/Active 由宿主派生当前完整注册表。旧 `filters` 仅兼容读取，真实保存清理本层字段并保留其他来源与 TTL/容量。写 `filters`、`expectedFilters` 或独立 `recall.enabled` 会明确报契约变化。
+- **隐私迁移**：旧 Active 且明确 `recall.enabled: false` 启动即投影为可见 Shadow，不写原文；状态读取、同步、重复操作和其他保存不会自动恢复 Active。用户主动选 Active 才写回原文授权。隔离宿主测试覆盖投影、两次重启、首次授权与后续重启。
+- **执行与回读**：Off 立即跳过生产处理、统计和评估，停止已有评估并注销 `output_recall`。在执行预检、缓存提交、评估与回读的异步边界后复核配置代次和会话；开→关→开不会让旧替换或迟到原文复活。F1 两空格文件名、F3 Node 精确失败身份、F4 Git 完整范围分页、F5 负净节省、F6 同模式重复点击均已有回归。
+- **客户端**：`lib/client/85-compactor-face.js` 只保留三档模式、对应统计、趋势和回读状态/清理；规则元数据、独立回读开关及专属译文已删除。`lib/client.js` 已通过 `npm run client:write` 重建。
+- **工具页归属**：`lib/toolbox-tool-identity.js` 统一本插件工具身份；`output_recall` 仅在精简网关确认已注册时标记为 `source: toolbox`，客户端单列“工具箱插件 / 本插件 / 回读原文”，同名第三方不会被按名字冒充。运行时工具集合继续按宿主当前注册读取，静态快照只维护用途与短名。
+- **宿主证据**：`scripts/update-host-tool-manifest.mjs` 的标签补齐到完整支持窗口，快照共 11 个历史发行标签、102 个工具名。真实差异为 `0.3.0-rc.4 → 0.4.0-rc.1` 移除 `ralph` / `workflow`、迁移 `change_host` / `list_host` 包并记录 16 条 schema 变化；`0.4.0-alpha.1 → alpha.2` 只有两条会话查询 schema 变化，之后到 rc.1 无新增、移除、改名、别名、包迁移或补充源变化。
+- **文档**：三语 README、精简设计说明、旧发版计划冲突注记、复盘实施状态、ADR 0030 与统一总控计划已同步。历史发布说明与旧证据保留原貌。
+
+## 已执行验证
+
+- 全量 `npm test`：**1722/1722 通过（0 失败、0 跳过，约 30.3 秒）**；工具页、客户端三语、宿主、精简与包/文档契约均包含在最终通过中。
+- Rust `cargo test --manifest-path crates/compactor-core/Cargo.toml`：**78/78 通过**；`npm run wasm:write` 重建 30 项 `core.wasm`（358,408 B，SHA-256 `82cf7114b248…`）。
+- `npm run contract:check`（65 方法）、`npm run client:check`（13 分片 / 12,667 行）、`npm run wasm:check`、`git diff --check` 通过。
+- 同一份 2.4.1 候选 `tgz`（SHA-256 `eb615ca1deea5390f26fd1f168ba6a1fe9f239e25562e23624eda99128edab71`）五版矩阵：`0.3.0-rc.4` / `0.3.0-rc.5` 各 1721 通过、1 项按宿主代次能力跳过；`0.4.0-alpha.2` / `0.4.0-alpha.3` / `0.4.0-rc.1` 各 1722 通过；五腿均 0 失败。矩阵验证修正了三处测试侧问题：0.3 PowerShell 必填 `description`、未准入宿主导航的预期、以及并发下 20 秒等待预算。
+- 隔离 profile 的 DSH 原生 PowerShell 升级用例：旧 28 项、自定义子集、空数组与全新 Active 得到相同 `rg -n` / `rg --files` 输出，独立解码和退出码一致。
+- 隔离 `dsh web`（DSH `0.4.0-rc.1`，临时 `DSH_HOME`/`DSH_AGENTS_HOME`/`USERPROFILE`，本地不付费模型）：首轮 Active 实跑搜索 `1126→822 B`、8 个 Node 失败 `7299→2113 B`；真实 `output_recall` 取回正确失败块并计入 938 B 回读成本，页面清理缓存归零。切 Shadow 实跑未见 compacted，面板记录预计减少约 5.1 KB（71%），无新增缓存；切 Off 实跑同样未见 compacted，审计 5 条不增长。
+- 二次隔离升级回归：预置旧 `Active` 且仅启用 `pytest-v1`，启动后不打开精简页、不点模式，直接经本地模型执行 `rg -n`，审计确认 `search-paths-v1` 自动参与并真实替换 `1126→822 B`；Node 8 个失败 `7297→2113 B`，精确回读 `test:failure case 4` 正确；面板显示实际减少约 5.4 KB、回读 938 B、净节省约 4.4 KB。点 Off 后保存层删除旧 `filters`，Off 调用未见 compacted，审计保持 3 条不增长，重启仍为 Off。页面未出现内部规则、过滤器、评估器、引擎或回读工具名。
+- 2.4.1 隔离 Web：全新临时 profile 安装候选 `tgz`，旧 Active 只写 `pytest-v1`；不点精简模式，真实本地模型调用 `rg` 后审计自动采用 `search-paths-v1`，`14,416 → 10,588 B`，模型汇总 24 个文件共 192 条。工具页正文实际显示“工具箱插件 / 本插件 / `output_recall` / 回读原文”，未出现“未分组”；验证后已停止隔离服务并关闭临时页面。
+- 固定大批量对照（Windows）：冻结 45 条任务由 `325,464 B` 降到 `246,782 B`（`-78,682 B`，24.18%），15 采用 / 30 放行，独立解码与事实回归均 0，10 次重复的 430 个热路径样本 p95 增量 `0.0962 ms`。固定 RTK 1.4.0 的 39 条参考得到候选有效 20、RTK 11、双方 7（63.64%）；脚本因复盘 S5 的旧 70% 硬门槛退出 1，本轮未修改独立评测脚本。
+
+## 未验证与边界
+
+- 五版单平台矩阵已完成；仍需等待 PR CI 的三平台流程、合并与标签发布后的 npm/GitHub Release 及公开包隔离复验。
+- 两个独立宿主共享 profile 没有跨进程主动通知；另一实例在刷新/同步前仍按旧运行态执行，界面会显示差异，过期写入被拒绝且不会覆盖对方配置。这是现行边界。
+- 隔离 Web 临时目录（系统临时目录下的 `dsh-toolbox-unified-web-…`）因终端策略拒绝递归删除而保留；只含本轮合成文件、临时 profile 和无真实凭据的本地测试配置，未触碰用户真实 profile。
+
+---
+
+## 2.4.0 历史交接（2026-12-28，已被上文统一总控替代）
+
 2026-12-28 · **2.4.0 候选包已生成，本地验证通过，尚未发布。** 唯一执行入口为[发版计划](docs/plans/project-visibility-and-release.md)。旧三轮在 [docs/history/](docs/history/)，仅作反例与历史记录。不要执行 `.tasks/` 旧提示。项目决策见 [ADR 0026](docs/adr/0026-output-compactor-evidence-and-rollout.md)、[0027](docs/adr/0027-pin-five-dsh-prereleases.md)、[0028](docs/adr/0028-workspace-entity-projection-and-list-failures.md)、[0029](docs/adr/0029-release-by-real-effect-and-correctness.md)。
 
 ## 起点和优先动作

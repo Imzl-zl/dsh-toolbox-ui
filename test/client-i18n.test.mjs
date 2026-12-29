@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
+import { toolboxToolIdentity } from '../lib/toolbox-tool-identity.js'
 
 // ═══ 为什么需要这组用例 ════════════════════════════════════════════════════════
 //
@@ -47,8 +48,6 @@ const testSurface = [
   'HOST_MCP_CODE_LABELS',
   'BUILTIN_LABELS',
   'COMPACTOR_MODE_OPTIONS',
-  'COMPACTOR_CATEGORY_LABELS',
-  'COMPACTOR_FILTER_META',
   'toolLabel',
   'toolMatchesText',
   'toolLoadingRow',
@@ -191,7 +190,7 @@ test('compactor mode and savings copy renders in Chinese, English and Russian', 
       active: '开启精简',
       activeDesc: '自动精简并保留原文',
       claim: '实际减少',
-      recall: '需要时可回读原文',
+      readbackCost: '回读后多用',
     },
     en: {
       off: 'Keep original output',
@@ -199,7 +198,7 @@ test('compactor mode and savings copy renders in Chinese, English and Russian', 
       active: 'Turn on slimming',
       activeDesc: 'Slim automatically, keep originals',
       claim: 'Bytes saved',
-      recall: 'Read originals back when needed',
+      readbackCost: 'Used more after read-back',
     },
     ru: {
       off: 'Сохранять исходный вывод',
@@ -207,7 +206,7 @@ test('compactor mode and savings copy renders in Chinese, English and Russian', 
       active: 'Включить сжатие',
       activeDesc: 'Сжимать автоматически, сохраняя оригинал',
       claim: 'Сэкономлено байт',
-      recall: 'Возвращать оригинал при необходимости',
+      readbackCost: 'После возвратов использовано больше',
     },
   }
   try {
@@ -221,7 +220,7 @@ test('compactor mode and savings copy renders in Chinese, English and Russian', 
       assert.equal(i18n.t('开启精简'), expected.active)
       assert.equal(i18n.t('自动精简并保留原文'), expected.activeDesc)
       assert.equal(i18n.t('实际减少'), expected.claim)
-      assert.equal(i18n.t('需要时可回读原文'), expected.recall)
+      assert.equal(i18n.t('回读后多用'), expected.readbackCost)
     }
   } finally {
     i18n.setLocaleTForTest(null)
@@ -273,6 +272,10 @@ function calledTranslationKeys() {
 test('every t() call-site key has an English entry, and the dictionary has no dead keys', () => {
   const i18n = loadI18n()
   const intentional = new Set(['.dsh/skills', '.agents/skills', 'MCP'])
+  const toolboxLabels = [
+    toolboxToolIdentity('output_recall', { ownsCompactorTool: () => true }).label,
+    toolboxToolIdentity('tool_search', { runtimeSearchName: 'tool_search' }).label,
+  ]
   const tabled = [
     ...Object.values(i18n.SCOPE_LABELS),
     ...Object.values(i18n.SCOPE_LABEL_DETAILS),
@@ -287,6 +290,8 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     ...i18n.SEARCH_PARAM_FIELDS.flatMap((field) => [field.label, field.about]),
     ...Object.values(i18n.BUILTIN_CATEGORY_LABELS),
     ...Object.values(i18n.BUILTIN_LABELS),
+    ...toolboxLabels,
+    '本插件',
     // 上下文面的两张分类表（图例与筛选器都从这里取中文原文）。
     ...Object.values(i18n.CONTEXT_KIND_LABELS ?? {}),
     ...(i18n.CONTEXT_FILTERS ?? []).map((kind) => kind.label),
@@ -294,10 +299,8 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     ...Object.values(i18n.CONTEXT_SHORT_LABELS ?? {}),
     // 宿主管辖 MCP 的结构化 code → 中文源文（host.error / lastErrorCode / toolListReasonCode）。
     ...Object.values(i18n.HOST_MCP_CODE_LABELS ?? {}),
-    // 输出精简面的模式与过滤器元数据表（t(option.label) / t(option.description) / t(option.about) / t(meta.label)）。
+    // 输出精简面只保留三档模式表，规则清理由宿主注册表负责。
     ...(i18n.COMPACTOR_MODE_OPTIONS ?? []).flatMap((option) => [option.label, option.description, option.about]),
-    ...Object.values(i18n.COMPACTOR_CATEGORY_LABELS ?? {}),
-    ...Object.values(i18n.COMPACTOR_FILTER_META ?? {}).flatMap((meta) => [meta.label, meta.description]),
   ]
   const reachable = new Set([
     ...calledTranslationKeys(),
@@ -624,7 +627,7 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     const englishKeys = Object.keys(dictionaries.en).sort()
     const russianKeys = Object.keys(dictionaries.ru).sort()
     assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
-assert.equal(englishKeys.length, 1064, '词典覆盖工作区恢复、搜索、文件清单与精简页的用户文案')
+    assert.equal(englishKeys.length, 996, '词典覆盖工作区恢复、搜索、文件清单、工具来源与精简页的用户文案')
     const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
     assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 196, '当前分支有 196 个带占位符词条')
     let cyrillicCount = 0
@@ -889,7 +892,7 @@ test('content locale preserves Chinese defaults and selects English for non-Chin
   assert.equal(i18n.contentLocale(), undefined, 'Chinese language variants stay on the default wire value')
 })
 
-test('built-in aliases switch dynamically and search by displayed alias, original and API name', () => {
+test('built-in and toolbox aliases switch dynamically and search by displayed alias, original and API name', () => {
   const i18n = loadI18n()
   const row = { kind: 'builtin', name: 'read', description: 'description' }
   const expected = { zh: '读取文件', en: 'Read file', ru: 'Прочитать файл' }
@@ -924,7 +927,21 @@ test('built-in aliases switch dynamically and search by displayed alias, origina
     assert.equal(i18n.toolLabel({ kind: 'mcp', name: 'read' }), 'read')
     assert.equal(i18n.toolLabel({ kind: 'builtin', name: 'unknown_tool' }), 'unknown_tool')
   }
-  assert.match(clientSource, /const alias = row\.kind === 'builtin'.*toolLabel\(row\)/)
+  const toolboxRow = {
+    kind: 'builtin', source: 'toolbox', name: 'output_recall', displayName: '回读原文', description: 'description',
+  }
+  const toolboxExpected = { zh: '回读原文', en: 'Read original output', ru: 'Прочитать исходный вывод' }
+  for (const [locale, alias] of Object.entries(toolboxExpected)) {
+    i18n.setLocaleActiveForTest(locale)
+    i18n.setLocaleTForTest((key) => locale === 'ru' ? (i18n.RU_DICT[key] ?? i18n.EN_DICT[key] ?? key)
+      : locale === 'en' ? (i18n.EN_DICT[key] ?? key) : key)
+    assert.equal(i18n.toolLabel(toolboxRow), alias)
+    assert.equal(i18n.toolMatchesText(toolboxRow, alias.toLowerCase()), true)
+    assert.equal(i18n.toolMatchesText(toolboxRow, 'output_recall'), true)
+    assert.equal(i18n.toolMatchesText(toolboxRow, '回读原文'), true)
+    assert.equal(i18n.toolLabel({ kind: 'builtin', name: 'third_party_tool' }), 'third_party_tool')
+  }
+  assert.match(clientSource, /const alias = originalToolLabel\(row\) === '' \? '' : toolLabel\(row\)/)
   assert.match(clientSource, /const rowMatches = \(row\) => toolMatchesText\(row, needle\)/)
 })
 

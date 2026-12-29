@@ -250,3 +250,5 @@ Status: accepted（架构、范围与正确性要求有效；发布表中自造�
 ### 后续证据
 
 [第一轮](../history/output-compactor-follow-up.md)、[第二轮](../history/output-compactor-round-2.md)和[第三轮](../history/project-visibility-round-3.md)保留原始反例与修复记录。旧公开安装包数据没有同配置 v2.3.0 的最终展示分母，无法证明达到 15% 增量。当前证据及未通过项统一见[发版计划](../plans/project-visibility-and-release.md)。
+
+[ADR 0030](0030-compactor-mode-owns-builtins.md) 已取代第 5 项中保留旧规则、添加和撤销的交互约定。恢复要求和输入保护继续有效。
