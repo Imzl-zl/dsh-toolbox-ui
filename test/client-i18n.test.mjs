@@ -51,6 +51,8 @@ const testSurface = [
   'toolLabel',
   'toolMatchesText',
   'toolLoadingRow',
+  'ServerDetail',
+  'AddEditModal',
   'itemPlaceholders',
   'EN_DICT',
   'RU_DICT',
@@ -583,6 +585,39 @@ function createFakeLocale(initialActive = 'zh') {
   }
 }
 
+function flatten(node) {
+  if (Array.isArray(node)) return node.flatMap(flatten)
+  return !node || typeof node !== 'object' ? [] : [node, ...flatten(node.children ?? [])]
+}
+
+test('MCP header labels and reveal accessibility follow host language changes', (context) => {
+  const i18n = loadI18n()
+  const locale = createFakeLocale()
+  i18n.wireLocaleWhenAvailable({
+    inject(deps, register) {
+      register({ get: (name) => name === 'locale' ? locale.service : undefined, effect: (factory) => context.after(factory()) })
+    },
+  })
+  const expected = {
+    zh: ['请求头', '请求头（可选）', '请求头 Authorization', '显示/隐藏 请求头 Authorization'],
+    en: ['Headers', 'Headers (optional)', 'Header Authorization', 'Show/hide Header Authorization'],
+    ru: ['Заголовки', 'Заголовки (необязательно)', 'Заголовок Authorization', 'Показать/скрыть Заголовок Authorization'],
+  }
+  const server = { serverName: 'test', managed: true, transport: 'http', headers: { Authorization: '__DSH_MCP_REDACTED__' } }
+  for (const [language, [heading, optional, label, aria]] of Object.entries(expected)) {
+    locale.switchTo(language)
+    const form = flatten(i18n.AddEditModal({ open: true }))
+    assert.ok(form.some((node) => node.type === 'label' && node.children[0] === optional), optional)
+    const detail = flatten(i18n.ServerDetail({ server, tools: [], revealed: {} }))
+    assert.ok(detail.some((node) => node.type === 'b' && node.children[0] === heading), heading)
+    const row = detail.find((node) => node.props.field === 'headers')
+    assert.equal(row.props.label, label)
+    const reveal = flatten(row.type(row.props)).find((node) => node.props.field === 'headers')
+    const button = flatten(reveal.type(reveal.props)).find((node) => node.type === 'button')
+    assert.equal(button.props['aria-label'], aria)
+  }
+})
+
 test('apply() wires the locale service once, and Chinese stays Chinese', async () => {
   // 接线路径的覆盖 + **中文模式回归闸门**。按宿主 LocaleRuntime 源码契约造假
   // （见 createFakeLocale 的回落链），钉住六件事：
@@ -655,6 +690,9 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     assert.equal(client.__i18n.t('技能'), '技能')
     locale.switchTo('ru')
     assert.equal(client.__i18n.t('技能'), dictionaries.ru['技能'])
+    assert.equal(client.__i18n.t('显示原值：') + 'URL', 'Показать исходное значение: URL')
+    assert.equal(client.__i18n.t('隐藏原值：') + 'URL', 'Скрыть исходное значение: URL')
+    assert.match(dictionaries.ru['另有一个同名的宿主管辖 MCP 服务器，由 DSH 的 MCP 管理器挂载。本面板这一行可正常编辑；要改宿主管辖的那条，请到宿主侧（profile / 其它插件 / 设置页）。'], /ещё один MCP-сервер/)
     const russianSkill = dictionaries.ru['技能']
     delete dictionaries.ru['技能']
     assert.equal(client.__i18n.t('技能'), dictionaries.en['技能'], 'an untranslated Russian key must fall back to English')
@@ -911,7 +949,6 @@ test('built-in and toolbox aliases switch dynamically and search by displayed al
     const rendered = i18n.toolLoadingRow(row, {}, {}, (name, policy) => calls.push([name, policy]), {
       saving: false, inherited: 'resident', followLabel: 'Host', onToggle: (name) => calls.push(name),
     })
-    const flatten = (node) => !node || typeof node !== 'object' ? [] : [node, ...(node.children || []).flatMap(flatten)]
     const nodes = flatten(rendered)
     assert.equal(nodes.find((node) => node.props.className === 'dsh-mcp-tool-alias').children[0], alias)
     assert.ok(nodes.find((node) => node.type === 'input').props['aria-label'].includes(alias))
