@@ -11,7 +11,7 @@
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
   <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-5%20pinned%20prereleases-blue" alt="DSH: five pinned prereleases">
+  <img src="https://img.shields.io/badge/DSH-6%20pinned%20prereleases-blue" alt="DSH: six pinned prereleases">
 </p>
 
 <p align="center"><b>中文</b> | <a href="README.en.md">English</a> | <a href="README.ru.md">Русский</a></p>
@@ -136,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 面板顶部有新版时会显示可关闭的提示条，点「升级」走 DSH 官方的 pluginManager。
 
-> 从 `1.x` 升到 `2.x` 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.4.1`。v2.4.1 的五个宿主为 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`；更早宿主留在 npm 上仍兼容它们的已发布版本（`0.3.0-rc.3` 用 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
+> 从 `1.x` 升到 `2.x` 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.4.1`。已发布的 v2.4.1 不含 `0.4.0-rc.2`。本分支的宿主范围为 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`；更早宿主留在 npm 上仍兼容它们的已发布版本（`0.3.0-rc.3` 用 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
 
 > ⚠️ **1.6.1 及更早的版本不会提示 1.6.2 及之后的新版。** 它们的更新检查读的是本仓库的 release feed，而那段时间该 feed 的 latest 被另一条产品线（已冻结在 1.5.5 的旧包）占着，于是永远显示「已是最新」。这个缺陷在 1.6.2 修掉了（改成查**本包在 npm 上的 latest**），修复只能装在新版里——所以请**手动升一次**，之后就恢复正常：
 >
@@ -194,12 +194,12 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 项目 | v2.4.1 支持与验证范围 |
 |---|---|
-| DeepSeek Harness | 支持以下五个精确版本：`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`。对应配套组合为 Cordis 4.2.1 / Loader·Include 1.2.1、Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4、Cordis 4.3.0 / Loader·Include 1.3.0；当前开发基线是 `0.4.0-rc.1`。`0.4.0-alpha.1`、`0.4.0-beta.1`、`0.4.0-rc.2`、正式版及后续补丁均不在准入内。 |
+| DeepSeek Harness | 支持以下六个精确版本：`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`。对应配套组合为 Cordis 4.2.1 / Loader·Include 1.2.1、Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4、Cordis 4.3.0 / Loader·Include 1.3.0；当前开发基线是 `0.4.0-rc.1`。`0.4.0-alpha.1`、`0.4.0-beta.1`、`0.4.0-rc.3`、正式版及后续补丁均不在准入内。 |
 | Cordis / loader | `@deepseek-ai/cordis` `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`、`@deepseek-ai/cordis-plugin-loader` `=1.2.1 || =1.2.2-alpha.4 || =1.3.0` |
 | Node.js | DSH 自带/支持的运行时 |
 | 平台 | Windows、Linux、macOS；CLI 流程使用真实 Git、ripgrep、grep、PowerShell/Bash，并在 DSH `0.4.0-rc.1` 原生 Shell 入口验证运行结果 |
 
-一个包名、一个版本、一份制品：`engines.dsh` 与全部 DSH peer 都是 **`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`**，不接受后续预发布或补丁自动进入。CI 宿主矩阵逐版本列五条腿，每条腿按该版宿主声明的 Cordis / Loader / Include 组合，在独立安装树上加载同一份候选 tgz 并跑全量；三平台 CLI 流程也验证同一份 tgz。正式版发布到 `latest`，带 `-` 的预发布发布到 `next`。
+一个包名、一个版本、一份制品：`engines.dsh` 与全部 DSH peer 都是 **`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`**，不接受后续预发布或补丁自动进入。CI 宿主矩阵逐版本列六条腿，每条腿按该版宿主声明的 Cordis / Loader / Include 组合，在独立安装树上加载同一份候选 tgz 并跑全量；三平台 CLI 流程也验证同一份 tgz。正式版发布到 `latest`，带 `-` 的预发布发布到 `next`。
 
 ## 开发
 

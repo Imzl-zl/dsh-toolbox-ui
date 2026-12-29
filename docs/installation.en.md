@@ -7,11 +7,11 @@ This document distinguishes between a regular install and a local development in
 
 ## Requirements
 
-- Version 2.4.1 accepts only these five DeepSeek Harness versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`.
+- The published 2.4.1 excludes `0.4.0-rc.2`. This branch accepts only these six DeepSeek Harness versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`.
 - An initialized `web` profile
 - Node.js and pnpm callable normally by DSH's plugin commands
 
-The plugin declares the DSH host API as `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1` in both `peerDependencies` and `engines.dsh`; `@deepseek-ai/cordis` is `=4.2.1 || =4.2.2-alpha.4 || =4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `=1.2.1 || =1.2.2-alpha.4 || =1.3.0`. `0.3.0-rc.3`, `0.4.0-alpha.1`, `0.4.0-beta.1`, `0.4.0-rc.2`, stable 0.4.0, and later patches are **outside admission**; published historical releases remain available for older hosts.
+The plugin declares the DSH host API as `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2` in both `peerDependencies` and `engines.dsh`; `@deepseek-ai/cordis` is `=4.2.1 || =4.2.2-alpha.4 || =4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `=1.2.1 || =1.2.2-alpha.4 || =1.3.0`. `0.3.0-rc.3`, `0.4.0-alpha.1`, `0.4.0-beta.1`, `0.4.0-rc.3`, stable 0.4.0, and later patches are **outside admission**; published historical releases remain available for older hosts.
 
 Historical loader regression notes (`0.2.0` / `0.2.1` are a **past** window, unsupported since this release; both adaptations below are still in the code because they are the facts of that history):
 
@@ -139,9 +139,9 @@ git tag -a vX.Y.Z -m "dsh-toolbox-ui X.Y.Z" && git push origin vX.Y.Z
 
 The `Protect main` ruleset requires contributors to use PRs and pass the required checks; repository administrators have a bypass, so a solo maintainer may push commits directly to `main`. A PR is a collaboration/review convention, not a Git requirement, and the author does not need to approve their own PR. CI runs on every push to `main` and on every tag; publishing still happens only from a version tag.
 
-Pushing a version tag runs CI on that commit. The pack job builds one tgz. The three-platform CLI flow and five-host matrix download and unpack that same artifact, then run their real commands and complete test suites. Only after all checks pass and the tag matches `package.json` can the job run `npm publish` and `gh release create`. A manual run only verifies the candidate.
+Pushing a version tag runs CI on that commit. The pack job builds one tgz. The three-platform CLI flow and six-host matrix download and unpack that same artifact, then run their real commands and complete test suites. Only after all checks pass and the tag matches `package.json` can the job run `npm publish` and `gh release create`. A manual run only verifies the candidate.
 
-Pack the candidate once, record its SHA-256 and pass the same file to all five hosts with `node scripts/host-matrix.mjs --host <version> --artifact <tgz>`. Through `DSH_RELEASE_PLUGIN_ROOT`, the matrix and three-platform CLI flow point real session, workspace, skill, Slim and Tool Search entry points at the unpacked artifact. Repository source is only test-driver code and is not used as a fallback when the artifact is missing files.
+Pack the candidate once, record its SHA-256 and pass the same file to all six hosts with `node scripts/host-matrix.mjs --host <version> --artifact <tgz>`. Through `DSH_RELEASE_PLUGIN_ROOT`, the matrix and three-platform CLI flow point real session, workspace, skill, Slim and Tool Search entry points at the unpacked artifact. Repository source is only test-driver code and is not used as a fallback when the artifact is missing files.
 
 The release channel is decided by the tag version, in exactly one place: a prerelease containing `-` (such as `2.0.0-rc.1`) publishes to npm's `next` and creates a GitHub pre-release; only a stable version without `-` goes to `latest` and creates a normal Release. `latest` previously served users still on 0.2.1 and earlier hosts through `1.16.4`, so a prerelease must never overwrite it.
 
@@ -155,7 +155,7 @@ Why this cannot be delegated to CI: the symptom of this class of failure is a **
 
 ### Do not bypass CI locally
 
-There is one release path: once the version commit is on `main`, push a `vX.Y.Z` tag and let `release.yml` reuse CI on that commit, verify the version, and publish. Administrators can update `main` through the `Protect main` bypass, but publishing is still gated by the tag workflow. `npm publish` does not run a build (the package already contains `lib/`, and there is no `prepare`/`prepublishOnly`), so a local publish can easily upload uncommitted input, code that did not pass the matrix, or files that do not match the tag; do not bypass the five-host matrix or the tag/version checks.
+There is one release path: once the version commit is on `main`, push a `vX.Y.Z` tag and let `release.yml` reuse CI on that commit, verify the version, and publish. Administrators can update `main` through the `Protect main` bypass, but publishing is still gated by the tag workflow. `npm publish` does not run a build (the package already contains `lib/`, and there is no `prepare`/`prepublishOnly`), so a local publish can easily upload uncommitted input, code that did not pass the matrix, or files that do not match the tag; do not bypass the six-host matrix or the tag/version checks.
 
 ## Uninstall
 
