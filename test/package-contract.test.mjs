@@ -35,11 +35,11 @@ const installationGuide = await readFile(new URL('../docs/installation.md', impo
 const installationGuideEn = await readFile(new URL('../docs/installation.en.md', import.meta.url), 'utf8')
 const lockfile = parse(await readFile(new URL('../pnpm-lock.yaml', import.meta.url), 'utf8'))
 const dshHostPackages = [...DSH_PEER_PACKAGES]
-const EXPECTED_SUPPORTED_HOSTS = ['0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1']
-const EXPECTED_DSH_PEER_RANGE = '=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1'
+const EXPECTED_SUPPORTED_HOSTS = ['0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1', '0.4.0-rc.2']
+const EXPECTED_DSH_PEER_RANGE = '=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2'
 const EXPECTED_CORDIS_PEER_RANGE = '=4.2.1 || =4.2.2-alpha.4 || =4.3.0'
 const EXPECTED_LOADER_PEER_RANGE = '=1.2.1 || =1.2.2-alpha.4 || =1.3.0'
-// ADR 0027 让五版成为精确并集：DSH 与 npm 的两种 semver 入口都必须拒绝所有未列出的版本。
+// DSH 与 npm 的两种 semver 入口都必须拒绝所有未列出的版本。
 const COMPAT_WINDOW = DSH_PEER_RANGE
 const DSH_ENGINE_WINDOW = DSH_PEER_RANGE
 const EXPECTED_DEV_BASELINE = '0.4.0-rc.1'
@@ -95,12 +95,14 @@ test('the explicit development baseline and host presets agree with the verified
     include: '1.2.2-alpha.4',
     stepToolset: '1',
   })
-  assert.deepEqual(HOSTS['0.4.0-rc.1'], {
-    cordis: '4.3.0',
-    loader: '1.3.0',
-    include: '1.3.0',
-    stepToolset: '1',
-  })
+  for (const host of ['0.4.0-rc.1', '0.4.0-rc.2']) {
+    assert.deepEqual(HOSTS[host], {
+      cordis: '4.3.0',
+      loader: '1.3.0',
+      include: '1.3.0',
+      stepToolset: '1',
+    }, host)
+  }
   assert.deepEqual(Object.keys(HOSTS), EXPECTED_SUPPORTED_HOSTS)
 })
 
@@ -178,7 +180,7 @@ test('DSH includePrerelease and npm default semver both accept every tested host
   }
   for (const version of [
     '0.3.0-rc.3', '0.3.0-rc.6', '0.3.0', '0.4.0-alpha.1', '0.4.0-beta.1',
-    '0.4.0-rc.2', '0.4.0', '0.4.1', '0.4.1-alpha.1', '0.5.0-alpha.0', '0.5.0',
+    '0.4.0-rc.3', '0.4.0', '0.4.1', '0.4.1-alpha.1', '0.5.0-alpha.0', '0.5.0',
   ]) {
     assert.notEqual(evaluatePluginCompatibility(manifest, {}, version), undefined, `DSH 应拒绝 ${version}`)
     assert.equal(semver.satisfies(version, COMPAT_WINDOW), false, `npm 默认规则应拒绝 ${version}`)
@@ -274,7 +276,7 @@ test('lockfile resolves DSH host packages only as the current development baseli
   }
 })
 
-test('pnpm release-age exemptions name all five supported host versions exactly', async () => {
+test('pnpm release-age exemptions name all supported host versions exactly', async () => {
   const workspace = parse(await readFile(new URL('../pnpm-workspace.yaml', import.meta.url), 'utf8'))
   const exclusions = workspace.minimumReleaseAgeExclude
   assert.ok(Array.isArray(exclusions), 'pnpm-workspace.yaml 必须保留 minimumReleaseAgeExclude 清单')
@@ -282,7 +284,7 @@ test('pnpm release-age exemptions name all five supported host versions exactly'
   for (const name of Object.keys(packageJson.devDependencies).filter((entry) => entry.startsWith(DSH_PACKAGE_PREFIX))) {
     assert.ok(
       exclusions.includes(`${name}@${dshUnion}`),
-      `${name} 的发布年龄豁免必须列出五个受支持宿主版本`,
+      `${name} 的发布年龄豁免必须列出所有受支持宿主版本`,
     )
   }
   for (const expected of [
@@ -529,7 +531,7 @@ test('documentation targets the verified DSH and plugin releases', () => {
     // 从 DEV_BASELINE 推导，别硬编码：这里原本写死 /0\.1\.7-rc\.1/，于是 bump 基线时
     // 又多了第三个真源（前两个是 DEV_BASELINE 与锁文件版本）。
     assert.match(document, new RegExp(DEV_BASELINE_VERSION.replace(/\./g, '\\.')))
-    assert.ok(document.includes(COMPAT_WINDOW), '兼容文档必须完整列出五版精确并集')
+    assert.ok(document.includes(COMPAT_WINDOW), '兼容文档必须完整列出宿主版本精确并集')
     assert.ok(document.includes(CORDIS_PEER), '兼容文档必须反映 Cordis 的精确 peer 集合')
     assert.ok(document.includes(CORDIS_LOADER_PEER), '兼容文档必须反映 Loader/Include 的精确 peer 集合')
     // 不再**声称**兼容 0.1.0-rc.x：peer 窗口已收窄到 0.1.5 起。

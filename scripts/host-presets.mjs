@@ -1,5 +1,5 @@
 // 宿主矩阵的腿清单——**唯一**的一份。
-// ADR 0027 只交付五个指定预发布；它们同时是 peer / engine 精确并集的唯一来源。
+// 按 ADR 0027 的方式逐版准入；下表是 peer / engine 精确并集的唯一来源。
 //
 // 为什么单独成模块：这份表原本写在 `scripts/host-matrix.mjs` 的模块顶层，而那个文件被 import
 // 就会真的跑一遍安装（顶层有副作用），所以用例读不到它；`.github/workflows/ci.yml` 于是手抄了
@@ -24,7 +24,7 @@ export const DSH_PACKAGE_PREFIX = '@deepseek-ai/dsh-'
 /** 当前开发基线（与 package.json 的 devDependencies 一致）。 */
 export const DEVELOPMENT_BASELINE = '0.4.0-rc.1'
 
-/** 下一版只声明、验证这五个精确宿主版本，不接受后续预发布或补丁自动进入。 */
+/** 下一版只声明、验证下列精确宿主版本，不接受后续预发布或补丁自动进入。 */
 export const HOSTS = {
   '0.3.0-rc.4': {
     cordis: '4.2.1', loader: '1.2.1', include: '1.2.1', stepToolset: '1',
@@ -39,6 +39,9 @@ export const HOSTS = {
     cordis: '4.2.2-alpha.4', loader: '1.2.2-alpha.4', include: '1.2.2-alpha.4', stepToolset: '1',
   },
   '0.4.0-rc.1': {
+    cordis: '4.3.0', loader: '1.3.0', include: '1.3.0', stepToolset: '1',
+  },
+  '0.4.0-rc.2': {
     cordis: '4.3.0', loader: '1.3.0', include: '1.3.0', stepToolset: '1',
   },
 }

@@ -166,6 +166,7 @@ jobs:
           - host: 0.4.0-alpha.2
           - host: 0.4.0-alpha.3
           - host: 0.4.0-rc.1
+          - host: 0.4.0-rc.2
     steps:
       - uses: actions/checkout@v7
 
