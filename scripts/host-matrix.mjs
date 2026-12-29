@@ -35,7 +35,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // `test-support` 是测试夹具（不是测试用例本身）：放在 `test/` 之外，`node --test` 才不会把
 // 它们当成测试文件执行——它们没有断言，跑起来只会白占时间并虚高计数。
 const COPY = [
-  'lib', 'test', 'test-support', 'scripts', 'docs', 'locale', '.tasks', '.github',
+  'lib', 'test', 'test-support', 'scripts', 'docs', 'locale', '.github',
   'cordis.patch.yml', 'README.md', 'README.en.md', 'README.ru.md', 'LICENSE',
 ]
 

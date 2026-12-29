@@ -7,7 +7,7 @@ import { TOOLS_SHAPE } from '../lib/host-generation.js'
 // 呈现端口有**两个接入点**，由初始化边界判定的形状选（见 host-generation.js）：
 //   · 0.3(registry)：`system-prompt/assemble` waterfall 的返回值就是最终结果；
 //   · 0.2.2(definitions)：waterfall 载荷不含 tools，宿主随后把 provider-owned 声明贴回，所以
-//     必须装饰 `systemPrompt.assemble` 的返回值（真实 0.2 宿主探针另见 .tasks 记录）。
+//     必须装饰 `systemPrompt.assemble` 的返回值。
 //
 // 真实宿主包只在用到它们的用例体内 `await import()`：0.2.2 线上不存在
 // `dsh-session-store` / `dsh-session-data-persisted`，模块级静态 import 会让整个文件在加载期

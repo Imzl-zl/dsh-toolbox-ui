@@ -1,6 +1,6 @@
 # 输出精简第二轮复审与修复记录
 
-> **第二轮历史记录，停止执行。** 本轮样本与修复见[实施记录](#本轮实施记录)，后续见[第三轮](project-visibility-round-3.md)。只按[当前发版计划](../plans/project-visibility-and-release.md)执行。
+> **第二轮历史记录，停止执行。** 本轮样本与修复见[实施记录](#本轮实施记录)，后续事实见[第三轮](project-visibility-round-3.md)。当前行为只以 [ADR 0026](../adr/0026-output-compactor-evidence-and-rollout.md)、[ADR 0029](../adr/0029-release-by-real-effect-and-correctness.md)、[ADR 0030](../adr/0030-compactor-mode-owns-builtins.md)与[输出精简设计](../output-compactor-design.md)为准。
 
 本轮对照[第一轮记录](output-compactor-follow-up.md)和 [ADR 0026](../adr/0026-output-compactor-evidence-and-rollout.md)，检查 `fe5e7fc` 之后的未提交工作树，含未跟踪的 `evaluation.js`。行号指第二轮复审时的工作树。发布收益基线仍为 `5ccb926`（v2.3.0）。
 

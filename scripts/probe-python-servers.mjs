@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 
 const run = promisify(execFile)
-const SOURCE = '.tasks/mcp-servers-verified.yaml'
+const SOURCE = 'scripts/data/mcp-servers/verified.yaml'
 
 const raw = readFileSync(SOURCE, 'utf8')
 const block = /```yaml\n([\s\S]*?)```/.exec(raw)

@@ -4,7 +4,7 @@
 // 是发现缓存，会滞后），所以那些字段在假路径下就是 null（不知道，见本文件最后一条用例）；
 // 其余投影仍是纯函数，用手搓 ctx 即可测（沿用 workspace-host.test.mjs 的 createHostFixture 手法）。
 //
-// 关键设计约束（见 .tasks/toolbox-ui/SPEC.md 约束 12/13）：
+// 关键设计约束：
 //   - 不传 cwd 时宿主只给用户级/自定义/bundled 技能；项目技能必须显式传 cwd。
 //     故「列出全部作用域」必须对每个工作区各查一次再合并。
 //   - 宿主返回的 source 是唯一可靠的作用域依据（本机 ~/.dsh/skills 就不存在，

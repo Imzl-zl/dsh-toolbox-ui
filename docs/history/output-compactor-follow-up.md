@@ -1,6 +1,6 @@
 # 输出精简第一轮复审与修复记录
 
-> **第一轮历史记录，停止执行。** 后续见[第二轮](output-compactor-round-2.md)和[第三轮](project-visibility-round-3.md)。只按[当前发版计划](../plans/project-visibility-and-release.md)执行。
+> **第一轮历史记录，停止执行。** 后续事实见[第二轮](output-compactor-round-2.md)和[第三轮](project-visibility-round-3.md)。当前行为只以 [ADR 0026](../adr/0026-output-compactor-evidence-and-rollout.md)、[ADR 0029](../adr/0029-release-by-real-effect-and-correctness.md)、[ADR 0030](../adr/0030-compactor-mode-owns-builtins.md)与[输出精简设计](../output-compactor-design.md)为准。
 
 审查范围为 `5ccb926`（v2.3.0）到 `fe5e7fc`，共 43 个文件。复审开始时没有额外工作树改动。以下行号均指 `fe5e7fc`，需求出处为 [ADR 0026](../adr/0026-output-compactor-evidence-and-rollout.md)。复审轮次只修订了文档；后续修复进度记录在文末，未列出的反例仍按原结论处理。
 

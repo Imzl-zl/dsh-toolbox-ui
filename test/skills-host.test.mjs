@@ -1147,7 +1147,7 @@ test('setModelInvocable writes the referenced file and refuses a read-only root'
 // 缓存**：同一个格子前后各读一次目录，先读到旧描述，改盘后等它自己翻成新描述。这一条同时证明
 // 「有缓存」与「缓存会被作废」；没有它，正向断言可能只是因为探针每问一次都重扫盘而成立。
 //
-// 本例**自带反证**（撤掉机制看红，配方留在 .tasks/mcp-tool-search/OPEN-ITEMS.md 的 O2 条目）：
+// 本例**自带反证**（撤掉机制看红）：
 // 把 provider 的 `watch` 改成 false 复跑同一路径，三个 RPC 全都返回 `changed:true`，而 registry
 // 一直报 `modelVisible:true`、`removeSkill(bundle)` 删掉的技能 3 秒后还在目录里。也就是说这一组
 // 断言不是空过——它们守的正是「宿主自己发现改动」这件事。

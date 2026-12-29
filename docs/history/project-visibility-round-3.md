@@ -1,6 +1,6 @@
 # 第三轮项目级配置与输出精简复审记录
 
-> **历史记录，停止执行。** 以下“已修复”仅限当时样本。行号指当时工作树。后续反例、实施顺序和验收见[当前发版计划](../plans/project-visibility-and-release.md)。
+> **历史记录，停止执行。** 以下“已修复”仅限当时样本，行号指当时工作树。当前行为只以 [ADR 0026](../adr/0026-output-compactor-evidence-and-rollout.md)、[ADR 0029](../adr/0029-release-by-real-effect-and-correctness.md)、[ADR 0030](../adr/0030-compactor-mode-owns-builtins.md)与[输出精简设计](../output-compactor-design.md)为准。
 
 2026-12-27 复审，2026-12-28 实施收口。H1–H3 与输出精简 S1、F1–F4 均已在工作树实施并通过定向回归；它们是两个独立验收批次，五版真实安装矩阵与发布收益验收仍未运行。本文保留下面的原始反例与验收要求。
 

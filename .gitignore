@@ -9,29 +9,11 @@ node_modules/
 # 正经的项目配置，要不要提交由他们决定——所以只在本仓库忽略，不要在文档里劝人忽略。
 .dsh/
 
-# 探针脚本（.tasks/probe-*.ps1）的原始输出：随时可重跑，而且体积大、一跑就过期。
-# 人读的结论在 .tasks/mcp-servers-report.md，那份是要提交的。
-.tasks/*-dump.json
-
-# UI 预览页的**生成物**：`node .tasks/_uipreview.mjs` 一秒重建，且它内联了宿主的
-# design-platform.css（约 130KB 第三方代码）。提交它会在每次改样式后立刻过期，
-# 还把别人的一份 CSS 长期留在本仓库里 —— 要提交的是**生成器**（.tasks/_uipreview.mjs）。
-.tasks/_uipreview.html
-
 # 一次性筛选/实跑用的临时脚本。`tmp` 前缀就是「别提交」的意思，免得哪天误 add。
-# 约定：**本机验证一律住在项目根的 `.tmp-review/`**，不再另开工作树、也不在仓库外散放：
-#   `*.mjs` / `*.cjs`  = 审查与测量的探针（PLAN 引用的 `audit-*` / `measure-*` / `inject.cjs` …）。
-#                          它们用 `../lib/…` 相对导入，所以只能放在 `.tmp-review/` 这一层，别往下再建子目录。
-#   `dsh-home/`、`home-rc2/` = 隔离的 DSH_HOME（真宿主实测用；后者是 0.2.2-rc.2 的验证床）。
-#   `render-*.html` = 渲染快照，与 `render-baseline.html` 逐字节比对。
-#   这些都**不进 git**，也不随包发布。
+# 本机隔离验证、探针和渲染快照可以放在项目根的 `.tmp-*`，不进 git，也不随包发布。
 .tmp-*
 
 # DSH 宿主在仓库根写出的运行时副产物（本插件不读它，与本仓库无关）。
 recipes.json
-# E2E 会话事件原样导出（每条 turn/step/tool 一行，动辄几千行）：结论写在
-# .tasks/architecture-review/LIVE-PRODUCT-E2E.md，原始事件随时可重跑生成，不提交。
-.tasks/**/*-events.json
-
 # Rust/WASM 核心的本地编译缓存（预编译产物落在 lib/compactor/core.wasm，随包发布）。
 crates/**/target/

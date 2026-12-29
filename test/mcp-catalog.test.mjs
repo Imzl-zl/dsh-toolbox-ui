@@ -71,7 +71,7 @@ test('the English catalog copy lines up with the Chinese one, entry for entry', 
   const { readFile } = await import('node:fs/promises')
   let rawEn
   try {
-    rawEn = await readFile(new URL('../.tasks/mcp-servers-verified-en.yaml', import.meta.url), 'utf8')
+    rawEn = await readFile(new URL('../scripts/data/mcp-servers/verified-en.yaml', import.meta.url), 'utf8')
   } catch {
     return // 副本缺席是合法状态：产物只有中文，面板回落显示中文
   }

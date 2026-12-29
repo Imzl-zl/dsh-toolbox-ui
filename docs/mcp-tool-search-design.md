@@ -2,10 +2,7 @@
 
 > 状态：已实现并落地（v1）。本文回答「做什么、为什么这么做、边界在哪」。
 > **第二轮起的历次修正（对抗式审查 / 独立审查后）见 §12**——那里记录每条被证据推翻的论据与相应的代码改动。
-> **没做完 / 没验证的事见 `.tasks/mcp-tool-search/OPEN-ITEMS.md`**——skills 三个 RPC 的运行中生效性、
-> 隔离 profile 主题色异常、lightvela 网关拒 `role:"developer"`、夹具 MCP 双 spawn。
-> `add` / `removeServer` / `installBuiltins` 的运行中生效已在第五轮修好（§12.3 #24）、
-> 第六轮用真 Include + 真重启终验（§12.3 #26 与 OPEN-ITEMS 的 O1R）。
+> 本文保留历次论证与修订过程；当前是否有效以“当前契约”、[相关 ADR](adr/0002-toolsearch-generic-purpose-hints.md) 和生产代码/回归测试为准。
 
 ## 当前契约（v2.1.0）
 
@@ -75,7 +72,7 @@
 > - `"notebook jupyter"` — keyword search, up to max_results best matches
 > - `"+slack send"` — require "slack" in the name, rank by remaining terms
 
-- 引导模式：**两处并存，不是二选一**。① 提示侧索引：系统提示里**只列出全部延迟工具的名字**（v2.1.7x 系统提示原文："Deferred tools appear by name in `<system-reminder>` messages. Until fetched, **only the name is known** — there is no parameter schema, so the tool cannot be invoked."；Piebald-AI 镜像 `tool-description-toolsearch-unfetched-tool-note.md`，v2.1.231 是同一句）。⚠️ **更正（2026-10-18）**：此处早前写"名字 + 一行用途"，与所引镜像不符——镜像里没有用途；把用途或它的截断版放进 prompt 是**我们自己加的**，已于同日删除（见 `.tasks/mcp-tool-search/TUNING-DECISIONS.md` F1/F5、Q1）。② 就近显式提醒：v2.1.221 系统提示 claude-in-chrome 段原话 *"If the `mcp__claude-in-chrome__*` tools are deferred (must be loaded via ToolSearch before use), load every tool you expect to need first."*。**修正（审查后）**：早前此处写"Claude Code 实际也不用总则"是以单处引语概括全局——Agent SDK 官方文档明确推荐总则式引导："You can also add a system prompt section listing available tool categories. This gives the agent context about what kinds of tools are available to search for."（code.claude.com/docs/en/agent-sdk/tool-search → Optimize tool discovery）。我们的实现两者都有（`tool-search:guidance` 静态总则 + `tool-search:catalog` 活库存），与官方建议一致。
+- 引导模式：**两处并存，不是二选一**。① 提示侧索引：系统提示里**只列出全部延迟工具的名字**（v2.1.7x 系统提示原文："Deferred tools appear by name in `<system-reminder>` messages. Until fetched, **only the name is known** — there is no parameter schema, so the tool cannot be invoked."；Piebald-AI 镜像 `tool-description-toolsearch-unfetched-tool-note.md`，v2.1.231 是同一句）。⚠️ **更正（2026-10-18）**：此处早前写"名字 + 一行用途"，与所引镜像不符——镜像里没有用途；把用途或它的截断版放进 prompt 是**我们自己加的**，已于同日删除（见下文 §12 的对应修订）。② 就近显式提醒：v2.1.221 系统提示 claude-in-chrome 段原话 *"If the `mcp__claude-in-chrome__*` tools are deferred (must be loaded via ToolSearch before use), load every tool you expect to need first."*。**修正（审查后）**：早前此处写"Claude Code 实际也不用总则"是以单处引语概括全局——Agent SDK 官方文档明确推荐总则式引导："You can also add a system prompt section listing available tool categories. This gives the agent context about what kinds of tools are available to search for."（code.claude.com/docs/en/agent-sdk/tool-search → Optimize tool discovery）。我们的实现两者都有（`tool-search:guidance` 静态总则 + `tool-search:catalog` 活库存），与官方建议一致。
 - 官方博客（[advanced tool use](https://www.anthropic.com/engineering/advanced-tool-use)）：开箱提供 regex 与 BM25 两种搜索后端；工具定义 >10K tokens 才值得用；<10 个工具不划算。
 - 官方文档：每次搜索默认返回最多 5 个；加载的工具在后续轮次保持可用，直到压缩后才需重搜。
 
@@ -158,7 +155,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
   ⚠️ **2026-10-18：我们没有照抄它的"名字+截断目的"**。上面那个形状被实测证伪：27 个真实工具里
   56% 的描述会被 110 字符切掉，其中 80% 的尾巴带 `only`/`when`/`unless` 这类约束词，而近义工具
   （`read_file` / `read_text_file` / `read_media_file` / `read_multiple_files`）恰恰靠尾巴区分。
-  现在目录**只列工具名**。证据与取舍见 `.tasks/mcp-tool-search/TUNING-DECISIONS.md` F1/F5/F9/Q1。
+  现在目录**只列工具名**。证据与取舍见下文 §12 的对应修订。
 
 **对本设计的含义**：核心机制（目录 section + registry 遮罩 + 自愈）已获第三重复核（Claude Code + 两个生态实现），且带了基准数据。本文与参考实现的**真实差异**（早前"高度收敛"的说法不准确，粒度不同）：① **延迟粒度**——我们是 per-server defer（未列入的服务器天然稳定），它是"全延迟 + `alwaysVisible` 白名单"（默认白名单含 `skill`/`ask_user_question`/`report`/`submit_*`/`structured_output*`，说明它连内置工具一起延迟）；② **项目族**——两个生态实现都只做全局族，我们的 assembly 遮罩天然覆盖项目族（见决策 8①）；③ **MCP 管理 UI 集成**——现有实现均为配置文件驱动；④ **活配置**——我们的 deferServers/serverNames 是函数形态，开关改了下一次组装即生效，不需要重装。
 
@@ -250,7 +247,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 | 8 | **遮罩做在 assembly 过滤层，不做 registry restrict** | 参考实现（lordqyxz/dsh-tool-search `src/index.ts`）采用的机制更优，已采用：① **两族一机制**——`system-prompt/assemble` waterfall 里过滤 `resolved.tools`，全局族与项目族（scoped 注册）通吃，restrict 对 scope-local 抛错的问题不存在；② **窗口不存在**——每次组装都过滤，晚连服务器的工具在它首次出现的那次组装里就被滤掉，无"先放行后补遮罩"；③ **自愈有指令**——工具不 restrict（保持可解析），`tools.guard` 对"未发现的延迟工具"返回带指引的拒绝（"call tool_search with the exact name 'X'"），比 UNKNOWN_TOOL 裸错好。**修正（审查后）**：早前此处称"DSH 对不可见工具在 guard 之前就返回 UNKNOWN_TOOL"是错的——`prepareExecution` 的 `guardReason`（dsh-tools:3241）跑在 `dispatchToolBody` 抛 `ToolNotFoundError`（:3308；早前写的 :3307 是 `resolveExecution` 那一行）之前，且 `createExecution` 对不可见工具返回 `kind:"ready"`（:3188）。也就是说 restrict 路线**同样**能拿到 guard 自愈；本条的真实优势只有 ①②④⑤，不含 ③；④ **索引源简单**——`schemas(agent)` 即全量（没被 restrict 掉），不需要全局视图+连接视图的绕路；⑤ 与 exclude 天然取交集——exclude 滤掉的工具不在 agent 可见集里，不进 catalog，本机制当它不存在。代价：遮罩完备性依赖"assembly 是唯一模型可见面"（主路径已验证：agent-loop L907 → buildRequest）；**PTC 模式下不成立**——`tools:sdk` section 是独立投影路径（dsh-tools `sdkSection`→`sdkSchemas`），**遮罩是 no-op**，故当时的处置是 PTC 部署下本功能**整体不装配**（见 §12）。
 **第九轮修订（重要）**：① 当时写的"遮罩与 guard **双失效**"**只有一半对**——实测 PTC 下 `run_code` 的**嵌套派发**（`parent: exec.token`，dsh-tools:1306）**绕过 `collapses` 但走完整管线含 `guardReason`**，所以 guard 与 `tool_search` 在 PTC 下**都是活的**；真正失效的只有"省上下文"这一项（那正是本功能的目的）。
 ② 装配判据读 `ctx.tools.modeFor()`（**不传 scope = 部署默认层**），所以"整体不装配"**只覆盖"整个部署是 ptc"**；`dsh-agent-tool-presentation` 让 preset **按 agent** 声明 ptc，于是"部署 native + 某 agent ptc"会**照装**（出货 preset `dsh-web-app/presets/ptc.patch.yml`，Web 设置里两步可达）→ 实测**倒贴 3181 字符/请求**。
-③ 修法已定为**裁 `tools:sdk` 文本**（实测 `tools:sdk` 9533→2664，整体真省 3688），失败时兜底退成 per-agent inert view。全套证据见 `.tasks/mcp-tool-search/OPEN-ITEMS.md` 的 O6 与 §12.6 | registry restrict（原设计）：两族两机制、有晚连窗口 |
+③ 修法已定为**裁 `tools:sdk` 文本**（实测 `tools:sdk` 9533→2664，整体真省 3688），失败时兜底退成 per-agent inert view。全套证据见下文 §12.6 | registry restrict（原设计）：两族两机制、有晚连窗口 |
 | 9 | **活库存走 assemble waterfall 追加的目录 section，静态总则走 `systemPrompt.section`** | 目录必须按**本 agent 的可见集**渲染，所以它在 `system-prompt/assemble` waterfall 里追加（`prepend:true` 保证我们的过滤有最终发言权）；静态总则与可见集无关，走普通 `section()` 注册即可。`select:` 所需的真名由目录直接列出。complete-section 部署下目录会被吞（宿主规则：存在 effective complete section 时它成为唯一 prompt section，`dsh-system-prompt:356-361`，**读码确认**——grep 全 test/ 没有覆盖 complete section 的用例，早前写的"已实测"没有支撑），那时模型至少还能靠工具描述主动查 | 库存变化时 dispose+重注册 `tool_search`：工具定义变动触发 `toolsChanged`/新 series（缓存失效），且重注册瞬间的调用会 UNKNOWN_TOOL——风险大于收益 |
 | 10 | **loaded 集变更的临界区必须同步** | DSH 支持并行工具调用（agent-loop 并行调度器 `DEFAULT_MAX_PARALLEL_TOOL_CALLS = 10`）；两步 `tool_search` 同轮执行时，若 read-discovered 与 write-discovered 之间有 await，后写覆盖先写 → 前一次搜索命中的工具被重新遮罩（结果文本说"已可用"、工具列表里却没有）。约束：execute 里从取视图到写 discovered 全程无 await（配置读取已由活配置 getter 前置掉） | 加锁/队列：DSH 无现成 per-session 锁原语，自己造轮子；纯同步临界区零成本且足够 |
 | 11 | **自愈走 guard 指引拒绝，不走 UNKNOWN_TOOL 观测** | 采用参考实现的机制：工具保持可解析（不 restrict），`ctx.tools.guard` 注册单调守卫——对"在延迟目录里但未被发现"的直调返回拒绝并附指引（"call tool_search with the exact name 'X' as the query, then call it directly"）。已发现的工具直接放行；其他策略（exclude）拒掉的工具不在 catalog 里，守卫不置词——取交集不放宽。**guard 内自动掀罩已评估并否决**：guard 是任意函数，本可以在拒绝前把该名字加进 discovered（"模型都报出确切名字了，替它省一轮搜索"）。否掉的理由是 Claude Code 在拥有远超我们的模型调优经验下，仍然选择"拒绝 + 指引先搜索"（其 system-reminder 原文："calling them directly will fail with InputValidationError. Use ToolSearch with query 'select:<name>…'"）。默认拒绝；若将来要为弱模型开放自动掀罩，应做成显式开关而不是悄悄改默认 | 观测 UNKNOWN_TOOL 结果自愈：需要验证事件可达性，且拒绝信息不可定制。**guard 内自动掀罩**：与 Claude Code 的既定行为相反，且会让"凭记忆幻觉调用"直接变成加载 |
@@ -304,8 +301,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 
 - **resume 状态恢复（已解决）**：发现状态事件源化——`tool_search` 的结果在 **presentation meta** 里带累积发现列表（`protocol: 'dsh-tool-search/v1'` + `allDiscoveredTools`），render 时剥掉（不泄露进提示词）；重建的 agent 从会话日志恢复。**恢复走受支持的 `session.deriveMessages()`**（扫 `role==='tool'` 消息里的 protocol JSON），不用 `snapshotEvents()`——后者在 dsh-session 上标注 `@deprecated … new calls are prohibited`（:1358/:1370）。两条路径已用真 Session 验证等价，且派生消息方案更短：不需要 tool/call↔tool/result 配对，也没有 ptc-dispatch 特例。上限淘汰用 `maxDiscovered`（最旧先让位，≥ maxResults），但**淘汰下限会抬到本次返回的名字数**——`select:` 一次能返回任意多个名字，硬按 `maxDiscovered` 砍会把这一批里靠前的工具当场重新遮罩，而结果里的 `instruction` 正写着"按名字直接调"（第七轮独立审查实测复现，见 §12.3 #32）
 - **子 agent 独立**：子 agent 继承同一 assembly 过滤（waterfall 按 assembly 的 context.agent 跑），发现集独立——它用到的工具自己搜一遍
-- **PTC 模式**：assembly 遮罩需同步整形 `tools:sdk` section（参考实现的 `shapeSdkSection`）。**未补，因此 PTC 部署下本功能整体不装配**并在日志明说。
-  **第九轮修订（推翻本条的两处论据）**：① "半失效（模型看着完整 schema 却调用即错）"**不成立**——PTC 下模型的**原生函数清单里只有 `run_code`**（`wireSchemas` 过滤到一条），模型**没有机会**发出 model-direct 调用；而 `run_code` 内的**嵌套派发**（`parent: exec.token`）**绕过 `collapses` 却走完整管线含 guard**，所以 `tool_search` 与 guard 在 PTC 下**都能用**。真正坏的只有"省上下文"这一项。② "PTC 部署下整体不装配"只覆盖**部署级** ptc（判据读 `modeFor()` 不传 scope）；preset 可以**按 agent** 声明 ptc，那种组合会**照装并倒贴**（实测 +3181 字符/请求，出货 preset 两步可达）。修法见 §12.6 与 OPEN-ITEMS 的 O6：**裁 `tools:sdk` 文本**（实测整体真省 3688 字符），失败兜底退成 per-agent inert view。
+- **PTC 模式**：按 agent 的 `modeFor()` 判据处理；`tools:sdk` 文本仍需裁剪，失败时退回 per-agent inert view。早期“整体不装配”和“guard 失效”的判断已被后续真实宿主对照推翻，详见 §12.6–§12.7。
 - **`agent/created` 监听器不能否决会话创建**：宿主把其串行监听器的抛错当作创建失败（dsh-agent 契约）。项目连接挂载器与 CUA scoped guidance 对齐都必须吞错/记诊断或 fail-open；ToolSearch 的 schema 视图仍不依赖创建期预热，按 revision 自愈。assemble / guard / execute 的视图失效继续退回全量可见并记账，绝不让抛错逃进宿主。
 - **`tool_search` 作为新全局工具的审批面**：某些权限模式下首次调用可能弹审批；描述里写清用途可降低困扰。
 - **模型不搜就调**：DSH 是模型无关的 harness（DeepSeek 及第三方模型），指令遵循弱的模型可能无视搜索、凭记忆调延迟工具。缓解：guard 拒绝里带**确切查询串**（模型照抄即可）+ 目录里列出全部真名；**默认开启前必须用真实模型阵容实测**；观测靠工具调用日志。
@@ -320,7 +316,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 > 「top5 漏掉 33%」）与「多花约 570 token」；② runtime.js/maxResults 注释里的「两个真实 MCP 工具集
 > （serena 28 工具 / chrome-devtools 32 工具）」。这些数**只出现在注释里**（本文档没有引用），
 > 而 `scripts/` 下没有重跑它们的脚本、test/ 也没有对应用例，两个工具集的查询词表也不在仓库里。
-> 要坐实得补一支脚本（连 serena / chrome-devtools、固化查询词表与"核心工具"判据）或把原始记录挂进 `.tasks/`。
+> 要坐实得补一支脚本（连 serena / chrome-devtools、固化查询词表与"核心工具"判据）或把原始记录附进仓库证据目录。
 > 在补上之前，这几条只能算**一次性的手工测量**，`maxResults: 10` 与 `stem: true` 的默认值就建立在它之上。
 
 - `tool-search-index`（纯函数）：三种查询语法解析（含 `+` 约束对含 `-`/`_` 服务器名）、BM25 排序 fixture、max_results、空查询/无命中、CJK 分词、平手 code-unit 序
@@ -356,9 +352,9 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 | 6 | MCP server instructions（每服默认上限 32KB）完全没遮 | `dsh-mcp-client:736-743` 注册 `mcp:<server>` section（order 3100）。参考实现用 `deferToolGuidance` 处理同类问题，我们漏了 | 视图带 `managedByServer`，assemble 时对"还有未发现工具的服务器"清空该段（返回新对象，不 mutate），全部发现后恢复。**⚠️ v2.1.0 起改为 Agent 作用域同名空 section（只 0.3、单调准入），见 §当前契约** |
 | 7 | 阈值语义 UI 与运行时不一致；决策 2 承诺的 per-server 豁免**没实现** | 运行时是聚合 `managed.size >= 15`，UI 行级用 `toolCount < 15` | 两条规则都实现且分工明确：per-server `> minServerTools(10)` 才可延迟（行级文案只说这条），聚合 `>= threshold(15)` 才启用机制（会话级，行级不说） |
 | 8 | 用了宿主标注"new calls are prohibited"的 `snapshotEvents()` | dsh-session:1358/1370 双处 `@deprecated` | 改走受支持的 `deriveMessages()`，扫 protocol JSON。真 Session 验证两条路径等价，且净减代码（去掉配对与 ptc-dispatch 特例） |
-| 9 | 目录无体积上界、每次组装全量重渲染 | 实测 735 工具：`catalogSectionText` 11.1ms/次、正文 100,914 字符 | 加 `maxCatalogLines`（默认 300）+ "另有 N 个" 提示；视图按 revision 缓存（实测 revision 3.08ms vs 重建 52.8ms）。**2026-10-18 重算口径**：100,914 / 735 = **每行 137 字符**，证明那次的"100,914 字符"是**含用途**的旧形态（名字 33 + 分隔 + 110 用途）；names-only 同规模约 26k 字符（每行 35.3，见 TUNING-DECISIONS F9）。`maxCatalogLines` 维持 300 不变——外推不足以改数。**⚠️ 2026-10-26 已被 §12.11 取代**：真因不是"默认值偏小"，而是**单位选错了**；预算换成字符（`maxCatalogChars`，只算名字行）、形态改分组裸名，同一预算从"列 314 个"变成"全部列出"；**随后默认值也取消**——缺省不截断，只有显式正整数才启用 |
+| 9 | 目录无体积上界、每次组装全量重渲染 | 早期 735 工具测量见 §12.11 的修订 | 视图按 revision 缓存；现行预算只按字符（`maxCatalogChars`）并默认不截断，历史行数口径已删除 |
 | 10 | `estimateSchemaTokens` 的 chars/4 对中文低估 2.7–4× | 算术推断（本机无 DeepSeek tokenizer），但方向确定 | 改 CJK 感知：CJK 字符按 1、其余按 `charactersPerToken`；纯 ASCII 走快路径，数值与旧版一致。**⚠️ 这条已被 §12.3 #23 推翻并作废**：估算器整套撤除， chars/4 与 CJK 粗估都不再存在。留下的判断材料是真实数据（工具数）与 per-server 规则 |
-| 11 | PTC 模式下遮罩与 guard **双失效**，设计只承认前者 | `tools:sdk` 是独立投影路径（dsh-tools `sdkSection`→`sdkSchemas`）；且 `collapses` 直接拒 model-direct 调用，guard 根本不跑 | PTC 部署下**整体不装配**并在日志明说。要支持需先补 `shapeSdkSection`，那是另一个改动。**⚠️ 第十轮已推翻本条的后半**：guard **没有**失效——`run_code` 的嵌套派发（`dsh-tools:1306` 的 `parent: exec.token`）绕过 `collapses` 但走完整管线含 `guardReason`，真 token 实测四向对照通过；"整体不装配"也被取代（改为 per-agent 判据 + 裁 `tools:sdk`）。见 §12.7 与 `.tasks/mcp-tool-search/DECISIONS.md` |
+| 11 | PTC 模式下遮罩与 guard **双失效**，设计只承认前者 | `tools:sdk` 是独立投影路径（dsh-tools `sdkSection`→`sdkSchemas`）；且 `collapses` 直接拒 model-direct 调用，guard 根本不跑 | PTC 部署下**整体不装配**并在日志明说。要支持需先补 `shapeSdkSection`，那是另一个改动。**⚠️ 第十轮已推翻本条的后半**：guard **没有**失效——`run_code` 的嵌套派发（`dsh-tools:1306` 的 `parent: exec.token`）绕过 `collapses` 但走完整管线含 `guardReason`，真 token 实测四向对照通过；"整体不装配"也被取代（改为 per-agent 判据 + 裁 `tools:sdk`）。见 §12.7。 |
 | 12 | 决策 8③/11 引的"UNKNOWN_TOOL 先于 guard"是错的 | `prepareExecution` 的 `guardReason`（dsh-tools:3241）在 `dispatchToolBody` 抛 `ToolNotFoundError`（:3308；早前写的 :3307 是 `resolveExecution` 那一行，复核时按安装包逐行核对）之前；`createExecution` 对不可见工具返回 `kind:"ready"`（:3188） | 改文档论据。结论不变（assembly 过滤仍是对的），但真实优势只剩 ①②④⑤ |
 | 13 | 决策 6/9 引的"Claude Code 不用总则"是以偏概全 | Agent SDK 官方文档明确推荐 "add a system prompt section listing available tool categories" | 改文档论据。实现两者都有，与官方建议一致 |
 | 14 | §3.3 "与 lordqyxz 高度收敛"言过其实 | 粒度不同：我们 per-server defer，它全延迟 + `alwaysVisible` 白名单（连内置工具一起延迟） | 改为逐条列真实差异 |
@@ -392,11 +388,11 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 
 ### 12.3 第五轮：独立审查后的整改（F1–F4 修透 + O1 落地）
 
-一轮独立审查把前四轮的每项修复重新取证，结论是"真修了，但没修透"：F1/F2 是补丁式正确（症状修了、根因原样保留），F3 留了三处残留，F4 删得基本干净但留下一个永假守卫与 i18n 漏洞。审查轮还用真 loader 夹具端到端实测出了 O1 的正确形状，**推翻了两条此前写进 OPEN-ITEMS 的停摆理由**（"缺 cordis-plugin-include/group 所以复现不了生产形状"、"dsh-fs/dsh-home-paths 不在依赖树里"——两者都是事实错误）。下表按"错论据 → 证据 → 改动"记录本轮整改。
+一轮独立审查把前四轮的每项修复重新取证，结论是"真修了，但没修透"：F1/F2 是补丁式正确（症状修了、根因原样保留），F3 留了三处残留，F4 删得基本干净但留下一个永假守卫与 i18n 漏洞。审查轮还用真 loader 夹具端到端实测出了 O1 的正确形状，推翻了两条早期停摆理由。下表按"错论据 → 证据 → 改动"记录本轮整改。
 
 | # | 被推翻 / 遗漏的事实 | 证据 | 改动 |
 |---|---|---|---|
-| 20 | **F1 的三边比对对"均匀缺失"结构性失明**。`setDeferAll` 的原始 bug 形态是 index.js / typert.js / client.js **三边同时**缺，而三边同序比对在那种形状下照样绿（当时只有 manifest 的精确计数 34≠35 会红）——OPEN-ITEMS 里"三边比对守住了它"只对不对称退化成立，那句话是错的 | 审查轮变异实验：把 `setDeferAll` 从三边同时删掉 → 三边比对测试**绿**，只有 typert-manifest 计数红 | 补**第四边**：`McpManagerGateway.prototype` / `SkillsManagerGateway.prototype`（纯导入即可枚举，无需起 Context）。新断言"原型上每个方法都必须出现在三份清单"让均匀缺失直接红；仅内部使用的方法（`setDisabled`）显式登记并说明理由。变异复验：三边同删时新断言红、三边比对绿 |
+| 20 | **F1 的三边比对对"均匀缺失"结构性失明**。原始 bug 形态是 index.js / typert.js / client.js 三边同时缺，而三边同序比对在那种形状下照样绿 | 变异实验：把 `setDeferAll` 从三边同时删掉 → 三边比对测试绿，只有 typert-manifest 计数红 | 增加网关原型这第四边；仅内部使用的方法显式登记并说明理由 |
 | 21 | **F2 的 managed 字段清单实缴五份手抄**（一份常量 + 四处手抄）。漂移实验：往常量加一个 `futureField` → 712 个用例全绿，而 round-trip 实测"写出 v1、读回 `undefined`"——静默丢失、零测试覆盖 | 审查轮逐一核实五处：`MANAGED_CONFIG_FIELDS`（唯一真相源）、`entrySpec` 读侧 9 字段、`makeEntry` 10 字段、`warnUnsupported` 的 known 集合、`index.js:1481` `installWorkspaceBuiltins` 10 字段 | 四处全部改引常量（`entrySpec` 的 `transport` 特例显式跳过并注明理由）；known 集合从两份字段常量派生；`installWorkspaceBuiltins` 改用 `builtinSpec()`（`mcp-config.js` 里本来就为这件事存在的函数，此前没复用）。补一条**表驱动 round-trip 测试**（遍历常量本身，每个 MANAGED 字段写进 patch 再读回必须相等）——它让上面的漂移实验变红 |
 | 22 | **F3 的三处残留**：① 项目作用域 ≤6 服务器时整个控件行（含"全部延迟"按钮）不渲染——而项目作用域恰恰是延迟开关的第二个写入口，"唯一入口"在项目小列表下不存在；② 计数口径分裂（客户端按 `filtered`、Host 按 patch 全量），同一次交互出现两个数；③ `ListFooter` 的 `action` 槽 + 4 条 `.dsh-mcp-foot-action` CSS 是死代码，而 docstring 还指示后人往底栏加第二个入口 | 审查轮子审查者抓到、已核实代码路径；计数口径两侧源码对照 | ① 门分成两道：控件本身照旧按数量收，动作行只要有 `toolbarAction` 就渲染（新增 `.dsh-mcp-filters.bare` 单列靠右）；② `deferAllState` 的输入从 `filtered` 改成 `servers`（当前作用域全量），与 Host 的 `state.byName` 作用面一致；③ 删槽位 + 4 条 CSS + 改 docstring，`panel-css-invariants` 加一条"死槽位连样式一起删干净" |
 | 23 | **F4 的删除留了三样**：一个**永假守卫**（`tool-search-wiring.test.mjs` 守 `/estimateSchemasTokens/`，真名是 `estimateSchemaTokens`，差一个 s——即使有人用真名把估算器加回来，这条也永远绿）；5 个在用字符串没有英文条目（含主按钮"全部延迟"/"取消全部延迟"，英文界面主按钮显示中文）；6 条死词条 | 审查轮抽查 + grep 实证；712 个全利用例一条都没抓到 | 正则改成真名（守"不许再加回来"）；词典补 6 条 EN（本轮实测是在用缺英 6 条、死词条 8 条——比审查报告数的 5/6 各多一条，`'中文'` 与 `'已开启（工具经 tool_search 按需加载）'` 也被新测试抓出来）；parity 测试**扩到 `t()` 调用点**（此前只覆盖表驱动标签），同时守"缺英文"与"死词条"两个方向，并要求译得动（`t(key) !== key`） |
@@ -414,7 +410,7 @@ DSH 内置了一套完整的工具延迟加载**传输层**（0.2.0-rc.2，四�
 
 ### 12.4 第七轮：O2 终验（skills 三个 RPC 的投递机制）
 
-OPEN-ITEMS 的 O2 一直写着「三个变更 RPC 的运行中生效性没实测，投递机制是读码推断」。本轮把它验掉：
+早期未验证项是「三个变更 RPC 的运行中生效性没实测，投递机制是读码推断」。本轮把它验掉：
 **推断成立，三个 RPC 都在运行中生效，投递机制就是宿主 watcher → `control.invalidate` → registry 重扫**。
 新增一条用例 `test/skills-host.test.mjs` 的 `the three mutating RPCs take effect in the running host,
 not only on disk`（夹具 = 临时技能根 × 真 `SkillRegistry` × 真 `dsh-skill-filesystem`，`watch: true`；
@@ -462,7 +458,7 @@ not only on disk`（夹具 = 临时技能根 × 真 `SkillRegistry` × 真 `dsh-
 > ⚠️ **2026-10-18 更正**：`descriptionChars` 当天已从代码里删除——目录改 names-only 之后它没有
 > 意义，写进配置会**显式报错**（有单测钉住）。顺带更正一个当时的误判：把 `maxCatalogLines` 归为
 > "不进测试"是对的，但 `descriptionChars` 的问题从来不是"没 stale 风险"，而是**这个数字本身没有
-> 依据**——详见 `.tasks/mcp-tool-search/TUNING-DECISIONS.md` F5/Q1。
+> 依据见下文 §12 的对应修订。
 >
 > ⚠️ **2026-10-26 再更正（§12.11）**：`threshold` 与 `maxCatalogLines` **都已从代码里删除**，
 > 这条批注里"仍然成立的部分"现在一个都不剩。`maxCatalogLines` 是被 `maxCatalogChars` 取代的
@@ -475,9 +471,7 @@ not only on disk`（夹具 = 临时技能根 × 真 `SkillRegistry` × 真 `dsh-
 ### 12.6 第九轮：O6/O7/O8 方案调研（只调研，未改代码）
 
 一轮纯调研（真宿主探针 + 真 `--dump-config` + 官方文档抓取 + 变异复验），产出是选型而不是补丁。
-**产品代码零改动**（`git status` 干净、738 绿）。完整证据与未验证清单已写进
-`.tasks/mcp-tool-search/OPEN-ITEMS.md` 的 O6/O7/O8 条目；下一轮交接提示词在
-`.tasks/mcp-tool-search/NEXT-SESSION.md`。下面只记**被推翻的论据**与**方法教训**。
+**产品代码零改动**（`git status` 干净、738 绿）。早期交接任务文件已清理；下面只记**被推翻的论据**与**方法教训**。
 
 | # | 被推翻 / 遗漏的事实 | 证据 | 结论 |
 |---|---|---|---|
@@ -524,15 +518,13 @@ not only on disk`（夹具 = 临时技能根 × 真 `SkillRegistry` × 真 `dsh-
 - **成本估算要落到具体钩子上。** 一度断言"LRU 要挂进执行管线、成本高"，实际
   `tools.guard` 就是每次调用都经过的现成钩子，记录使用几乎零成本。
 
-**所有最终决策见 `.tasks/mcp-tool-search/DECISIONS.md`。**
+**最终决策见 [ADR 0002](adr/0002-toolsearch-generic-purpose-hints.md)、[ADR 0007](adr/0007-toolsearch-host-prompt-authority.md)、[ADR 0008](adr/0008-toolsearch-recovery-and-ptc-receipts.md)、[ADR 0009](adr/0009-toolsearch-source-browse.md)、[ADR 0017](adr/0017-toolsearch-append-only-sections.md) 与本页“当前契约”。**
 
 ---
 
 ## 12.8 第十一轮：实施（S1–S9 落地，S10 未做）
 
-按 `IMPLEMENT-PLAN.md` 的 S1→S10 实施。**S1–S9 全部落地并各有独立提交**，
-`node --test` 从 738 涨到 **793 全绿**；S10（真机 UI）因上下文预算未做，记在
-`OPEN-ITEMS.md` 的第十一轮小节里。
+该轮 S1→S10 中，**S1–S9 全部落地并各有独立提交**，`node --test` 从 738 涨到 **793 全绿**；S10（真机 UI）未随该轮完成，后续设计以“当前契约”和回归测试为准。
 
 ### 12.8.1 结构变化（这轮真正的改动）
 
@@ -571,7 +563,7 @@ not only on disk`（夹具 = 临时技能根 × 真 `SkillRegistry` × 真 `dsh-
 
 ### 12.8.4 反证（撤掉改动看红）逐条真跑
 
-`IMPLEMENT-PLAN.md` §6 的九条全部跑过，每条都在提交信息里。要点：
+当轮计划的九条验收全部跑过，每条都在提交信息里。要点：
 
 - 撤掉"最多踢一半" → 收敛表用例红（21→1 / 31→11 / 100→50→25→20）。
 - 撤掉"发现即播种 `lastUsed`" → touch 用例与 B8 用例同时红（**注意**：最初那版 B8 用例
@@ -599,7 +591,7 @@ not only on disk`（夹具 = 临时技能根 × 真 `SkillRegistry` × 真 `dsh-
 `static Config = ToolSearchConfigSchema`），cordis 用标准 schema 在加载时校验
 （`resolveConfig` → `runtime.Config['~standard'].validate`）。
 
-**只开三个**（证据见 `TUNING-DECISIONS`）：`maxResults`（Q2/F4）、`maxCatalogChars`（Q4 + §12.11，2026-10-26 由 `maxCatalogLines` 换成字符口径；同日改为**默认关闭的开关**，缺省不截断）、
+**只开三个**（证据见本页实测记录与 §12.11）：`maxResults`、`maxCatalogChars`（2026-10-26 由 `maxCatalogLines` 换成字符口径；同日改为**默认关闭的开关**，缺省不截断）、
 `maxDiscovered`（Q2）。**不开** `requireDiscovery`（Q6：关掉 = 让模型凭记忆直调未加载工具），
 也不开 `toolName` / `stem`（前者是换名逃生门；后者只有两组真实工具集的零误伤证据）。
 `descriptionChars` / `threshold` / `minServerTools` 已删除，schema 的 strict 让它们**写进来就报错**。
@@ -665,7 +657,7 @@ not only on disk`（夹具 = 临时技能根 × 真 `SkillRegistry` × 真 `dsh-
   toast 是宿主原话；重开读回 7；「恢复默认」+ 保存 → 那条覆盖被整条删掉。
 - **顺带定性 O5**（一次连接起两个进程）：同一台夹具在**不装本插件**的对照 profile 里同样双起
   （首个进程收到 **0 条** MCP 消息，第二个 ~100ms 后才握手），所以**不是本插件造成的**，
-  属宿主/`dsh-mcp-client` 侧行为；已记入 `OPEN-ITEMS.md` O5。
+  属宿主/`dsh-mcp-client` 侧行为，不由本插件修复。
 
 
 **仍欠**（⚠️ **2026-10-26 已结清，见 §12.11**）：`maxCatalogLines` 的默认值该不该从 300 抬起。

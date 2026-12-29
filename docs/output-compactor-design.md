@@ -48,5 +48,5 @@
 ## 维护资料
 
 - 源码仓库的 `docs/adr/` 下，0020 记录单包架构与宿主边界，0022 记录过滤器分组与 TOON，0026 记录范围、恢复与验收口径，0030 记录运行模式统一拥有全部内置能力。
-- 仓库中的 `docs/plans/project-visibility-and-release.md` 提供当前反例和验收步骤。`tools.md` 列出生成与验证命令。上述维护资料不随 npm 包分发。
+- 生成、契约与验证命令见 `tools.md`；当前行为以本页、ADR 0026/0029/0030 和生产代码/测试为准。上述维护资料不随 npm 包分发。
 - 早期 RTK 任务对照、WASM 原型测量与分阶段草案可用 `git show v2.3.0:docs/output-compactor-design.md` 查阅。那些数字仅描述当时的实验。

@@ -4,7 +4,7 @@
 - RPC 契约：编辑单一来源 `lib/rpc-contract.js`，运行 `npm run contract:write` 后执行 `npm run contract:check`。`lib/typert.js` 和 `lib/client.js` 的契约段是生成物，不得手改；`lib/index.js` 的宿主方法装配由同一检查校验。
 - 客户端产物：编辑 `lib/client/*.js` 分片，运行 `npm run client:write` 后执行 `npm run client:check`。`lib/client.js` 是拼装产物，不得直接手改。
 - 输出精简核心在 `crates/compactor-core/`。改 Rust 后使用带 `wasm32-unknown-unknown` 目标的 Rust 工具链运行 `npm run wasm:write`，再执行 `npm run wasm:check`。不要手改 `lib/compactor/core.wasm` 或 `core.wasm.json`。检查会比对清单与随包二进制、执行 ABI 自检，不会重编源码。
-- 宿主矩阵：在仓库根运行 `node scripts/host-matrix.mjs --host <版本>`，每腿使用独立安装树。可用版本与依赖面以 `scripts/host-presets.mjs` 为唯一清单，并同步 `.github/workflows/ci.yml`。候选验证需对每版传入同一个 `--artifact <tgz>`，确认实际加载路径。覆盖缺口见[发版计划](docs/plans/project-visibility-and-release.md)。
+- 宿主矩阵：在仓库根运行 `node scripts/host-matrix.mjs --host <版本>`，每腿使用独立安装树。可用版本与依赖面以 `scripts/host-presets.mjs` 为唯一清单，并同步 `.github/workflows/ci.yml`。候选验证需对每版传入同一个 `--artifact <tgz>`，确认实际加载路径；宿主版本与支持边界见 [ADR 0027](docs/adr/0027-pin-five-dsh-prereleases.md)。
 
 ## 项目级配置定向验证
 
@@ -20,7 +20,7 @@ node --test --test-timeout=60000 --test-name-pattern="listWorkspaces enumerates|
 node --test --test-timeout=60000 test/workspace-registry-host.test.mjs
 ```
 
-该命令不读取真实 Desktop profile。两个 0.3 RC 的实体只有旧路径接口。当前这份 RC.1 测试还会直接访问环境接口，不能原样用作旧版通过证明。五个目标已写入[宿主预设](scripts/host-presets.mjs)与 CI，但未运行五版真实安装矩阵前，定向测试不能替代实机验收；版本清单与范围见[ADR 0027](docs/adr/0027-pin-five-dsh-prereleases.md)。
+该命令不读取真实 Desktop profile。两个 0.3 RC 的实体只有旧路径接口。当前这份 RC.1 测试还会直接访问环境接口，不能原样用作旧版通过证明。五个目标已写入[宿主预设](scripts/host-presets.mjs)，由 CI 的 `host-matrix` 作业在隔离安装树逐腿执行；版本清单与范围见 [ADR 0027](docs/adr/0027-pin-five-dsh-prereleases.md)。
 
 ## Skill、工作区界面与发版定向验证
 
@@ -32,7 +32,7 @@ node --test --test-timeout=60000 test/client-hooks.test.mjs test/skills-client.t
 node --test --test-timeout=60000 test/docs-parity.test.mjs test/package-contract.test.mjs test/package-artifact.test.mjs test/release-workflow.test.mjs test/whats-new.test.mjs test/host-matrix-workspace.test.mjs
 ```
 
-这些都是源码树内的定向回归。按[候选验收和发版](docs/plans/project-visibility-and-release.md#候选验收和发版)核对真正随包的入口、五版安装和原生 Shell。
+这些都是源码树内的定向回归。真正随包的入口、五版安装和原生 Shell 由 `.github/workflows/ci.yml` 的 `compactor-cli` 与 `host-matrix` 作业验证。
 
 ## 输出精简定向验证
 

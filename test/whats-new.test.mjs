@@ -38,7 +38,7 @@ test('v2.0.4 keeps the deferred Computer Use guidance notice', () => {
 test('newest whats-new entry and its release notes describe the same things', async () => {
   // 发布闸门之二：`release.yml` 推 tag 时拿 `.github/release-notes/v<version>.md` 当 Release 正文，
   // 面板「更新提示」拿 WHATS_NEW——两处说的必须是同一件事。此前只测"文件存在"，于是可以把一条
-  // 新说明追挂到**已发布**的版本下而不被发现（本轮真犯过，见 OPEN-ITEMS 的 O9 处置）。
+  // 新说明追挂到**已发布**的版本下而不被发现。
   // 对账按**加粗小标题**：它是每条说明的语义锚点，改写措辞不影响，换一件事就会红。
   const newest = WHATS_NEW[WHATS_NEW.length - 1]
   const notes = await readFile(new URL(`../.github/release-notes/v${newest.version}.md`, import.meta.url), 'utf8')

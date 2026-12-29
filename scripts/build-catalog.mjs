@@ -1,4 +1,4 @@
-// 把 `.tasks/mcp-servers-verified.yaml`（逐条一手核实）生成 `lib/mcp-catalog.js`。
+// 把 `scripts/data/mcp-servers/verified.yaml`（逐条一手核实）生成 `lib/mcp-catalog.js`。
 //
 // 为什么用生成器而不是手抄：每条 13 个字段，手抄必然出错；而且这份 YAML 是**有据可查**的
 // 核实产物（每条带来源），让生成器承担搬运、让人只审阅差异，才是可持续的做法。
@@ -21,9 +21,9 @@ import { parse } from 'yaml'
 // 相对**脚本自己**定位，不靠 cwd：从别的目录调用时（`node scripts/build-catalog.mjs`
 // 之外的形式）写错文件是最难发现的一类事故——生成器会安静地改写另一个仓库的同名文件）。
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SOURCE = join(ROOT, '.tasks/mcp-servers-verified.yaml')
+const SOURCE = join(ROOT, 'scripts/data/mcp-servers/verified.yaml')
 // 英文文案副本（可选，见下面「英文文案」那段）。缺席时产物只有中文。
-const SOURCE_EN = join(ROOT, '.tasks/mcp-servers-verified-en.yaml')
+const SOURCE_EN = join(ROOT, 'scripts/data/mcp-servers/verified-en.yaml')
 const TARGET = join(ROOT, 'lib/mcp-catalog.js')
 
 /**
@@ -376,13 +376,13 @@ const MCP_COPY_FIELDS = [...TRANSLATABLE, 'categoryLabel']
 
 const header = `// MCP 服务目录 —— 「MCP 市场」的数据源。
 //
-// ⚠️ 本文件由 \`scripts/build-catalog.mjs\` 从 \`.tasks/mcp-servers-verified.yaml\` 生成。
+// ⚠️ 本文件由 \`scripts/build-catalog.mjs\` 从 \`scripts/data/mcp-servers/verified.yaml\` 生成。
 //    要增删条目请改那份 YAML（它逐条带来源），然后重跑：
 //
 //      node scripts/build-catalog.mjs
 //
 // 语言：中文字段是**基准**（label / summary / access / vendor / categoryLabel），英文由**可选的**副本
-// \`.tasks/mcp-servers-verified-en.yaml\` 提供，生成时写成 \`*En\` 字段（labelEn 等）。
+// \`scripts/data/mcp-servers/verified-en.yaml\` 提供，生成时写成 \`*En\` 字段（labelEn 等）。
 // 副本缺席也能生成，产物就只有中文——面板回落显示中文，即改前的行为。
 // 客户端按界面语言在「原字段 / *En」之间挑，见 lib/client.js 的 pickCatalogText。
 //
@@ -414,7 +414,7 @@ const header = `// MCP 服务目录 —— 「MCP 市场」的数据源。
 //
 // 收录纪律：**宁可少，不可错**。一条装不上的配置比没有这条更糟——用户会以为是插件的锅。
 // 所以只收能追到官方文档/官方仓库的条目；拿不到一手来源的宁可不收（哪些被排除、为什么，
-// 见 \`.tasks/mcp-servers-report.md\`）。
+// 见 \`scripts/data/mcp-servers/report.md\`）。
 //
 // ⚠️ 已知边界：DSH 的 mcp-client **不支持 OAuth 交互授权**（transport.ts 只传
 //    \`requestInit.headers\`，没有 authProvider）。所以只支持 OAuth、拿不到静态 Token 的

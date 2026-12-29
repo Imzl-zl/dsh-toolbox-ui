@@ -1,6 +1,6 @@
 # 面向多用户的输出精简计划，首版覆盖跨平台搜索、文件清单与 Git 信息保留
 
-Status: accepted（架构、范围与正确性要求有效；发布表中自造的百分比、项目数和 p95 硬门槛由 [0029](0029-release-by-real-effect-and-correctness.md) 取代。当前证据、执行顺序和验证状态见[发版计划](../plans/project-visibility-and-release.md)。）
+Status: accepted（架构、范围与正确性要求有效；发布表中自造的百分比、项目数和 p95 硬门槛由 [0029](0029-release-by-real-effect-and-correctness.md) 取代。当前已发布行为见 [0030](0030-compactor-mode-owns-builtins.md) 与[输出精简设计](../output-compactor-design.md)，验证入口见 `tools.md` 和 CI。）
 
 收益基线为 v2.3.0。延续 [0020 的宿主边界](0020-output-compactor-architecture.md)与 [0022 的过滤器分组](0022-oss-filter-families-and-toon.md)。下文的首版范围、技术选择与[发布验收](#发布验收)描述预期行为，历史测量只用于解释取舍。
 
@@ -249,6 +249,6 @@ Status: accepted（架构、范围与正确性要求有效；发布表中自造�
 
 ### 后续证据
 
-[第一轮](../history/output-compactor-follow-up.md)、[第二轮](../history/output-compactor-round-2.md)和[第三轮](../history/project-visibility-round-3.md)保留原始反例与修复记录。旧公开安装包数据没有同配置 v2.3.0 的最终展示分母，无法证明达到 15% 增量。当前证据及未通过项统一见[发版计划](../plans/project-visibility-and-release.md)。
+[第一轮](../history/output-compactor-follow-up.md)、[第二轮](../history/output-compactor-round-2.md)和[第三轮](../history/project-visibility-round-3.md)保留原始反例与修复记录。旧公开安装包数据没有同配置 v2.3.0 的最终展示分母，无法证明达到 15% 增量。历史记录只用于解释取舍，不是待执行清单；当前行为见 [0030](0030-compactor-mode-owns-builtins.md) 与[输出精简设计](../output-compactor-design.md)。
 
 [ADR 0030](0030-compactor-mode-owns-builtins.md) 已取代第 5 项中保留旧规则、添加和撤销的交互约定。恢复要求和输入保护继续有效。

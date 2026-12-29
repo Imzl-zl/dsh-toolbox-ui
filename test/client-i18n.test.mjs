@@ -286,7 +286,7 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     ...i18n.MCP_PRESETS.map((preset) => preset.label),
     // C2 的参数表单：三个字段各有一条标签与一段 ⓘ 说明（说明文字是 tooltip 内容，
     // 同样在渲染点过 t()）。表字段名从 hint 改成 about：它是给普通人的"这个数管什么"，
-    // 不是给懂行的人看的实测记录（证据留在 TUNING-DECISIONS 里）。
+    // 不是给懂行的人看的实测记录。
     ...i18n.SEARCH_PARAM_FIELDS.flatMap((field) => [field.label, field.about]),
     ...Object.values(i18n.BUILTIN_CATEGORY_LABELS),
     ...Object.values(i18n.BUILTIN_LABELS),
