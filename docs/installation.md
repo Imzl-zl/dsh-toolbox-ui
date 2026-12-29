@@ -7,7 +7,7 @@
 
 ## 环境要求
 
-- 已发布的 v2.4.1 不含 `0.4.0-rc.2`。本分支只接受以下六个 DeepSeek Harness 版本 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`。对应配套组合为 Cordis 4.2.1 / Loader·Include 1.2.1、Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4、Cordis 4.3.0 / Loader·Include 1.3.0；当前开发基线是 `0.4.0-rc.1`。
+- v2.4.2 支持以下六个 DeepSeek Harness 版本 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`。对应配套组合为 Cordis 4.2.1 / Loader·Include 1.2.1、Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4、Cordis 4.3.0 / Loader·Include 1.3.0；当前开发基线是 `0.4.0-rc.1`。
 - 已初始化的 `web` profile
 - Node.js 和 pnpm 可由 DSH 的插件命令正常调用
 
@@ -22,19 +22,19 @@
 
 ## 安装
 
-> 下方示例安装 v2.4.1。该版本统一输出精简的顶部模式控制，修复旧规则列表、回读、关闭与升级迁移问题，并保留五版宿主的项目隔离和写入复核。
+> 从 v2.4.2 起支持 DSH `0.4.0-rc.2`。如果升级 Desktop 后工具箱被标为不兼容，请更新插件并重启 DSH。
 
 推荐用 npm 安装：包里的 `^2.x` 范围让后续 `dsh plugin update` 能自动升级小版本。
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^2.4.1
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.2
 ```
 
 也可以固定 GitHub release tag（适合需要锁定某个具体版本时）：
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.1
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.2
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -89,7 +89,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 安装规格 | `update` 的效果 | 怎么跨版本 |
 |---|---|---|
-| `dsh-toolbox-ui@^2.4.1`（npm，推荐） | 在 `^2.x` 内自动升到最新小版本 | 已是自动 |
+| `dsh-toolbox-ui@^2.4.2`（npm，推荐） | 在 `^2.x` 内自动升到最新小版本 | 已是自动 |
 | `github:...#v1.4.0`（tag） | 重新解析同一个 tag，**不会动** | 换成新 tag 重新 `add`：`... #<新 tag>` |
 | `github:...#<commit>` | 同上，固定在 commit | 用新 commit/tag 重新 `add` |
 | `github:...#main`（分支） | 拉取最新 main | 已是自动；但不推荐生产（无 release 门槛） |
