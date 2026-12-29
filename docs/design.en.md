@@ -161,7 +161,7 @@ It is a **blocking** modal (the overlay covers the panel), and that is intention
 
 The DSH host API is declared through `peerDependencies` and `engines.dsh` as `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`; `@deepseek-ai/cordis` is `=4.2.1 || =4.2.2-alpha.4 || =4.3.0` and `@deepseek-ai/cordis-plugin-loader` is `=1.2.1 || =1.2.2-alpha.4 || =1.3.0`. Current admission contains only those five exact versions (see `docs/adr/0027-pin-five-dsh-prereleases.md`).
 
-**Why five exact versions**: `0.3.0-rc.4` and `0.3.0-rc.5` declare Cordis `~4.2.1` and Loader/Include `~1.2.1`; `0.4.0-alpha.2` and `0.4.0-alpha.3` declare Cordis `~4.2.2-alpha.4` and Loader/Include `~1.2.2-alpha.4`; `0.4.0-rc.1` declares Cordis `~4.3.0` and Loader/Include `~1.3.0`. These five share the public foundations below and form version 2.4.0's declared matrix set; a continuous range would accidentally admit the explicitly excluded `0.4.0-alpha.1`, other prereleases, or future patches. CI loads the same candidate tgz in all five isolated legs, while the current development baseline is `0.4.0-rc.1`.
+**Why five exact versions**: `0.3.0-rc.4` and `0.3.0-rc.5` declare Cordis `~4.2.1` and Loader/Include `~1.2.1`; `0.4.0-alpha.2` and `0.4.0-alpha.3` declare Cordis `~4.2.2-alpha.4` and Loader/Include `~1.2.2-alpha.4`; `0.4.0-rc.1` declares Cordis `~4.3.0` and Loader/Include `~1.3.0`. These five share the public foundations below and form version 2.4.1's declared matrix set; a continuous range would accidentally admit the explicitly excluded `0.4.0-alpha.1`, other prereleases, or future patches. CI loads the same candidate tgz in all five isolated legs, while the current development baseline is `0.4.0-rc.1`.
 
 1. **A per-agent presentation criterion**: one process can run native and ptc sessions side by side, while the assembly point only sees the deployment-default layer, so the criterion lives per agent. The current surface uses the step snapshot (`ToolStep.declarations` containing `run_code`) and the per-viewer registration set (`getAll(scope)` / catalog definitions). Mode caches only authoritative step observations; probe results taken without a step are never persisted as the cached mode.
 2. **The PTC manual section `tools:sdk`**: under PTC the model reads the host-rendered declaration text, so being able to edit `assembly.sections` enables token savings. The renderer still lives in `dsh-tool-registry-ptc`, but 0.4-alpha changed its layout; the adapter recognizes declaration maps or per-tool fenced sections from the host's actual output and reuses the host-exported schema projection instead of branching on version strings in business logic.
@@ -199,7 +199,7 @@ How to read the drift job (tiered signal):
 
 - **Supported / candidate channels (`baseline` / `latest` / `next`) fail hard (red)** → the promised support surface or an upcoming RC candidate genuinely changed; fix the plugin at the failure point, or cut a new major release when a breaking generation lands on `next` (e.g. `0.2.3-rc.1`) and retire the oldest generation instead of carrying three branches at once.
 - **Preview channels (`alpha`-only versions and `source HEAD`) are advisory (`continue-on-error` + Job Summary / warning)** → they still run the full runtime suite every week (probing `dsh-tool-executor-*` vs `dsh-tool-registry-*` dynamically) and report real drift without triggering weekly alert fatigue on unstable alpha churn.
-- **Host tool-name drift is recorded/checked by `test/fixtures/host-tool-names.json` and `scripts/update-host-tool-manifest.mjs`**: the snapshot is generated from fixed release tags and commit SHAs via `docs/tool-catalog.md`, shipped aliases, and package-name-located out-of-catalog registrations (CUA, Timeline); `upstream-drift.yml` checks npm candidates against their exact release tag and `source HEAD` against the preview ref, reporting changes read-only into the Job Summary (preview drift never blocks runtime verification). Added/renamed names, alias or package-mapping changes, and missing supplement sources are listed in the report; `test/builtin-tools-sync.test.mjs` checks the single UI display table against the snapshot bidirectionally offline.
+- **Host tool-name drift is recorded/checked by `test/fixtures/host-tool-names.json` and `scripts/update-host-tool-manifest.mjs`**: the runtime tool list is read from the host's current registrations every time; the static snapshot only maintains purpose categories and short labels and never limits which tools can appear. Unlisted names still appear but fall honestly into "Other plugins and unrecognised"; they are not guessed from their names. The snapshot is generated from fixed release tags and commit SHAs via `docs/tool-catalog.md`, shipped aliases, and package-name-located out-of-catalog registrations (CUA, Timeline), currently through `0.4.0-rc.1`; `upstream-drift.yml` checks npm candidates against their exact release tag and `source HEAD` against the preview ref, reporting changes read-only into the Job Summary (preview drift never blocks runtime verification). Added/removed names, aliases, package migrations, schema-digest changes, and missing supplement sources are listed in the report; `test/builtin-tools-sync.test.mjs` checks the single UI display table against the snapshot bidirectionally offline.
 - **The pin / lockfile assertions of `package-contract.test.mjs` fail in a local `npm test`** → the host is usable, go sync the pin: change the presets and development baseline in `scripts/host-presets.mjs` first, then update devDeps in `package.json`, the `ci.yml` matrix, `pnpm-workspace.yaml`, the lockfile, and the translated compatibility docs, then run `pnpm install && npm test` to confirm everything is green. The preset table is the only host list; the matrix names only host versions, and `package-contract.test.mjs` fails when you change just one of them.
 
   This one is **not** reported by the drift job: its `files` is `grep -v 'package-contract'`, so the pin assertions by definition do not participate in drift determination. So "the drift job is green" does not mean the pin is current — between 2026-09-10 and 09-24 the pin sat at `0.1.5-rc.2` while `latest` was already `0.1.5-rc.3` and `next` was `0.1.7-rc.1`, unnoticed for two weeks; that is this gap. Syncing the pin has only two triggers: a human notices a new RC, or someone runs the full suite locally.
@@ -508,16 +508,18 @@ sits below per-tool overrides and above server groups. Groups are **global** con
 scopes are read-only, and writing one through the project path is an explicit error.
 
 **The Tools page groups by purpose and server, with built-ins first.** Known host built-ins are
-grouped by purpose (files / commands and terminals / web / MCP resources / tasks and jobs /
-subagents and teams / skills and interaction / schedules / code and workspace / host and plugins)
-and come **first** — MCP server defaults are managed by the chip on the MCP page, so the Tools page
-is mainly for per-tool built-in configuration. MCP servers are grouped by `serverName` after them
-(read-only, collapsible headers) for per-tool exceptions. Unknown non-MCP names get one honest
-"Other plugins and unrecognised" group — the host exposes no provenance API, so the plugin does not
-guess. MCP tools with ambiguous ownership get their own "Unassigned" group; `tool_search` /
-`run_code` are read-only. Each group header shows the server default, the actual distribution, and
-the number of per-tool overrides; each row offers Follow the server / Host default / Follow global
-(current value) / Resident / On demand.
+grouped by purpose (files / commands and terminals / desktop control / web / MCP resources /
+tasks and jobs / subagents and teams / messages / skills and interaction / schedules / code and
+workspace / host and plugins / other built-ins) and come **first** — MCP server defaults are
+managed by the chip on the MCP page, so the Tools page is mainly for per-tool built-in
+configuration. Non-MCP tools actually registered and owned by this plugin get their own "Toolbox
+plugin" section, separate from both host names and unknown third parties. MCP servers are grouped
+by `serverName` after them (read-only, collapsible headers) for per-tool exceptions. Unknown
+non-MCP names get one honest "Other plugins and unrecognised" group — the host exposes no general
+provenance API, so the plugin does not guess. MCP tools with ambiguous ownership get their own
+"Unassigned" group; `tool_search` / `run_code` are read-only. Each group header shows the server
+default, the actual distribution, and the number of per-tool overrides; each row offers Follow the
+server / Host default / Follow global (current value) / Resident / On demand.
 
 **Scopes.** Global policy lives in the plugin's `config.toolLoading`; a project's policy lives in
 `.dsh/mcp.json` under the same shape. "Inherit" in a project deletes the project key and falls back

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createWasmCompactor } from '../lib/compactor/wasm-host.js'
+import { decodeNavigationDisplay } from '../test-support/release-evaluation/navigation-decoder.mjs'
 
 function decodeNavigation(text, kind) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
@@ -78,6 +79,27 @@ test('navigation filters are byte-reversible through the WASM host for search, c
 
     const noFinalNewline = files.slice(0, -1)
     assertReversible(wasm, 'file-list-v1', noFinalNewline, undefined, 'files')
+  } finally {
+    wasm.dispose()
+  }
+})
+
+test('search grouping never makes a two-space filename look like a Select-String marker', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const stdout = Array.from({ length: 15 }, (_, index) =>
+      `client\\feature\\checkout\\components\\forms\\  case-${index}.js:1:foo\n`).join('')
+    const result = wasm.transform({
+      filter: 'search-paths-v1',
+      tool: 'pwsh',
+      stdout,
+      stderr: '',
+      exitCode: 0,
+    })
+    assert.equal(result.decision, 'replace', result.diagnostics?.[0])
+    assert.equal(decodeNavigationDisplay(result.streams.stdout), stdout)
+    assert.equal(result.streams.stdout.split('\n').some(line =>
+      line.startsWith('  case-') || line.startsWith('> case-')), false)
   } finally {
     wasm.dispose()
   }

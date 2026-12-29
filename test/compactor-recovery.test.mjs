@@ -240,6 +240,95 @@ test('Git selectors identify the exact path and refuse collisions', () => {
   assert.equal(cache.selectFromSidecar(original(diff.originalStdout.repeat(2)), 'file:foo.js').ok, false)
 })
 
+test('Node test selectors require one exact failure identity and report the available failures', () => {
+  const raw = [
+    '✖ failing tests:',
+    '',
+    'test at failure.test.mjs:2:1',
+    '✖ cart checkout (0.6565ms)',
+    '  Error: ONE',
+    '',
+    'test at failure.test.mjs:3:1',
+    '✖ cart (0.0906ms)',
+    '  Error: TWO',
+    '',
+  ].join('\n')
+  const record = {
+    filter: 'node-test-v1',
+    originalStdout: raw,
+    originalContent: raw,
+  }
+
+  const short = cache.selectFromSidecar(record, 'test:cart')
+  assert.equal(short.ok, true)
+  assert.match(short.text, /Error: TWO/)
+  assert.equal(short.text.includes('Error: ONE'), false)
+
+  const long = cache.selectFromSidecar(record, 'test:cart checkout')
+  assert.equal(long.ok, true)
+  assert.match(long.text, /Error: ONE/)
+  assert.equal(long.text.includes('Error: TWO'), false)
+
+  const missing = cache.selectFromSidecar(record, 'test:car')
+  assert.equal(missing.ok, false)
+  assert.equal(missing.reason, 'recall-test-not-found')
+  assert.match(missing.text, /Available failures: cart checkout, cart\./)
+
+  const duplicate = raw.replace('✖ cart (0.0906ms)', '✖ cart (0.1200ms)')
+  const ambiguous = cache.selectFromSidecar({
+    ...record,
+    originalStdout: `${duplicate}test at other.test.mjs:3:1\n✖ cart (0.01ms)\n  Error: THREE\n`,
+    originalContent: `${duplicate}test at other.test.mjs:3:1\n✖ cart (0.01ms)\n  Error: THREE\n`,
+  }, 'test:cart')
+  assert.equal(ambiguous.ok, false)
+  assert.equal(ambiguous.reason, 'recall-ambiguous-test')
+})
+
+test('Git file and hunk selectors page the complete range before applying the recall byte limit', () => {
+  const raw = [
+    'diff --git a/src/big.js b/src/big.js',
+    'index 1111111..2222222 100644',
+    '--- a/src/big.js',
+    '+++ b/src/big.js',
+    '@@ -1,407 +1,407 @@',
+    ...Array.from({ length: 407 }, (_, index) =>
+      `+line-${String(index).padStart(3, '0')}-${'x'.repeat(36)}`),
+    '',
+  ].join('\n')
+  const record = {
+    filter: 'git-diff-v1',
+    version: 3,
+    originalStdout: raw,
+    originalContent: raw,
+  }
+
+  const fileText = raw.replace(/\n$/, '')
+  const hunkText = raw.slice(raw.indexOf('@@')).replace(/\n$/, '')
+  for (const [selector, expected] of [
+    ['file:src/big.js', fileText],
+    ['file:#1', fileText],
+    ['hunk:src/big.js:1', `[src/big.js hunk 1/1]\n${hunkText}`],
+    ['hunk:#1:1', `[#1 hunk 1/1]\n${hunkText}`],
+  ]) {
+    let next = selector
+    let restored = ''
+    let pages = 0
+    while (next) {
+      const page = cache.selectFromSidecar(record, next)
+      assert.equal(page.ok, true, selector)
+      assert.ok(Buffer.byteLength(page.text) <= 16384, selector)
+      assert.doesNotMatch(page.text, /truncated to 200 lines/)
+      const continuation = /\n\[next: (page:\d+:.*)\]$/.exec(page.text)
+      restored += continuation ? page.text.slice(0, continuation.index) : page.text
+      next = continuation?.[1] ?? null
+      pages += 1
+      assert.ok(pages < 10, 'pagination must advance')
+    }
+    assert.ok(pages > 1, selector)
+    assert.equal(restored, expected, selector)
+  }
+})
+
 test('Git path selectors preserve leading spaces and embedded b-slash directories', () => {
   const patch = (path, plus) => `diff --git a/${path} b/${path}\n@@ -1 +1 @@\n-old\n+${plus}\n`
   const diff = original(
@@ -573,9 +662,14 @@ test('recall registration follows active rules and unexpired cached results only
   const audit = new CompactorAuditLog({ filePath: join(sidecar.directory, 'audit.jsonl') })
   let filters = ['search-paths-v1', 'file-list-v1']
   let mode = 'active'
+  let currentConfig = { ...DEFAULT_COMPACTOR_CONFIG, mode, filters }
   const manager = createRecallToolManager(ctx, {
-    sidecar, audit, getConfig: () => ({ ...DEFAULT_COMPACTOR_CONFIG, mode, filters }),
+    sidecar, audit, getConfig: () => currentConfig,
   })
+  const syncConfig = () => {
+    currentConfig = { ...DEFAULT_COMPACTOR_CONFIG, mode, filters }
+    manager.sync()
+  }
   t.after(async () => { manager.dispose(); await ctx.fiber.dispose() })
   await ctx.plugin(LlmRuntime)
   await ctx.plugin((await import('@deepseek-ai/dsh-session-store')).default)
@@ -584,21 +678,21 @@ test('recall registration follows active rules and unexpired cached results only
   await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
   await ctx.plugin(Tools)
   await ctx.plugin(await import('@deepseek-ai/dsh-tool-registry-native'))
-  manager.sync()
+  syncConfig()
   assert.equal(ctx.tools.get('output_recall'), undefined)
   filters = ['git-diff-v1']
-  manager.sync()
+  syncConfig()
   const record = original('文件\n')
   const { id } = await sidecar.save(record)
   filters = ['search-paths-v1']
-  manager.sync()
+  syncConfig()
   const recall = ctx.tools.get('output_recall')
   assert.ok(recall, 'a reversible-only active configuration keeps recall for an unexpired old result')
   mode = 'shadow'
-  manager.sync()
+  syncConfig()
   assert.ok(ctx.tools.get('output_recall'), 'shadow mode still exposes recovery for old active results')
   mode = 'active'
-  manager.sync()
+  syncConfig()
   const run = session => recall.execute({ id, selector: 'full' }, { agent: { session }, callId: 'read' })
   assert.equal(await run({ id: 'a' }), record.originalContent)
   assert.ok(!(await run({ id: 'b' })).includes('文件'))
@@ -612,17 +706,17 @@ test('recall registration follows active rules and unexpired cached results only
   assert.equal(entries[0].afterTokens, Math.ceil(record.originalContent.length / 4))
   assert.ok(entries[0].requestBytes > 0)
   mode = 'off'
-  manager.sync()
+  syncConfig()
   assert.equal(ctx.tools.get('output_recall'), undefined)
   mode = 'active'
-  manager.sync()
+  syncConfig()
   await sidecar.clear()
-  manager.sync()
+  syncConfig()
   assert.equal(ctx.tools.get('output_recall'), undefined)
   filters = ['json-toon-v1']
-  manager.sync()
+  syncConfig()
   assert.equal(ctx.tools.get('output_recall'), undefined, 'always-lossless TOON does not need a recall tool')
   filters = ['kubectl-v1']
-  manager.sync()
+  syncConfig()
   assert.ok(ctx.tools.get('output_recall'), 'ambiguous tables require the recall tool')
 })

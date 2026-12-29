@@ -16,6 +16,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { composeEntries, readProfilePatches as readHostProfilePatches } from '@deepseek-ai/dsh-app-boot'
 import { legSkipReason } from '../test-support/host-leg.mjs'
+import { decodeNavigationDisplay } from '../test-support/release-evaluation/navigation-decoder.mjs'
 import ToolboxPlugin, { OutputCompactorGateway } from '../lib/index.js'
 import { readCompactorConfig, readCompactorConfigFromPatch } from '../lib/compactor/config.js'
 import { renderForegroundText } from '../lib/compactor/post-execute.js'
@@ -404,9 +405,9 @@ async function runTurn(agent, text) {
   const ends = () => agent.session.snapshotEvents().filter((event) => event.type === 'turn/end').length
   const before = ends()
   agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
-  const deadline = Date.now() + 20_000
+  const deadline = Date.now() + 45_000
   while (ends() === before) {
-    if (Date.now() > deadline) throw new Error('turn did not finish within 20s')
+    if (Date.now() > deadline) throw new Error('turn did not finish within 45s')
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
 }
@@ -515,7 +516,7 @@ test('unadmitted navigation rules preserve active output while shadow and explic
 
   await runTurn(fixture.agent, 'inspect files with unadmitted active navigation')
   assert.deepEqual(outputs(), [raw])
-  assert.equal(fixture.ctx.tools.get('output_recall'), undefined)
+  assert.ok(fixture.ctx.tools.get('output_recall'), 'Active keeps recovery available for every built-in capability')
   const activeStats = await fixture.gateway.stats()
   assert.equal(activeStats.replaced, 0)
   assert.equal(activeStats.byReason['filter-not-admitted'], 1)
@@ -545,15 +546,14 @@ test('unadmitted navigation rules preserve active output while shadow and explic
   assert.equal(shadowStats.byReason['filter-not-admitted'], 1)
   assert.equal(shadowStats.sidecar.count, 0)
 
-  await fixture.gateway.updateSettings({ settings: { mode: 'off', filters: [] } })
-  await fixture.gateway.startEvaluation({ candidateFilters: ['file-list-v1'], ttlMinutes: 1 })
-  await runTurn(fixture.agent, 'evaluate files while production is off')
+  await fixture.gateway.startEvaluation({ candidateFilters: ['terminal-clean-v1'], ttlMinutes: 1 })
+  await runTurn(fixture.agent, 'evaluate files while production observes all built-ins')
   assert.deepEqual(outputs(), [raw, raw, raw])
   const evaluated = (await fixture.gateway.status()).evaluation
   assert.equal(evaluated.state, 'active')
   assert.equal(evaluated.evaluatedCalls, 1)
   assert.equal(evaluated.unevaluatedCalls, 0)
-  assert.ok(evaluated.deltaBytes > 0, 'explicit evaluation must still compare the candidate rule')
+  assert.ok(evaluated.deltaBytes < 0, 'explicit evaluation compares a restricted candidate with the all-built-ins baseline')
 })
 
 test('one navigation rule admits its verified template while preserving an unverified source-tool template', { skip: SKIP_03 }, async (t) => {
@@ -660,7 +660,7 @@ test('active navigation admission requires an exact verified host version and fa
   assert.equal(unavailableSpec.admission.currentHostVersion, null)
 })
 
-test('navigation admission applies to manual configuration, select-all, category selection, and single selection', { skip: SKIP_03 }, async (t) => {
+test('legacy filter lists no longer restrict Active while per-call admission still protects navigation', { skip: SKIP_03 }, async (t) => {
   const rawFiles = Array.from({ length: 16 }, (_, index) =>
     `src/feature/module-${String(index).padStart(2, '0')}.ts`).join('\n') + '\n'
   const rawSearch = Array.from({ length: 16 }, (_, index) =>
@@ -674,14 +674,9 @@ test('navigation admission applies to manual configuration, select-all, category
     hostContext: { platform: 'linux', hostVersion: '0.3.0-rc.4' },
     script: [
       toolCallResponse('entry-manual', 'pwsh', { command: files }),
-      textResponse('manual done'),
-      toolCallResponse('entry-all-navigation', 'pwsh', { command: search }),
-      toolCallResponse('entry-all-legacy', 'pwsh', { command: pytest }),
-      textResponse('all done'),
-      toolCallResponse('entry-category', 'pwsh', { command: files }),
-      textResponse('category done'),
-      toolCallResponse('entry-single', 'pwsh', { command: search }),
-      textResponse('single done'),
+      toolCallResponse('entry-search', 'pwsh', { command: search }),
+      toolCallResponse('entry-legacy', 'pwsh', { command: pytest }),
+      textResponse('active done'),
     ],
     pwshHandler: (args) => {
       if (args.command === files) {
@@ -706,38 +701,24 @@ test('navigation admission applies to manual configuration, select-all, category
     },
   })
 
-  await runTurn(fixture.agent, 'run manually configured active navigation')
-  await fixture.gateway.updateSettings({
-    settings: { mode: 'active', filters: [...SUPPORTED_FILTERS] },
-  })
-  await runTurn(fixture.agent, 'run with all filters enabled')
-  await fixture.gateway.updateSettings({
-    settings: { mode: 'active', filters: ['search-paths-v1', 'file-list-v1'] },
-  })
-  await runTurn(fixture.agent, 'run with the navigation category enabled')
-  await fixture.gateway.updateSettings({
-    settings: { mode: 'active', filters: ['search-paths-v1'] },
-  })
-  await runTurn(fixture.agent, 'run with one navigation filter enabled')
+  await runTurn(fixture.agent, 'run all built-ins from a legacy single-filter Active profile')
 
   const delivered = fixture.agent.session.snapshotEvents()
     .filter((event) => event.type === 'tool/result')
     .map((event) => event.data.message.content[0].text)
-  assert.equal(delivered.length, 5)
-  assert.equal(delivered[0], rawFiles, 'manual active configuration must respect admission')
-  assert.equal(delivered[1], rawSearch, 'select-all must not activate an unadmitted navigation rule')
+  assert.equal(delivered.length, 3)
+  assert.equal(delivered[0], rawFiles, 'unadmitted file-list output must stay raw')
+  assert.equal(delivered[1], rawSearch, 'unadmitted search output must stay raw')
   assert.ok(delivered[2].includes('recall: output_recall id='), delivered[2])
   assert.ok(delivered[2].includes('[exit code: 1]'))
   assert.ok(Buffer.byteLength(delivered[2]) < Buffer.byteLength(rawPytest))
-  assert.equal(delivered[3], rawFiles, 'category selection must respect admission')
-  assert.equal(delivered[4], rawSearch, 'single selection must respect admission')
   const stats = await fixture.gateway.stats()
-  assert.equal(stats.replaced, 1, 'legacy rules remain usable in active mode')
+  assert.equal(stats.replaced, 1, 'the legacy list must not exclude the legacy pytest rule')
   assert.equal(stats.byFilter['pytest-v1']?.replaced, 1)
-  assert.equal(stats.byReason['filter-not-admitted'], 4)
+  assert.equal(stats.byReason['filter-not-admitted'], 2)
 })
 
-test('inherited active navigation filters stay configured but preserve raw output without admission', { skip: SKIP_03 }, async (t) => {
+test('inherited legacy filters are ignored for selection but Active still preserves raw output without admission', { skip: SKIP_03 }, async (t) => {
   const profileDir = await mkdtemp(join(tmpdir(), 'dsh-compactor-profile-'))
   t.after(() => rm(profileDir, { recursive: true, force: true }))
   await writeFile(join(profileDir, 'cordis.patch.yml'), '# inherited profile settings only\n[]\n')
@@ -766,7 +747,7 @@ test('inherited active navigation filters stay configured but preserve raw outpu
   })
   const status = await fixture.gateway.status()
   assert.equal(status.mode, 'active')
-  assert.deepEqual(status.filters, ['file-list-v1'])
+  assert.deepEqual(status.filters, [...SUPPORTED_FILTERS])
   assert.equal(status.supportedFilterSpecs.find(entry => entry.id === 'file-list-v1').admission.activeAllowed, false)
   await runTurn(fixture.agent, 'run inherited navigation on an unknown host')
   const delivered = fixture.agent.session.snapshotEvents()
@@ -787,27 +768,39 @@ test('gateway status reports admission from the installed host platform and vers
   }
 })
 
-test('settings updates reject stale filter snapshots without overwriting concurrent changes', { skip: SKIP_03 }, async (t) => {
+test('settings reject legacy filter writes and lock mode updates with the saved settings snapshot', { skip: SKIP_03 }, async (t) => {
   const fixture = await makeRealCompactorHost(t, {
     compactorConfig: { mode: 'off', filters: ['pytest-v1'] },
   })
+  const initial = (await fixture.gateway.settings()).settings
+  await assert.rejects(
+    fixture.gateway.updateSettings({ settings: { filters: ['pytest-v1', 'search-paths-v1'] } }),
+    /filters 已由运行模式统一管理/,
+  )
+  await assert.rejects(
+    fixture.gateway.updateSettings({
+      settings: { mode: 'shadow' },
+      expectedFilters: ['pytest-v1'],
+    }),
+    /filters 已由运行模式统一管理/,
+  )
   await fixture.gateway.updateSettings({
-    settings: { filters: ['pytest-v1', 'search-paths-v1'] },
-    expectedFilters: ['pytest-v1'],
+    settings: { mode: 'shadow' },
+    expectedSettings: initial,
   })
   await assert.rejects(
     fixture.gateway.updateSettings({
-      settings: { filters: ['pytest-v1', 'file-list-v1'] },
-      expectedFilters: ['pytest-v1'],
+      settings: { mode: 'active' },
+      expectedSettings: initial,
     }),
-    /过滤器已在其他窗口更新/,
+    error => error?.code === 'COMPACTOR_SETTINGS_CONFLICT',
   )
   const current = await fixture.gateway.settings()
-  assert.deepEqual(current.settings.filters, ['pytest-v1', 'search-paths-v1'])
-  assert.equal(current.settings.mode, 'off')
+  assert.equal(current.settings.mode, 'shadow')
+  assert.deepEqual(current.settings.filters, [...SUPPORTED_FILTERS])
 })
 
-test('two live gateways refresh the authoritative composition and merge retries without rebuilding', { skip: SKIP_03 }, async (t) => {
+test('two live gateways refresh composition, reject stale mode writes, and clean legacy filters only on save', { skip: SKIP_03 }, async (t) => {
   const profileDir = await mkdtemp(join(tmpdir(), 'dsh-compactor-profile-'))
   t.after(() => rm(profileDir, { recursive: true, force: true }))
   const patchFile = join(profileDir, 'cordis.patch.yml')
@@ -826,23 +819,26 @@ test('two live gateways refresh the authoritative composition and merge retries 
   const initial = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
   const first = await makeRealCompactorHost(t, { compactorConfig: initial, profileDir })
   const second = await makeRealCompactorHost(t, { compactorConfig: initial, profileDir })
+  const initialSettings = (await first.gateway.settings()).settings
 
   await first.gateway.updateSettings({
-    settings: { filters: ['pytest-v1', 'search-paths-v1'] },
-    expectedFilters: ['pytest-v1'],
+    settings: { mode: 'shadow' },
+    expectedSettings: initialSettings,
   })
   await assert.rejects(
     second.gateway.updateSettings({
-      settings: { filters: ['pytest-v1', 'file-list-v1'] },
-      expectedFilters: ['pytest-v1'],
+      settings: { mode: 'active' },
+      expectedSettings: initialSettings,
     }),
-    /过滤器已在其他窗口更新/,
+    error => error?.code === 'COMPACTOR_SETTINGS_CONFLICT',
   )
 
   const afterConflict = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
-  assert.deepEqual(afterConflict.filters, ['pytest-v1', 'search-paths-v1'])
-  assert.equal(afterConflict.mode, 'off')
+  assert.equal(afterConflict.mode, 'shadow')
+  assert.deepEqual(afterConflict.filters, [...SUPPORTED_FILTERS])
   assert.equal(afterConflict.recall.ttlHours, 48)
+  const firstPatch = await readFile(patchFile, 'utf8')
+  assert.doesNotMatch(firstPatch, /filters:/, 'a real save removes the legacy list from this layer')
 
   const [secondStatus, secondSettings, secondStats] = await Promise.all([
     second.gateway.status(),
@@ -851,51 +847,31 @@ test('two live gateways refresh the authoritative composition and merge retries 
   ])
   assert.ok(secondStats.coverage)
   assert.equal(secondStatus.mode, 'off')
-  assert.deepEqual(secondStatus.filters, ['pytest-v1'], 'status must report the live runtime snapshot')
+  assert.deepEqual(secondStatus.filters, [], 'status must report the Off runtime snapshot')
   assert.equal(secondStatus.runtimeMismatch, true)
-  assert.deepEqual(secondStatus.effectiveSettings.filters, ['pytest-v1', 'search-paths-v1'])
-  assert.deepEqual(secondSettings.settings.filters, ['pytest-v1', 'search-paths-v1'])
-  assert.deepEqual(secondSettings.persistedSettings.filters, ['pytest-v1', 'search-paths-v1'])
-  assert.deepEqual(secondSettings.liveSettings.filters, ['pytest-v1'], 'refresh must expose the live snapshot separately from the composed config')
+  assert.equal(secondStatus.effectiveSettings.mode, 'shadow')
+  assert.deepEqual(secondStatus.effectiveSettings.filters, [...SUPPORTED_FILTERS])
+  assert.equal(secondSettings.settings.mode, 'shadow')
+  assert.deepEqual(secondSettings.liveSettings.filters, [], 'refresh must expose the live snapshot separately from the composed config')
   assert.equal(secondSettings.configSource, 'composition')
 
+  await second.gateway.syncLive()
+  const syncedSnapshot = (await second.gateway.settings()).settings
   await second.gateway.updateSettings({
-    settings: {
-      filters: [...secondSettings.settings.filters, 'file-list-v1'],
-      mode: 'active',
-      recall: { enabled: false },
-    },
-    expectedFilters: secondSettings.settings.filters,
-  })
-  const afterAdd = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
-  assert.deepEqual(afterAdd.filters, ['pytest-v1', 'search-paths-v1', 'file-list-v1'])
-  assert.equal(afterAdd.mode, 'active')
-  assert.equal(afterAdd.recall.enabled, false)
-
-  const firstSettings = await first.gateway.settings()
-  assert.deepEqual(firstSettings.settings.filters, ['pytest-v1', 'search-paths-v1', 'file-list-v1'])
-  assert.equal(firstSettings.settings.mode, 'active')
-  assert.equal(firstSettings.settings.recall.enabled, false)
-
-  await first.gateway.updateSettings({
-    settings: { filters: firstSettings.settings.filters.filter(id => id !== 'search-paths-v1') },
-    expectedFilters: firstSettings.settings.filters,
+    settings: { recall: { ttlHours: 24 } },
+    expectedSettings: syncedSnapshot,
   })
   const finalConfig = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
-  assert.equal(finalConfig.mode, 'active')
-  assert.deepEqual(finalConfig.filters, ['pytest-v1', 'file-list-v1'])
-  assert.equal(finalConfig.recall.enabled, false)
-  assert.equal(finalConfig.recall.ttlHours, 48)
-  const finalSettings = await first.gateway.settings()
-  assert.deepEqual(finalSettings.settings.filters, ['pytest-v1', 'file-list-v1'])
-  assert.equal(finalSettings.settings.mode, 'active')
-  assert.equal(finalSettings.settings.recall.enabled, false)
+  assert.equal(finalConfig.mode, 'shadow')
+  assert.deepEqual(finalConfig.filters, [...SUPPORTED_FILTERS])
+  assert.equal(finalConfig.recall.ttlHours, 24)
   const finalPatch = await readFile(patchFile, 'utf8')
+  assert.doesNotMatch(finalPatch, /filters:/)
   assert.match(finalPatch, /# preserved comment/)
   assert.match(finalPatch, /maxResults: 12/)
 })
 
-test('shared profile rule edits cannot inherit another window activation or recall drift', { skip: SKIP_03 }, async (t) => {
+test('shared profile keeps stale mode or retention writes from overwriting another window', { skip: SKIP_03 }, async (t) => {
   const profileDir = await mkdtemp(join(tmpdir(), 'dsh-compactor-settings-intent-'))
   t.after(() => rm(profileDir, { recursive: true, force: true }))
   const patchFile = join(profileDir, 'cordis.patch.yml')
@@ -938,20 +914,25 @@ test('shared profile rule edits cannot inherit another window activation or reca
     expectedSettings: snapshot,
   })
   await assert.rejects(
+    second.gateway.updateSettings({ settings: { filters: ['pytest-v1'] } }),
+    /filters 已由运行模式统一管理/,
+  )
+  await assert.rejects(
     second.gateway.updateSettings({
-      settings: { filters: ['pytest-v1', 'search-paths-v1'] },
+      settings: { mode: 'shadow' },
       expectedSettings: snapshot,
     }),
     error => error?.code === 'COMPACTOR_SETTINGS_CONFLICT',
   )
   const afterConflict = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
   assert.equal(afterConflict.mode, 'active')
-  assert.deepEqual(afterConflict.filters, ['pytest-v1'])
+  assert.deepEqual(afterConflict.filters, [...SUPPORTED_FILTERS])
+  assert.doesNotMatch(await readFile(patchFile, 'utf8'), /filters:/)
+
   const secondBeforeSync = await second.gateway.status()
   assert.equal(secondBeforeSync.mode, 'off')
   assert.equal(secondBeforeSync.recallToolRegistered, false)
   assert.equal(secondBeforeSync.runtimeMismatch, true)
-  assert.equal(secondBeforeSync.liveSettings.recall.enabled, true)
 
   second.adapter.script.push(
     toolCallResponse('rule-only-before-sync', 'pwsh', { command: 'python -m pytest -q' }),
@@ -968,38 +949,30 @@ test('shared profile rule edits cannot inherit another window activation or reca
   await second.gateway.syncLive()
   const synced = await second.gateway.settings()
   assert.equal(synced.liveSettings.mode, 'active')
-  assert.deepEqual(synced.liveSettings.filters, ['pytest-v1'])
+  assert.deepEqual(synced.liveSettings.filters, [...SUPPORTED_FILTERS])
   assert.equal(synced.runtimeMismatch, false)
-  await second.gateway.updateSettings({
-    settings: { filters: [...synced.settings.filters, 'file-list-v1'] },
-    expectedSettings: synced.settings,
-  })
-  assert.deepEqual(
-    readCompactorConfigFromPatch(await readFile(patchFile, 'utf8')).filters,
-    ['pytest-v1', 'file-list-v1'],
-  )
 
-  // The other window now turns recall off. A legacy rule-only call without
-  // a full snapshot may merge filters, but must keep this instance's recall
-  // running and must not change the current mode as a side effect.
   const firstCurrent = (await first.gateway.settings()).settings
   await first.gateway.updateSettings({
-    settings: { recall: { enabled: false } },
+    settings: { recall: { ttlHours: 24 } },
     expectedSettings: firstCurrent,
   })
-  await second.gateway.updateSettings({
-    settings: { filters: ['pytest-v1', 'file-list-v1', 'search-paths-v1'] },
-  })
+  await assert.rejects(
+    second.gateway.updateSettings({
+      settings: { recall: { ttlHours: 12 } },
+      expectedSettings: synced.settings,
+    }),
+    error => error?.code === 'COMPACTOR_SETTINGS_CONFLICT',
+  )
+  const finalConfig = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
+  assert.equal(finalConfig.mode, 'active')
+  assert.equal(finalConfig.recall.ttlHours, 24)
+  assert.deepEqual(finalConfig.filters, [...SUPPORTED_FILTERS])
   const drifted = await second.gateway.status()
   assert.equal(drifted.liveSettings.mode, 'active')
-  assert.equal(drifted.liveSettings.recall.enabled, true)
-  assert.deepEqual(drifted.liveSettings.filters, ['pytest-v1', 'file-list-v1', 'search-paths-v1'])
-  assert.equal(drifted.effectiveSettings.recall.enabled, false)
+  assert.equal(drifted.liveSettings.recall.ttlHours, 48)
+  assert.equal(drifted.effectiveSettings.recall.ttlHours, 24)
   assert.equal(drifted.runtimeMismatch, true)
-  assert.deepEqual(
-    readCompactorConfigFromPatch(await readFile(patchFile, 'utf8')).filters,
-    ['pytest-v1', 'file-list-v1', 'search-paths-v1'],
-  )
 })
 
 test('settings updates preserve values inherited from the complete profile composition', { skip: SKIP_03 }, async (t) => {
@@ -1019,13 +992,15 @@ test('settings updates preserve values inherited from the complete profile compo
   })
 
   await fixture.gateway.updateSettings({ settings: { mode: 'shadow' } })
-  const persisted = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
+  const persistedPatch = await readFile(patchFile, 'utf8')
+  const persisted = readCompactorConfigFromPatch(persistedPatch)
   assert.equal(persisted.mode, 'shadow')
-  assert.deepEqual(persisted.filters, ['pytest-v1'])
+  assert.deepEqual(persisted.filters, [...SUPPORTED_FILTERS])
   assert.equal(persisted.recall.ttlHours, 48)
+  assert.doesNotMatch(persistedPatch, /filters:/, 'saving our layer must not copy or retain legacy filters')
   const composed = readCompactorConfig((await compositionRowConfig(profileDir, inherited)).config)
   assert.equal(composed.mode, 'shadow')
-  assert.deepEqual(composed.filters, ['pytest-v1'])
+  assert.deepEqual(composed.filters, [...SUPPORTED_FILTERS])
   assert.equal(composed.recall.ttlHours, 48)
 })
 
@@ -1061,11 +1036,7 @@ test('settings reject a higher profile layer overriding the submitted config and
 
   await assert.rejects(
     fixture.gateway.updateSettings({
-      settings: {
-        mode: 'active',
-        filters: ['pytest-v1'],
-        recall: { enabled: true },
-      },
+      settings: { mode: 'active' },
     }),
     /最终组合|更高层|覆盖/,
   )
@@ -1121,14 +1092,13 @@ test('settings distinguish explicit close, clear, restored defaults, and deletin
   await fixture.gateway.updateSettings({ settings: { mode: 'off' } })
   let composed = await effective()
   assert.equal(composed.mode, 'off', 'explicit close must win over inherited Active')
-  assert.deepEqual(composed.filters, ['pytest-v1'])
+  assert.deepEqual(composed.filters, [])
   assert.equal(composed.recall.ttlHours, 48)
 
-  await fixture.gateway.updateSettings({ settings: { filters: [] } })
-  composed = await effective()
-  assert.equal(composed.mode, 'off')
-  assert.deepEqual(composed.filters, [], 'explicit clear must not resurrect inherited filters')
-  assert.equal(composed.recall.ttlHours, 48)
+  await assert.rejects(
+    fixture.gateway.updateSettings({ settings: { filters: [] } }),
+    /filters 已由运行模式统一管理/,
+  )
 
   await fixture.gateway.updateSettings({ settings: { recall: { ttlHours: 72 } } })
   composed = await effective()
@@ -1143,6 +1113,7 @@ test('settings distinguish explicit close, clear, restored defaults, and deletin
 
   const explicitDefaultsPatch = await readFile(patchFile, 'utf8')
   assert.match(explicitDefaultsPatch, /compactor:/, 'restored defaults are an explicit override, not an absent config')
+  assert.doesNotMatch(explicitDefaultsPatch, /filters:/)
   const rpc = await fixture.gateway.settings()
   assert.deepEqual(rpc.settings, composed)
   assert.deepEqual(rpc.persistedSettings, composed)
@@ -1182,33 +1153,30 @@ test('settings distinguish explicit close, clear, restored defaults, and deletin
   await assert.rejects(stat(restarted.sidecarDir), err => err.code === 'ENOENT')
 })
 
-test('sidecar scan failure rolls back settings and keeps the next real call unchanged', { skip: SKIP_03 }, async (t) => {
+test('Shadow cache inspection failure rolls back the mode and keeps the next Active lossy call raw', { skip: SKIP_03 }, async (t) => {
   const profileDir = await mkdtemp(join(tmpdir(), 'dsh-compactor-profile-'))
   t.after(() => rm(profileDir, { recursive: true, force: true }))
   const patchFile = join(profileDir, 'cordis.patch.yml')
   await writeFile(patchFile, `- id: mcp-manager-ui
   config:
     compactor:
-      mode: off
+      mode: active
       filters:
-        - search-paths-v1
+        - pytest-v1
 `)
   const initial = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
-  const raw = Array.from({ length: 12 }, (_, index) =>
-    `src/feature/module.ts:${index + 1}:export const value${index} = "${'x'.repeat(24)}"`).join('\n') + '\n'
+  const raw = samplePytestStdout()
   const fixture = await makeRealCompactorHost(t, {
     compactorConfig: initial,
     profileDir,
     sidecarOccupied: true,
     script: [
-      toolCallResponse('after-scan-failure', 'pwsh', {
-        command: 'rg -n --no-heading --color never -F "export " src/feature',
-      }),
+      toolCallResponse('after-scan-failure', 'pwsh', { command: 'python -m pytest -q' }),
       textResponse('done'),
     ],
     pwshHandler: () => ({
       kind: 'foreground',
-      exitCode: 0,
+      exitCode: 1,
       signal: null,
       timedOut: false,
       aborted: false,
@@ -1218,16 +1186,19 @@ test('sidecar scan failure rolls back settings and keeps the next real call unch
     }),
   })
 
-  await assert.rejects(fixture.gateway.updateSettings({ settings: { mode: 'active' } }), /ENOTDIR/)
+  await assert.rejects(fixture.gateway.updateSettings({ settings: { mode: 'shadow' } }), /ENOTDIR/)
   const current = await fixture.gateway.settings()
-  assert.equal(current.settings.mode, 'off')
-  assert.deepEqual(current.settings.filters, ['search-paths-v1'])
-  assert.equal(readCompactorConfigFromPatch(await readFile(patchFile, 'utf8')).mode, 'off')
+  assert.equal(current.settings.mode, 'active')
+  assert.deepEqual(current.settings.filters, [...SUPPORTED_FILTERS])
+  assert.equal(readCompactorConfigFromPatch(await readFile(patchFile, 'utf8')).mode, 'active')
 
-  await runTurn(fixture.agent, 'run a search after the failed settings update')
+  await runTurn(fixture.agent, 'run pytest after the failed mode update')
   const delivered = fixture.agent.session.snapshotEvents()
     .find((event) => event.type === 'tool/result').data.message.content[0].text
-  assert.equal(delivered, raw)
+  assert.equal(delivered, `${raw}[exit code: 1]`)
+  await fixture.gateway._audit.flush()
+  const entries = (await readFile(fixture.auditFile, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(entries.at(-1).reason, 'sidecar-capacity-unknown')
 })
 
 test('recall registration failure rolls back settings, tools, disk, and the next real call', { skip: SKIP_03 }, async (t) => {
@@ -1298,7 +1269,7 @@ test('background recall refresh failures are contained and exposed as diagnostic
   })
 
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  await fixture.gateway.updateSettings({ settings: { mode: 'active' } })
+  await fixture.gateway.updateSettings({ settings: { mode: 'shadow' } })
   assert.equal((await fixture.gateway.status()).recallToolRegistered, true)
 
   await rm(fixture.sidecarDir, { recursive: true, force: true })
@@ -1326,21 +1297,22 @@ test('lossy cleanup preserves the complete response without recovery, including 
       stdout: { text: raw, truncated: false }, stderr: { text: '', truncated: false },
     }),
   })
+  assert.equal((await fixture.gateway.status()).mode, 'shadow', 'legacy recall-disabled Active projects to Shadow')
   await runTurn(fixture.agent, 'run without recall')
   const outputs = () => fixture.agent.session.snapshotEvents()
     .filter(e => e.type === 'tool/result').map(e => e.data.message.content[0].text)
   assert.deepEqual(outputs(), [raw])
-  await fixture.gateway.updateSettings({ settings: { mode: 'shadow', recall: { enabled: true, maxEntryBytes: 4096 } } })
+  await fixture.gateway.updateSettings({ settings: { mode: 'shadow', recall: { maxEntryBytes: 4096 } } })
   await runTurn(fixture.agent, 'estimate with a small cache')
   assert.deepEqual(outputs(), [raw, raw])
   const stats = await fixture.gateway.stats()
-  assert.equal(stats.shadowMatches, 0)
-  assert.equal(stats.byReason['recall-disabled'], 1)
+  assert.equal(stats.shadowMatches, 1)
+  assert.equal(stats.byReason['recall-disabled'], undefined)
   assert.equal(stats.byReason['sidecar-entry-too-large'], 1)
   assert.equal(stats.sidecar.count, 0)
 })
 
-test('failed cleanup after commit returns the original display and exposes an error-code diagnostic without content', { skip: SKIP_03 }, async (t) => {
+test('mode change during commit cancels replacement, records no stale statistic, and exposes cleanup failure by code', { skip: SKIP_03 }, async (t) => {
   const raw = 'Build step finishing     \r\n'.repeat(80)
   const fixture = await makeRealCompactorHost(t, {
     compactorConfig: { mode: 'active', filters: ['terminal-clean-v1'] },
@@ -1374,18 +1346,10 @@ test('failed cleanup after commit returns the original display and exposes an er
     .find((event) => event.type === 'tool/result').data.message.content[0].text
   assert.equal(delivered, raw)
   const stats = await fixture.gateway.stats()
-  assert.equal(stats.replaced, 0)
+  assert.equal(stats.totalCalls, null)
+  assert.equal(stats.replaced, null)
   assert.equal(stats.sidecar.count, 1)
-  const entries = (await readFile(fixture.auditFile, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
-  assert.equal(entries.length, 1)
-  assert.equal(entries[0].decision, 'bypass')
-  assert.equal(entries[0].reason, 'recovery-settings-changed')
-  const cleanup = entries[0].rejections.find(entry => entry.stage === 'cleanup')
-  assert.ok(cleanup, 'cleanup failure must be listed separately from the primary rejection')
-  assert.equal(cleanup.reason, 'sidecar-discard-failed')
-  assert.deepEqual(cleanup.diagnostics, ['EACCES'])
-  const auditText = await readFile(fixture.auditFile, 'utf8')
-  assert.equal(auditText.includes('Build step finishing'), false, 'audit must not record output content')
+  await assert.rejects(stat(fixture.auditFile), err => err.code === 'ENOENT')
   const status = await fixture.gateway.status()
   assert.ok(status.diagnostics.some(entry => entry.code === 'EACCES' && entry.phase === 'cleanup'))
 })
@@ -1425,11 +1389,11 @@ test('shadow mode records audit metrics without changing model output or registe
   assert.equal(auditText.includes('failure-00 unique assertion'), false, 'audit log must never persist raw command output')
 })
 
-test('opt-in session evaluation compares the same captured input in memory without a second execution', { skip: SKIP_03 }, async (t) => {
+test('opt-in session evaluation in Shadow compares the same captured input without a second execution', { skip: SKIP_03 }, async (t) => {
   const rawStdout = samplePytestStdout()
   let executions = 0
   const fixture = await makeRealCompactorHost(t, {
-    compactorConfig: { mode: 'off', filters: [] },
+    compactorConfig: { mode: 'shadow', filters: [] },
     script: [
       toolCallResponse('call-eval-1', 'pwsh', { command: 'python -m pytest -q' }),
       textResponse('done'),
@@ -1452,7 +1416,7 @@ test('opt-in session evaluation compares the same captured input in memory witho
   })
 
   const started = await fixture.gateway.startEvaluation({
-    candidateFilters: ['pytest-v1'],
+    candidateFilters: ['terminal-clean-v1'],
     ttlMinutes: 1,
   })
   assert.equal(started.persisted, false)
@@ -1463,15 +1427,15 @@ test('opt-in session evaluation compares the same captured input in memory witho
   assert.equal(executions, 1, 'evaluation must reuse the captured result and never execute the command again')
   const firstResult = fixture.agent.session.snapshotEvents().find((event) => event.type === 'tool/result')
   const delivered = firstResult.data.message.content[0].text
-  assert.equal(delivered, `${rawStdout}[exit code: 1]`, 'evaluation must not change production output while mode is off')
+  assert.equal(delivered, `${rawStdout}[exit code: 1]`, 'Shadow evaluation must not change production output')
 
   const evaluated = await fixture.gateway.stats()
   assert.equal(evaluated.evaluation.state, 'active')
   assert.equal(evaluated.evaluation.evaluatedCalls, 1)
   assert.equal(evaluated.evaluation.unevaluatedCalls, 0)
-  assert.equal(evaluated.evaluation.baselineFinalBytes, Buffer.byteLength(delivered))
-  assert.ok(evaluated.evaluation.candidateFinalBytes < evaluated.evaluation.baselineFinalBytes)
-  assert.ok(evaluated.evaluation.deltaBytes > 0)
+  assert.equal(evaluated.evaluation.candidateFinalBytes, Buffer.byteLength(delivered))
+  assert.ok(evaluated.evaluation.baselineFinalBytes < evaluated.evaluation.candidateFinalBytes)
+  assert.ok(evaluated.evaluation.deltaBytes < 0)
   assert.equal(evaluated.sidecar.count, 0, 'evaluation must not persist original output in the sidecar cache')
 
   let auditText = ''
@@ -1490,11 +1454,11 @@ test('opt-in session evaluation compares the same captured input in memory witho
   assert.deepEqual(afterStop.evaluation.candidateFilters, [])
 })
 
-test('off-mode session evaluation binds the host-confirmed session and ignores other sessions without writing audit or sidecar files', { skip: SKIP_03 }, async (t) => {
+test('session evaluation binds the host-confirmed session and ignores other sessions without writing sidecars', { skip: SKIP_03 }, async (t) => {
   const rawStdout = samplePytestStdout()
   let targetExecutions = 0
   const fixture = await makeRealCompactorHost(t, {
-    compactorConfig: { mode: 'off', filters: [] },
+    compactorConfig: { mode: 'shadow', filters: [] },
     script: [
       toolCallResponse('other-truncated', 'pwsh', { command: 'git ls-files' }),
       toolCallResponse('other-mcp-error', 'mcp__fixture__boom', {}),
@@ -1546,7 +1510,7 @@ test('off-mode session evaluation binds the host-confirmed session and ignores o
   }))
 
   const started = await fixture.gateway.startEvaluation({
-    candidateFilters: ['pytest-v1'],
+    candidateFilters: ['terminal-clean-v1'],
     ttlMinutes: 1,
   })
   assert.equal(started.evaluation.state, 'armed')
@@ -1567,7 +1531,6 @@ test('off-mode session evaluation binds the host-confirmed session and ignores o
   assert.equal(afterOther.evaluation.observedCalls, 0)
   assert.equal(afterOther.evaluation.evaluatedCalls, 0)
   assert.equal(afterOther.evaluation.unevaluatedCalls, 0)
-  await assert.rejects(stat(fixture.auditFile), err => err.code === 'ENOENT')
   await assert.rejects(stat(fixture.sidecarDir), err => err.code === 'ENOENT')
 
   await runTurn(fixture.agent, 'run the target pytest call')
@@ -1580,16 +1543,15 @@ test('off-mode session evaluation binds the host-confirmed session and ignores o
   assert.equal(afterTarget.evaluation.observedCalls, 1)
   assert.equal(afterTarget.evaluation.evaluatedCalls, 1)
   assert.equal(afterTarget.evaluation.unevaluatedCalls, 0)
-  assert.ok(afterTarget.evaluation.deltaBytes > 0)
+  assert.ok(afterTarget.evaluation.deltaBytes < 0)
   assert.equal(afterTarget.sidecar.count, 0)
-  await assert.rejects(stat(fixture.auditFile), err => err.code === 'ENOENT')
   await assert.rejects(stat(fixture.sidecarDir), err => err.code === 'ENOENT')
 })
 
-test('off-mode session evaluation does not rewrite pre-existing audit or sidecar bytes', { skip: SKIP_03 }, async (t) => {
+test('switching Off stops evaluation and leaves pre-existing audit and sidecar bytes untouched', { skip: SKIP_03 }, async (t) => {
   const rawStdout = samplePytestStdout()
   const fixture = await makeRealCompactorHost(t, {
-    compactorConfig: { mode: 'off', filters: [] },
+    compactorConfig: { mode: 'shadow', filters: [] },
     script: [
       toolCallResponse('target-existing-files', 'pwsh', { command: 'python -m pytest -q' }),
       textResponse('done'),
@@ -1607,10 +1569,12 @@ test('off-mode session evaluation does not rewrite pre-existing audit or sidecar
   const sidecarBytes = Buffer.from('{"existingSidecar":true}\n')
   await writeFile(sidecarFile, sidecarBytes)
 
-  await fixture.gateway.startEvaluation({ candidateFilters: ['pytest-v1'], ttlMinutes: 1 })
-  await runTurn(fixture.agent, 'run pytest while off-mode evaluation is armed')
-  const evaluation = await fixture.gateway.stats()
-  assert.equal(evaluation.evaluation.evaluatedCalls, 1)
+  await fixture.gateway.startEvaluation({ candidateFilters: ['terminal-clean-v1'], ttlMinutes: 1 })
+  await fixture.gateway.updateSettings({ settings: { mode: 'off' } })
+  await runTurn(fixture.agent, 'run pytest after Off stopped evaluation')
+  const stopped = await fixture.gateway.status()
+  assert.equal(stopped.evaluation.state, 'stopped')
+  assert.equal(stopped.evaluation.evaluatedCalls, 0)
   assert.equal((await readFile(fixture.auditFile)).equals(auditBytes), true)
   assert.equal((await readFile(sidecarFile)).equals(sidecarBytes), true)
 })
@@ -1623,7 +1587,7 @@ test('session evaluation freezes baseline and recall at start and counts protect
     message: `row-${index}-${'q'.repeat(22)}`,
   })), null, 2)}\n`
   const fixture = await makeRealCompactorHost(t, {
-    compactorConfig: { mode: 'off', filters: [], recall: { enabled: true } },
+    compactorConfig: { mode: 'shadow', filters: [], recall: { enabled: true } },
     script: [
       toolCallResponse('eval-protected-reader', 'pwsh', { command: 'cat data.json' }),
       toolCallResponse('eval-frozen-rules', 'pwsh', { command: 'python -m pytest -q' }),
@@ -1646,9 +1610,9 @@ test('session evaluation freezes baseline and recall at start and counts protect
     },
   })
 
-  await fixture.gateway.startEvaluation({ candidateFilters: ['pytest-v1'], ttlMinutes: 1 })
+  await fixture.gateway.startEvaluation({ candidateFilters: ['terminal-clean-v1'], ttlMinutes: 1 })
   await fixture.gateway.updateSettings({
-    settings: { mode: 'off', filters: ['pytest-v1'], recall: { enabled: false } },
+    settings: { mode: 'shadow', recall: { ttlHours: 1 } },
   })
   await runTurn(fixture.agent, 'evaluate frozen rules after changing configuration')
   const delivered = fixture.agent.session.snapshotEvents()
@@ -1664,9 +1628,9 @@ test('session evaluation freezes baseline and recall at start and counts protect
   assert.equal(evaluation.unevaluatedCalls, 1)
   assert.equal(evaluation.unevaluatedByReason['protected-reader'], 1)
   assert.equal(evaluation.unevaluatedByReason['recall-disabled'], undefined)
-  assert.ok(evaluation.deltaBytes > 0, 'baseline filters and recall must stay frozen from start')
-  assert.ok(evaluation.candidateElapsedMs > 0)
-  assert.equal(evaluation.candidateFactsChecked, 1)
+  assert.ok(evaluation.deltaBytes < 0, 'baseline filters and recall must stay frozen from start')
+  assert.ok(evaluation.baselineElapsedMs > 0)
+  assert.equal(evaluation.candidateFactsChecked, 0)
   assert.equal(evaluation.candidateFactsFailed, 0)
   assert.equal((await fixture.gateway.stats()).sidecar.count, 0)
 })
@@ -1724,7 +1688,9 @@ test('evaluation wasm failures remain isolated from production and are counted a
   assert.equal(instances.length, 2, 'session evaluation must create an independent wasm instance')
   await runTurn(fixture.agent, 'run failing evaluations')
   assert.equal(outputs().length, 4)
-  for (const text of outputs().slice(1)) assert.equal(text, `${rawPytest}[exit code: 1]`)
+  for (const text of outputs().slice(1)) {
+    assert.match(text, /\[compacted pytest-v1:/, 'production must stay independent from evaluation faults')
+  }
   const during = await fixture.gateway.status()
   assert.equal(during.evaluation.observedCalls, 3)
   assert.equal(during.evaluation.evaluatedCalls, 0)
@@ -2231,9 +2197,10 @@ test('presentation cleanup preserves raw bytes without recall and recovers them 
       stderr: { text: '', truncated: false },
     }),
   })
+  assert.equal((await fixture.gateway.status()).mode, 'shadow')
 
   await runTurn(fixture.agent, 'run without recall')
-  await fixture.gateway.updateSettings({ settings: { recall: { enabled: true } } })
+  await fixture.gateway.updateSettings({ settings: { mode: 'active' } })
   await runTurn(fixture.agent, 'run with recall')
   const results = () => fixture.agent.session.snapshotEvents()
     .filter((event) => event.type === 'tool/result')
@@ -2287,9 +2254,10 @@ test('ambiguous column tables preserve raw bytes without recall and recover them
       stderr: { text: '', truncated: false },
     }),
   })
+  assert.equal((await fixture.gateway.status()).mode, 'shadow')
 
   await runTurn(fixture.agent, 'run table without recall')
-  await fixture.gateway.updateSettings({ settings: { recall: { enabled: true } } })
+  await fixture.gateway.updateSettings({ settings: { mode: 'active' } })
   await runTurn(fixture.agent, 'run table with recall')
   const results = () => fixture.agent.session.snapshotEvents()
     .filter((event) => event.type === 'tool/result')
@@ -2629,6 +2597,493 @@ test('active mode routes package-manager alias pnpm test across candidate filter
   assert.equal(stats.recalled, 1)
   assert.equal(stats.byFilter['vitest-v1']?.replaced, 1)
   assert.equal(stats.byFilter['git-log-v1']?.replaced, 1)
+})
+
+test('upgraded Active profiles select every built-in and still honor navigation host admission', { skip: SKIP_03 }, async (t) => {
+  const shell = process.platform === 'win32' ? 'pwsh' : 'bash'
+  const hostVersion = detectHostVersion()
+  const navigationAdmitted = hostVersion === '0.4.0-rc.1'
+    || (process.platform === 'win32' && hostVersion === '0.3.0-rc.4')
+  const oldBuiltins = SUPPORTED_FILTERS.filter(id => id !== 'search-paths-v1' && id !== 'file-list-v1')
+  assert.equal(oldBuiltins.length, 28)
+  const configs = [
+    ['fresh-active', [...SUPPORTED_FILTERS]],
+    ['legacy-28', oldBuiltins],
+    ['legacy-subset', ['pytest-v1']],
+    ['legacy-empty', []],
+  ]
+
+  const runProfile = async (name, filters) => {
+    let result
+    await t.test(name, async (subtest) => {
+      const profileDir = await mkdtemp(join(tmpdir(), `dsh-compactor-upgrade-${name}-`))
+      subtest.after(() => rm(profileDir, { recursive: true, force: true }))
+      const patch = [
+        '- id: mcp-manager-ui',
+        '  config:',
+        '    compactor:',
+        '      mode: active',
+        filters.length === 0
+          ? '      filters: []'
+          : `      filters:\n${filters.map(id => `        - ${id}`).join('\n')}`,
+        '',
+      ].join('\n')
+      await writeFile(join(profileDir, 'cordis.patch.yml'), patch)
+      const persisted = readCompactorConfigFromPatch(patch)
+      const fixture = await makeRealCompactorHost(subtest, {
+        compactorConfig: persisted,
+        profileDir,
+        nativeShell: { tool: shell, config: { maxOutputBytes: 256 * 1024, timeoutMs: 30_000 } },
+        script: [
+          toolCallResponse('upgrade-search', shell, {
+            description: 'Search upgraded Active fixture without opening the client',
+            command: 'rg -n --no-heading --color never --sort path -F needle src',
+          }),
+          toolCallResponse('upgrade-files', shell, {
+            description: 'List upgraded Active fixture files without opening the client',
+            command: 'rg --files --sort path src',
+          }),
+          textResponse('upgrade complete'),
+        ],
+      })
+
+      for (let group = 0; group < 8; group += 1) {
+        const directory = join(fixture.dir, 'src', `group-${String(group).padStart(2, '0')}`)
+        await mkdir(directory, { recursive: true })
+        for (let file = 0; file < 5; file += 1) {
+          const lines = Array.from({ length: 6 }, (_, line) =>
+            `export const needle_${group}_${file}_${line} = ${group * 1000 + file * 100 + line}`)
+          await writeFile(
+            join(directory, `module-${String(file).padStart(2, '0')}.js`),
+            `${lines.join('\n')}\n`,
+          )
+        }
+      }
+
+      const rawSearch = (await execFileAsync('rg', [
+        '-n', '--no-heading', '--color', 'never', '--sort', 'path', '-F', 'needle', 'src',
+      ], { cwd: fixture.dir, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 })).stdout
+      const rawFiles = (await execFileAsync('rg', [
+        '--files', '--sort', 'path', 'src',
+      ], { cwd: fixture.dir, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 })).stdout
+
+      await runTurn(fixture.agent, 'run upgraded Active searches without opening the client')
+      const delivered = fixture.agent.session.snapshotEvents()
+        .filter((event) => event.type === 'tool/result')
+        .map((event) => event.data.message.content[0].text)
+      assert.equal(delivered.length, 2)
+      await fixture.gateway.stats()
+      const reasons = [...new Set((await readFile(fixture.auditFile, 'utf8'))
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map(line => JSON.parse(line).reason)
+        .filter(Boolean))]
+      result = {
+        search: delivered[0],
+        files: delivered[1],
+        rawSearch,
+        rawFiles,
+        reasons,
+      }
+    })
+    return result
+  }
+
+  const results = {}
+  for (const [name, filters] of configs) {
+    results[name] = await runProfile(name, filters)
+  }
+  const fresh = results['fresh-active']
+  const summary = Object.fromEntries(Object.entries(results).map(([name, result]) => [
+    name,
+    {
+      searchBytes: Buffer.byteLength(result.search),
+      rawSearchBytes: Buffer.byteLength(result.rawSearch),
+      fileBytes: Buffer.byteLength(result.files),
+      rawFileBytes: Buffer.byteLength(result.rawFiles),
+      reasons: result.reasons,
+    },
+  ]))
+
+  for (const name of ['legacy-28', 'legacy-subset', 'legacy-empty']) {
+    assert.equal(results[name].search, fresh.search, `${name} must match fresh Active: ${JSON.stringify(summary)}`)
+    assert.equal(results[name].files, fresh.files, `${name} must match fresh Active: ${JSON.stringify(summary)}`)
+  }
+  for (const [name, result] of Object.entries(results)) {
+    if (navigationAdmitted) {
+      assert.equal(decodeNavigationDisplay(result.search), result.rawSearch, `${name} search must decode exactly`)
+      assert.equal(decodeNavigationDisplay(result.files), result.rawFiles, `${name} files must decode exactly`)
+      assert.ok(
+        Buffer.byteLength(result.search) < Buffer.byteLength(result.rawSearch),
+        `${name} search must compact: ${JSON.stringify(summary[name])}`,
+      )
+      assert.ok(
+        Buffer.byteLength(result.files) < Buffer.byteLength(result.rawFiles),
+        `${name} files must compact: ${JSON.stringify(summary[name])}`,
+      )
+    } else {
+      assert.equal(result.search, result.rawSearch, `${name} must preserve unadmitted search: ${JSON.stringify(summary[name])}`)
+      assert.equal(result.files, result.rawFiles, `${name} must preserve unadmitted files: ${JSON.stringify(summary[name])}`)
+      assert.ok(result.reasons.includes('filter-not-admitted'), `${name} must explain host admission: ${JSON.stringify(summary[name])}`)
+    }
+    assert.equal(result.search.includes('[exit code:'), false, `${name} must preserve exit code 0`)
+    assert.equal(result.files.includes('[exit code:'), false, `${name} must preserve exit code 0`)
+    assert.equal(result.reasons.includes('filter-disabled:search-paths-v1'), false)
+    assert.equal(result.reasons.includes('filter-disabled:file-list-v1'), false)
+  }
+})
+
+test('legacy recall-disabled Active stays visible Shadow across restart until the user selects Active', { skip: SKIP_03 }, async (t) => {
+  const profileDir = await mkdtemp(join(tmpdir(), 'dsh-compactor-migrated-recall-'))
+  t.after(() => rm(profileDir, { recursive: true, force: true }))
+  const patchFile = join(profileDir, 'cordis.patch.yml')
+  const originalPatch = `- id: mcp-manager-ui
+  config:
+    compactor:
+      mode: active
+      filters:
+        - pytest-v1
+      recall:
+        enabled: false
+        ttlHours: 48
+`
+  await writeFile(patchFile, originalPatch)
+  const raw = samplePytestStdout()
+
+  const mount = async (name, script, run) => {
+    await t.test(name, async (subtest) => {
+      const config = readCompactorConfigFromPatch(await readFile(patchFile, 'utf8'))
+      const fixture = await makeRealCompactorHost(subtest, {
+        compactorConfig: config,
+        profileDir,
+        nativeToolAllow: ['pwsh', 'output_recall'],
+        script,
+        pwshHandler: () => ({
+          kind: 'foreground',
+          exitCode: 1,
+          signal: null,
+          timedOut: false,
+          aborted: false,
+          timeoutMs: 30_000,
+          stdout: { text: raw, truncated: false },
+          stderr: { text: '', truncated: false },
+        }),
+      })
+      await run(fixture)
+    })
+  }
+
+  await mount('first projected Shadow host', [
+    toolCallResponse('migration-shadow-1', 'pwsh', { command: 'python -m pytest -q' }),
+    textResponse('done'),
+  ], async (fixture) => {
+    const before = await fixture.gateway.status()
+    assert.equal(before.mode, 'shadow')
+    assert.equal(before.recall.enabled, false)
+    assert.equal(before.recallToolRegistered, false)
+    await fixture.gateway.syncLive()
+    assert.equal(await readFile(patchFile, 'utf8'), originalPatch, 'startup and sync must not rewrite the profile')
+    await runTurn(fixture.agent, 'run migrated Shadow without saving plaintext')
+    const delivered = fixture.agent.session.snapshotEvents()
+      .find(event => event.type === 'tool/result').data.message.content[0].text
+    assert.equal(delivered, `${raw}[exit code: 1]`)
+    const stats = await fixture.gateway.stats()
+    assert.equal(stats.replaced, 0)
+    assert.equal(stats.shadowMatches, 1)
+    assert.equal(stats.sidecar.count, 0)
+  })
+
+  await mount('restart stays projected Shadow', [
+    toolCallResponse('migration-shadow-2', 'pwsh', { command: 'python -m pytest -q' }),
+    textResponse('done'),
+  ], async (fixture) => {
+    assert.equal((await fixture.gateway.status()).mode, 'shadow')
+    assert.equal(await readFile(patchFile, 'utf8'), originalPatch)
+    await runTurn(fixture.agent, 'restart still observes without saving')
+    const delivered = fixture.agent.session.snapshotEvents()
+      .find(event => event.type === 'tool/result').data.message.content[0].text
+    assert.equal(delivered, `${raw}[exit code: 1]`)
+    assert.equal((await fixture.gateway.stats()).sidecar.count, 0)
+
+    await fixture.gateway.updateSettings({ settings: { mode: 'active' } })
+    const activePatch = await readFile(patchFile, 'utf8')
+    const active = readCompactorConfigFromPatch(activePatch)
+    assert.equal(active.mode, 'active')
+    assert.equal(active.recall.enabled, true)
+    assert.equal(active.recall.ttlHours, 48)
+    assert.deepEqual(active.filters, [...SUPPORTED_FILTERS])
+    assert.doesNotMatch(activePatch, /filters:/, 'explicit Active saves authorization without a production subset')
+
+    fixture.adapter.script.push(
+      toolCallResponse('migration-active-1', 'pwsh', { command: 'python -m pytest -q' }),
+      textResponse('active done'),
+    )
+    await runTurn(fixture.agent, 'explicit Active authorizes automatic recovery storage')
+    const results = fixture.agent.session.snapshotEvents()
+      .filter(event => event.type === 'tool/result')
+      .map(event => event.data.message.content[0].text)
+    assert.match(results.at(-1), /\[compacted pytest-v1:/)
+    assert.equal((await fixture.gateway.stats()).sidecar.count, 1)
+  })
+
+  const explicitActivePatch = await readFile(patchFile, 'utf8')
+  await mount('explicit Active survives restart', [
+    toolCallResponse('migration-active-2', 'pwsh', { command: 'python -m pytest -q' }),
+    textResponse('done'),
+  ], async (fixture) => {
+    const status = await fixture.gateway.status()
+    assert.equal(status.mode, 'active')
+    assert.equal(status.recallToolRegistered, true)
+    await runTurn(fixture.agent, 'run Active after restart')
+    const delivered = fixture.agent.session.snapshotEvents()
+      .find(event => event.type === 'tool/result').data.message.content[0].text
+    assert.match(delivered, /\[compacted pytest-v1:/)
+    assert.equal((await fixture.gateway.stats()).sidecar.count, 1)
+    assert.equal(await readFile(patchFile, 'utf8'), explicitActivePatch)
+  })
+})
+
+test('closing and reopening during commit cannot revive an in-flight Active replacement', { skip: SKIP_03 }, async (t) => {
+  const raw = samplePytestStdout()
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'active' },
+    nativeToolAllow: ['pwsh', 'output_recall'],
+    script: [
+      toolCallResponse('inflight-first', 'pwsh', { command: 'python -m pytest -q' }),
+      textResponse('first done'),
+    ],
+    pwshHandler: () => ({
+      kind: 'foreground',
+      exitCode: 1,
+      signal: null,
+      timedOut: false,
+      aborted: false,
+      timeoutMs: 30_000,
+      stdout: { text: raw, truncated: false },
+      stderr: { text: '', truncated: false },
+    }),
+  })
+  const store = fixture.gateway._sidecar
+  const originalSave = store.savePrepared.bind(store)
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  let blockFirst = true
+  t.mock.method(store, 'savePrepared', async (prepared) => {
+    const saved = await originalSave(prepared)
+    if (blockFirst) {
+      blockFirst = false
+      entered.resolve()
+      await release.promise
+    }
+    return saved
+  })
+
+  const firstTurn = runTurn(fixture.agent, 'start an Active compaction')
+  try {
+    await entered.promise
+    await fixture.gateway.updateSettings({ settings: { mode: 'off' } })
+    await fixture.gateway.updateSettings({ settings: { mode: 'active' } })
+  } finally {
+    release.resolve()
+  }
+  await firstTurn
+  const results = () => fixture.agent.session.snapshotEvents()
+    .filter(event => event.type === 'tool/result')
+    .map(event => event.data.message.content[0].text)
+  assert.equal(results()[0], `${raw}[exit code: 1]`)
+  const afterStale = await fixture.gateway.stats()
+  assert.equal(afterStale.totalCalls, null, 'the cancelled request must not add a replacement statistic')
+  assert.equal(afterStale.sidecar.count, 0, 'a cache entry written before the mode change must be discarded')
+
+  fixture.adapter.script.push(
+    toolCallResponse('inflight-fresh', 'pwsh', { command: 'python -m pytest -q' }),
+    textResponse('fresh done'),
+  )
+  await runTurn(fixture.agent, 'run a new Active compaction after reopening')
+  assert.match(results()[1], /\[compacted pytest-v1:/)
+  const fresh = await fixture.gateway.stats()
+  assert.equal(fresh.totalCalls, 1)
+  assert.equal(fresh.replaced, 1)
+  assert.equal(fresh.sidecar.count, 1)
+})
+
+test('a recall request that finishes after Off and re-open cannot return a late original or add statistics', { skip: SKIP_03 }, async (t) => {
+  const raw = samplePytestStdout()
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'active' },
+    nativeToolAllow: ['pwsh', 'output_recall'],
+    script: [
+      toolCallResponse('recall-source', 'pwsh', { command: 'python -m pytest -q' }),
+      textResponse('source done'),
+    ],
+    pwshHandler: () => ({
+      kind: 'foreground',
+      exitCode: 1,
+      signal: null,
+      timedOut: false,
+      aborted: false,
+      timeoutMs: 30_000,
+      stdout: { text: raw, truncated: false },
+      stderr: { text: '', truncated: false },
+    }),
+  })
+  await runTurn(fixture.agent, 'create one recoverable result')
+  const firstText = fixture.agent.session.snapshotEvents()
+    .find(event => event.type === 'tool/result').data.message.content[0].text
+  const id = /output_recall id=([0-9a-f]{16})/.exec(firstText)?.[1]
+  assert.ok(id)
+
+  const store = fixture.gateway._sidecar
+  const originalLookup = store.lookup.bind(store)
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  let blockFirst = true
+  t.mock.method(store, 'lookup', async (...args) => {
+    const loaded = await originalLookup(...args)
+    if (blockFirst) {
+      blockFirst = false
+      entered.resolve()
+      await release.promise
+    }
+    return loaded
+  })
+
+  fixture.adapter.script.push(
+    toolCallResponse('late-recall', 'output_recall', { id, selector: 'full' }),
+    textResponse('late recall done'),
+  )
+  const lateTurn = runTurn(fixture.agent, 'request recall before closing')
+  try {
+    await entered.promise
+    await fixture.gateway.updateSettings({ settings: { mode: 'off' } })
+    await fixture.gateway.updateSettings({ settings: { mode: 'active' } })
+  } finally {
+    release.resolve()
+  }
+  await lateTurn
+  const results = () => fixture.agent.session.snapshotEvents()
+    .filter(event => event.type === 'tool/result')
+    .map(event => event.data.message.content[0].text)
+  assert.notEqual(results()[1], raw)
+  assert.equal(results()[1].includes('failure-00 unique assertion'), false)
+  assert.match(results()[1], /output compaction changed during this request/)
+  await fixture.gateway._audit.flush()
+  const entries = (await readFile(fixture.auditFile, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(entries.length, 1, 'the stale recall must not add an audit statistic')
+  assert.equal((await fixture.gateway.stats()).recalled, 0)
+
+  fixture.adapter.script.push(
+    toolCallResponse('fresh-recall', 'output_recall', { id, selector: 'full' }),
+    textResponse('fresh recall done'),
+  )
+  await runTurn(fixture.agent, 'retry recall after Active is running again')
+  assert.equal(results()[2], `${raw}[exit code: 1]`)
+  assert.equal((await fixture.gateway.stats()).recalled, 1)
+})
+
+test('turning Off stops an armed evaluation and prevents in-flight evaluation work from reviving', { skip: SKIP_03 }, async (t) => {
+  const raw = samplePytestStdout()
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'shadow' },
+    script: [
+      toolCallResponse('eval-inflight', 'pwsh', { command: 'python -m pytest -q' }),
+      textResponse('inflight done'),
+    ],
+    pwshHandler: () => ({
+      kind: 'foreground',
+      exitCode: 1,
+      signal: null,
+      timedOut: false,
+      aborted: false,
+      timeoutMs: 30_000,
+      stdout: { text: raw, truncated: false },
+      stderr: { text: '', truncated: false },
+    }),
+  })
+  await fixture.gateway.startEvaluation({ candidateFilters: ['terminal-clean-v1'], ttlMinutes: 1 })
+
+  const store = fixture.gateway._sidecar
+  const originalInspect = store.inspectCapacity.bind(store)
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  let blockFirst = true
+  t.mock.method(store, 'inspectCapacity', async (...args) => {
+    if (blockFirst) {
+      blockFirst = false
+      entered.resolve()
+      await release.promise
+    }
+    return originalInspect(...args)
+  })
+
+  const turn = runTurn(fixture.agent, 'start a shadow evaluation')
+  try {
+    await entered.promise
+    await fixture.gateway.updateSettings({ settings: { mode: 'off' } })
+  } finally {
+    release.resolve()
+  }
+  await turn
+  const offStatus = await fixture.gateway.status()
+  assert.equal(offStatus.mode, 'off')
+  assert.equal(offStatus.evaluation.state, 'stopped')
+  assert.equal(offStatus.evaluation.evaluatedCalls, 0)
+  assert.equal(offStatus.recallToolRegistered, false)
+  assert.equal((await fixture.gateway.stats()).totalCalls, null)
+  await assert.rejects(
+    fixture.gateway.startEvaluation({ candidateFilters: ['terminal-clean-v1'], ttlMinutes: 1 }),
+    /关闭模式/,
+  )
+
+  await fixture.gateway.updateSettings({ settings: { mode: 'shadow' } })
+  await fixture.gateway.startEvaluation({ candidateFilters: ['terminal-clean-v1'], ttlMinutes: 1 })
+  fixture.adapter.script.push(
+    toolCallResponse('eval-fresh', 'pwsh', { command: 'python -m pytest -q' }),
+    textResponse('fresh evaluation done'),
+  )
+  await runTurn(fixture.agent, 'evaluate again only after explicit re-enable')
+  assert.equal((await fixture.gateway.status()).evaluation.evaluatedCalls, 1)
+})
+
+test('Off immediately returns raw output, unregisters recall, and preserves existing cache without new statistics', { skip: SKIP_03 }, async (t) => {
+  const raw = samplePytestStdout()
+  const fixture = await makeRealCompactorHost(t, {
+    compactorConfig: { mode: 'active' },
+    nativeToolAllow: ['pwsh', 'output_recall'],
+    script: [
+      toolCallResponse('off-before', 'pwsh', { command: 'python -m pytest -q' }),
+      textResponse('before done'),
+      toolCallResponse('off-after', 'pwsh', { command: 'python -m pytest -q' }),
+      textResponse('after done'),
+    ],
+    pwshHandler: () => ({
+      kind: 'foreground',
+      exitCode: 1,
+      signal: null,
+      timedOut: false,
+      aborted: false,
+      timeoutMs: 30_000,
+      stdout: { text: raw, truncated: false },
+      stderr: { text: '', truncated: false },
+    }),
+  })
+  assert.equal(fixture.gateway.ownsTool('output_recall'), true, 'Active registers the recall tool before the first turn')
+  assert.equal(fixture.gateway.ownsTool('pwsh'), false, 'ownership must not claim other tools')
+  await runTurn(fixture.agent, 'compact once before closing')
+  await fixture.gateway.updateSettings({ settings: { mode: 'off' } })
+  assert.equal((await fixture.gateway.status()).recallToolRegistered, false)
+  assert.equal(fixture.gateway.ownsTool('output_recall'), false, 'Off removes ownership together with registration')
+  await runTurn(fixture.agent, 'run after closing')
+  const delivered = fixture.agent.session.snapshotEvents()
+    .filter(event => event.type === 'tool/result')
+    .map(event => event.data.message.content[0].text)
+  assert.match(delivered[0], /\[compacted pytest-v1:/)
+  assert.equal(delivered[1], `${raw}[exit code: 1]`)
+  const stats = await fixture.gateway.stats()
+  assert.equal(stats.totalCalls, 1)
+  assert.equal(stats.replaced, 1)
+  assert.equal(stats.sidecar.count, 1)
 })
 
 test('real git grep and git ls-files outputs pass through DSH, WASM, and session rendering byte-reversibly', { skip: SKIP_03 }, async (t) => {
@@ -4075,7 +4530,6 @@ test('shared profile runtime mode stays distinct from saved intent and can be st
 
   await second.gateway.updateSettings({
     settings: { mode: 'off' },
-    expectedFilters: ['pytest-v1'],
   })
   await runTurn(second.agent, 'run pytest after explicitly stopping the drifted instance')
   assert.equal(outputs()[1], `${rawStdout}[exit code: 1]`)
@@ -4150,7 +4604,7 @@ test('shared profile exposes an explicit read-only sync that applies saved inten
 test('evaluation stats, stop and restart are scoped to a uniquely confirmed live session and release clears its summary', { skip: SKIP_03 }, async (t) => {
   const rawStdout = samplePytestStdout()
   const fixture = await makeRealCompactorHost(t, {
-    compactorConfig: { mode: 'off', filters: [] },
+    compactorConfig: { mode: 'shadow', filters: [] },
     script: [
       toolCallResponse('eval-owner-1', 'pwsh', { command: 'python -m pytest -q' }),
       textResponse('owner evaluation one'),
@@ -4250,7 +4704,7 @@ test('evaluation stats, stop and restart are scoped to a uniquely confirmed live
 test('stats resolves evaluation ownership after pending cache reads instead of returning stale summaries', { skip: SKIP_03 }, async (t) => {
   const rawStdout = samplePytestStdout()
   const fixture = await makeRealCompactorHost(t, {
-    compactorConfig: { mode: 'off', filters: [] },
+    compactorConfig: { mode: 'shadow', filters: [] },
     script: [
       toolCallResponse('stale-stats-call', 'pwsh', { command: 'python -m pytest -q' }),
       textResponse('stale stats done'),

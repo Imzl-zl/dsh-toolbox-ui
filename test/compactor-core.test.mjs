@@ -1313,10 +1313,11 @@ test('compactor config schema and patch roundtrip preserve comments and sibling 
   const updated = setCompactorConfigInPatch(initial, { mode: 'shadow', filters: ['pytest-v1'] }, identity)
   assert.match(updated, /# keep comment/)
   assert.match(updated, /maxResults: 12/)
+  assert.doesNotMatch(updated, /filters:/, 'new saves never persist a production rule subset')
   assert.deepEqual(readCompactorConfigFromPatch(updated, identity).mode, 'shadow')
-  assert.deepEqual(readCompactorConfigFromPatch(updated, identity).filters, ['pytest-v1'])
+  assert.deepEqual(readCompactorConfigFromPatch(updated, identity).filters, [...SUPPORTED_FILTERS])
 
-  const reset = setCompactorConfigInPatch(updated, { mode: 'off', filters: [] }, identity)
+  const reset = setCompactorConfigInPatch(updated, { mode: 'off' }, identity)
   assert.equal(reset.includes('compactor:'), false, 'returning to defaults removes sparse config.compactor')
   assert.match(reset, /maxResults: 12/)
 })

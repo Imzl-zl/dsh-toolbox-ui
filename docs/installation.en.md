@@ -7,7 +7,7 @@ This document distinguishes between a regular install and a local development in
 
 ## Requirements
 
-- Version 2.4.0 accepts only these five DeepSeek Harness versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`.
+- Version 2.4.1 accepts only these five DeepSeek Harness versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`.
 - An initialized `web` profile
 - Node.js and pnpm callable normally by DSH's plugin commands
 
@@ -22,19 +22,19 @@ The development baseline tracks `0.4.0-rc.1` (Cordis 4.3.0 / Loader·Include 1.3
 
 ## Install
 
-> The npm and tag examples below install version 2.4.0. It includes the project MCP and skill discovery fixes for DSH `0.4.0-rc.1`, together with project isolation and write revalidation across all five supported hosts.
+> The npm and tag examples below install version 2.4.1. It unifies Slim mode control, fixes legacy filter lists, recall, Off handling and upgrade migration, and retains project isolation and write revalidation across all five supported hosts.
 
 Installing via npm is recommended: the `^2.x` range in the package lets a later `dsh plugin update` upgrade minor versions automatically.
 
 ```sh
-dsh plugin --profile web add dsh-toolbox-ui@^2.4.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.1
 ```
 
 You can also pin a GitHub release tag (useful when you need to lock a specific version):
 
 ```sh
 # 固定 release tag
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.1
 
 # 或固定某个 commit
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#<commit>
@@ -89,7 +89,7 @@ The behavior differs depending on the spec used at install time:
 
 | Install spec | Effect of `update` | How to cross versions |
 |---|---|---|
-| `dsh-toolbox-ui@^2.4.0` (npm, recommended) | Automatically upgrades to the latest minor version within `^2.x` | Already automatic |
+| `dsh-toolbox-ui@^2.4.1` (npm, recommended) | Automatically upgrades to the latest minor version within `^2.x` | Already automatic |
 | `github:...#v1.4.0` (tag) | Re-resolves the same tag, **does not move** | Switch to a new tag and `add` again: `... #<new tag>` |
 | `github:...#<commit>` | Same as above, pinned to the commit | `add` again with a new commit/tag |
 | `github:...#main` (branch) | Pulls the latest main | Already automatic; but not recommended for production (no release gate) |

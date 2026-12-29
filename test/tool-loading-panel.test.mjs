@@ -14,7 +14,7 @@ const clientSource = await readFile(new URL('../lib/client.js', import.meta.url)
 const exportMarker = 'exports.inject = pluginInject;'
 const instrumentedClient = clientSource.replace(
   exportMarker,
-  `${exportMarker}\nexports.__settingsPanel = { HintMarker, Toggle, Btn, ToolLoadingModal, BUILTIN_LABELS, BUILTIN_CATEGORY, BUILTIN_CATEGORY_ORDER, BUILTIN_TOOL_GROUPS, buildBuiltinToolTables };`,
+  `${exportMarker}\nexports.__settingsPanel = { HintMarker, Toggle, Btn, ToolLoadingModal, BUILTIN_LABELS, BUILTIN_CATEGORY, BUILTIN_CATEGORY_ORDER, BUILTIN_TOOL_GROUPS, buildBuiltinToolTables, toolGroups, toolLabel };`,
 )
 assert.notEqual(instrumentedClient, clientSource, 'client test export marker must stay current')
 
@@ -164,6 +164,33 @@ test('工具加载面板：逐工具三态（跟随来源/常驻/按需），组
   assert.ok(allText(tree).includes('整台：按需（未单独设置）'), '组头要显示整台默认及其来源（未单独设置）')
   assert.equal(picks.filter((node) => String(node.props['aria-label'] || '').includes('整台默认')).length, 0,
     '工具页不得再出现整台默认的写入口')
+})
+
+test('工具页：本插件实际拥有的工具独立分组，未知第三方仍保持未识别', async () => {
+  const internals = loadInternals()
+  const rows = [
+    { name: 'output_recall', owner: null, kind: 'builtin', source: 'toolbox', displayName: '回读原文', description: 'Read original output' },
+    { name: 'third_party_tool', owner: null, kind: 'builtin', description: 'Unknown non-MCP tool' },
+  ]
+  const groups = internals.toolGroups(rows)
+  const toolbox = groups.find((group) => group.section === 'toolbox')
+  assert.ok(toolbox, '本插件工具必须有独立顶层分区')
+  assert.equal(toolbox.label, '本插件')
+  assert.deepEqual([...toolbox.rows.map((row) => row.name)], ['output_recall'])
+  assert.equal(internals.toolLabel(rows[0]), '回读原文')
+  const other = groups.find((group) => group.section === 'other')
+  assert.deepEqual([...other.rows.map((row) => row.name)], ['third_party_tool'], '不能把未知第三方猜成宿主内置或本插件工具')
+
+  const settings = { ...SETTINGS, tools: rows }
+  const call = async (method) => {
+    if (method === 'toolSearchSettings') return { ok: true, settings: { maxResults: 10, maxDiscovered: 20 } }
+    if (method === 'toolLoadingSettings') return settings
+    throw new Error(`unexpected call: ${method}`)
+  }
+  const tree = await openModal(internals, call, { open: true, inline: true, onClose: () => {}, call, onSaved: () => {} })
+  const text = allText(tree)
+  assert.ok(text.includes('工具箱插件'), '页面必须明确显示工具箱插件分区')
+  assert.ok(text.includes('本插件'), '页面必须明确显示本插件分组')
 })
 
 // 规格变更（真机发现）：这张表原来按 `kind === 'mcp'` 把 MCP 行整类排除，理由是"MCP 的开关在

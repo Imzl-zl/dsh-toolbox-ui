@@ -44,7 +44,7 @@ See every installed skill's **real scope** and cross-scope shadowing, enable/dis
 
 ![Slim pane](docs/images/compactor-slim.png)
 
-Output Slim starts off. Choose “Observe only” to preview potential savings while keeping the model’s view unchanged, or “Turn on slimming” to slim automatically while keeping originals — no rule setup needed. Version 2.4.0 includes 30 built-in capabilities and adds byte-reversible compression for search paths and file lists. See [How output Slim works and its limits](docs/output-compactor-design.md) for the verified combinations and rollback.
+Output Slim starts off. The top “Off / Observe only / Turn on slimming” control is the only everyday control. Either enabled mode automatically uses every current built-in capability, so upgrades keep the chosen mode without opening the panel or selecting new features. Turning on slimming stores necessary originals locally when recall is needed; Observe only uses the same capabilities to estimate savings without changing model-visible output. See [How output Slim works and its limits](docs/output-compactor-design.md) for verified combinations and rollback.
 
 ## ToolSearch effect
 
@@ -86,10 +86,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 **Output Slim**
 
-- **Modes**  Off, Observe only and Turn on slimming. Observe only keeps the model’s view unchanged and just records potential savings; Turn on slimming slims supported output automatically and keeps originals — no manual rule picking. The built-in Rust/WASM core handles tool output after execution only. Commands, permissions, approvals and sandbox settings stay unchanged. No separate Rust or RTK installation is required.
+- **Modes**  Off, Observe only and Turn on slimming. Off immediately stops processing, statistics, evaluation and recall. Observe only uses every built-in capability to estimate savings while keeping output unchanged and storing no new originals. Turn on slimming uses the same full set and keeps necessary originals automatically. Upgrades preserve the mode without reselecting rules. The built-in Rust/WASM core handles tool output after execution only. Commands, permissions, approvals and sandbox settings stay unchanged. No separate Rust or RTK installation is required.
 - **Search results and file lists**  Repeated search paths are merged per file and file lists share contiguous directory prefixes; line and column numbers, markers, order and all content are kept, and the result restores byte-for-byte.
 - **Structured data**  TOON turns uniform arrays of JSON objects into tables and preserves MCP image blocks. The original JSON formatting may change.
-- **Recall and statistics**  Turning on slimming keeps originals per session for read-back (range-based, with paged continuation). The panel shows only what fits the current mode: actual savings and net savings after read-back when slimming is on, or estimated savings in Observe only — plus one 14-day trend and a read-back card (kept count, space used, read-back toggle and cache clearing). Net bytes account for displayed text and recall arguments only. They do not measure billing savings.
+- **Recall and statistics**  Turning on slimming manages necessary originals per session for range-based read-back with paged continuation; there is no separate read-back switch. The panel shows only what fits the current mode: actual savings and net savings after read-back when slimming is on, or estimated savings in Observe only — plus one 14-day trend and a read-back card (kept count, space used and cache clearing). A negative net value reads “Used more after read-back”; missing data stays unknown. Net bytes account for displayed text and recall arguments only. They do not measure billing savings.
 - **Known limitations**  Native `read` is excluded. Unrecognised reader wrappers, explicit Git formats, environment overrides and ambiguous output remain raw; a host/platform combination without exact admission evidence does not actively replace navigation output. Older lossy filters need a valid sidecar for recall, and sidecars are local plaintext.
 
 **Context**
@@ -114,10 +114,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.4.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.1
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.1
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -136,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.4.0`. Version 2.4.0 supports the five exact hosts `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`; older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
+> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.4.1`. Version 2.4.1 supports the five exact hosts `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`; older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
@@ -184,7 +184,7 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 **Where do I tune the limits?** Panel → Tools → **"Search settings" at the top of the page**: `maxResults` (results per search, default 10) and `maxDiscovered` (discovered-tool limit, default 20). There is also a "Catalog limit" switch (`maxCatalogChars`) that is **off by default** — off lists every tool in the catalog; turn it on only with very many tools and a need to trim context (it prefills 12500, a suggested starting point only). Saving writes them into `config.toolSearch` of the profile patch and takes effect **in the current session immediately** (no restart); values equal to the defaults are not written, so a future default change reaches you. You can also edit that config block by hand — then it applies after restarting `dsh web`. ⚠️ A misspelled key makes the plugin **fail to load and reports the exact path** (it is not silently ignored); fix it and restart.
 
-**How do I use the Slim pane?** A fresh install starts off. Choose “Observe only” to record potential savings without changing what the model sees; once satisfied, choose “Turn on slimming” to enable the built-in capabilities automatically while originals are kept — no need to know or pick internal rules (existing custom settings are preserved). The page shows just mode, actual/estimated savings, a 14-day trend and original read-back; you can switch back to Off at any time and clear kept originals from the read-back card. Before downgrading, handle the cache as described in [How output Slim works and its limits](docs/output-compactor-design.md).
+**How do I use the Slim pane?** A fresh install starts off. “Observe only” estimates savings with every built-in capability without changing what the model sees; “Turn on slimming” automatically processes output and manages necessary originals — there are no rules to configure or select. Upgrades retain the chosen mode without opening the panel. If an old Active profile explicitly disabled original read-back, the upgraded instance appears as “Observe only”; only an explicit click on “Turn on slimming” authorizes automatic local plaintext storage, and restarts or unrelated saves never make that change for you. The page shows just mode, actual/estimated savings, a 14-day trend and original read-back. Off stops future processing and statistics immediately; kept originals can be cleared from the card. Before downgrading, handle the cache as described in [How output Slim works and its limits](docs/output-compactor-design.md).
 
 **How do I tell "mount failed", "connection failed" and "scope isolation failed" apart?** Three different things: **mount failed** = it never attached during session mount; **connection failed** = `mcp-client` cannot connect or ran out of retries; **scope isolation failed** = the connection is fine but its tools are not in the shared scope layer. The detail pane gives the specific reason; see [Design & limits](docs/design.md#连接状态语义).
 
@@ -192,7 +192,7 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 ## Compatibility
 
-| Item | Version 2.4.0 support and verification scope |
+| Item | Version 2.4.1 support and verification scope |
 |---|---|
 | DeepSeek Harness | Supports these five exact versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`. `0.4.0-alpha.1`, `0.4.0-beta.1`, `0.4.0-rc.2`, stable 0.4.0, and later patches are outside admission. |
 | Cordis / loader | `@deepseek-ai/cordis` `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`, `@deepseek-ai/cordis-plugin-loader` `=1.2.1 || =1.2.2-alpha.4 || =1.3.0` |

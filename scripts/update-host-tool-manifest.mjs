@@ -28,6 +28,9 @@ export const RELEASE_TAGS = Object.freeze([
   'dsh-v0.3.0-rc.4',
   'dsh-v0.3.0-rc.5',
   'dsh-v0.4.0-alpha.1',
+  'dsh-v0.4.0-alpha.2',
+  'dsh-v0.4.0-alpha.3',
+  'dsh-v0.4.0-rc.1',
 ])
 
 // 目录生成器不启动 / 不收录的工具包：按包名定位源码目录，不假设目录路径在版本间不变。
