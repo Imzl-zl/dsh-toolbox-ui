@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import { parse as parseYaml } from 'yaml'
+import { SUPPORTED_HOSTS } from '../scripts/host-presets.mjs'
 import {
   RELEASE_TAGS,
   buildRelease,
@@ -55,6 +56,10 @@ test('host tool manifest snapshot: 结构稳定、有序、自洽且覆盖完整
   assert.equal(snapshot.schema, 1)
   assert.equal(snapshot.sourceRepository, 'deepseek-ai/deepseek-harness')
   assert.deepEqual(snapshot.releases.map((release) => release.tag), RELEASE_TAGS)
+  for (const version of SUPPORTED_HOSTS) {
+    assert.ok(snapshot.releases.some((entry) => entry.version === version && entry.tag === `dsh-v${version}`),
+      `缺少受支持宿主 ${version} 的工具快照`)
+  }
   const seenCommits = new Set()
   const union = new Set()
   for (const release of snapshot.releases) {

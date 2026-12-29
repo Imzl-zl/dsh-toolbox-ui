@@ -4,7 +4,7 @@
 - RPC 契约：编辑单一来源 `lib/rpc-contract.js`，运行 `npm run contract:write` 后执行 `npm run contract:check`。`lib/typert.js` 和 `lib/client.js` 的契约段是生成物，不得手改；`lib/index.js` 的宿主方法装配由同一检查校验。
 - 客户端产物：编辑 `lib/client/*.js` 分片，运行 `npm run client:write` 后执行 `npm run client:check`。`lib/client.js` 是拼装产物，不得直接手改。
 - 输出精简核心在 `crates/compactor-core/`。改 Rust 后使用带 `wasm32-unknown-unknown` 目标的 Rust 工具链运行 `npm run wasm:write`，再执行 `npm run wasm:check`。不要手改 `lib/compactor/core.wasm` 或 `core.wasm.json`。检查会比对清单与随包二进制、执行 ABI 自检，不会重编源码。
-- 宿主矩阵：在仓库根运行 `node scripts/host-matrix.mjs --host <版本>`，每腿使用独立安装树。可用版本与依赖面以 `scripts/host-presets.mjs` 为唯一清单，并同步 `.github/workflows/ci.yml`。候选验证需对每版传入同一个 `--artifact <tgz>`，确认实际加载路径；宿主最初的版本选择见 [ADR 0027](docs/adr/0027-pin-five-dsh-prereleases.md)。
+- 宿主矩阵：在仓库根运行 `node scripts/host-matrix.mjs --host <版本>`，每腿使用独立安装树。可用版本与依赖面以 `scripts/host-presets.mjs` 为唯一清单，并同步 `.github/workflows/ci.yml`。候选验证需对每版传入同一个 `--artifact <tgz>`，确认实际加载路径；六版准入依据见 [ADR 0032](docs/adr/0032-admit-dsh-04-rc2.md)。
 
 ## 项目级配置定向验证
 
