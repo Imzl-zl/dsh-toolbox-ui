@@ -1,8 +1,11 @@
 # 当前交接
 
-## v2.4.3 发版候选（2026-12-30，已验证，进入发布流程）
+## v2.4.3 已发布（2026-12-30）
 
-ToolSearch 两轮修复、审查复核补丁与宿主准入范围收敛已完成，候选版本为 **2.4.3**；现行契约见[设计](docs/mcp-tool-search-design.md)，本轮细节见[修复记录](docs/agents/toolsearch-plan.md)。代码尚未提交，制品尚未发布。
+**v2.4.3 已发布**到 npm（`latest`，带 provenance）与 GitHub Releases；现行契约见[设计](docs/mcp-tool-search-design.md)，本轮细节见[修复记录](docs/agents/toolsearch-plan.md)。
+
+- 发布流水线：tag 工作流 **52782319080** 成功（`test`、三版宿主矩阵通过；`release` 完成 npm 发布与 GitHub Release 创建）。发布 tag `v2.4.3` 指向提交 `d5ed1f1`（tag 对象 `5ce7759`）；发布后立即以提交 `35fb6e7` 恢复 main CI 的完整三平台 CLI 门禁。
+- 已知发布边界：发布时 GitHub-hosted macOS arm64 runner 容量不足，任务排队 15 分钟被平台取消且从未执行；本 tag 验证临时跳过 CLI matrix。同一制品的 Ubuntu/Windows 真实 CLI 已在发布前 CI 运行 52771134563 通过，compactor 核心相对 v2.4.2 没有改动；后续 tag 已恢复完整三平台门禁。
 
 - 定义身份与恢复：v3 快照逐项绑定当前契约；投影瞬态读取失败保持未恢复并重试；完整性快照仍由状态层唯一解析。
 - 运行与恢复：默认入口等待工具目录、发现投影与首次存活 Agent 接管；限制同步以统一 slot 管理 active/retired disposer，先挂新后释旧，释放重试成功后才清 key；事务内外部 `tools/change` 由所有 resync 出口排空。每个 Agent 只通过 `recomputeAgentToolVisibility` 提交可见性：证据过期时先撤限制读宿主真实准入，失败恢复旧限制并保留 stale；搜索入口会先触发同一事务再继续，恢复不依赖下一次注册事件。插件卸载时释放失败的句柄与所属 Agent 记录移交给新代或 Agent 销毁继续重试。
@@ -10,7 +13,7 @@ ToolSearch 两轮修复、审查复核补丁与宿主准入范围收敛已完成
 - guard 与准入：视图不可读且工具代次不可信时，按当前策略分类并用 `get()`/绑定注册表验证当前定义身份，受管但无法证明的调用失败关闭；搜索入口保持准入/未准入/未知三态；complete persona 的 native 搜索入口会被撤掉。
 - 查询与呈现：精确解析按逐字公开名、大小写兼容公开名、owner 限定名、裸名的顺序确定身份，再应用 `+server` 约束；完整身份与来源冲突直接无匹配，不回退 BM25 也不借用其他来源同裸名。browse 只做普通词过滤；v3 结果继续进入上下文统计；用途首段在后续 Markdown 结构前结束。
 - 兼容范围：发布矩阵收敛为 `0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`；安装准入改为 `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`，后续版本不再写死为不兼容，Cordis/Loader peer 前向开放。见 [ADR 0037](docs/adr/0037-forward-open-dsh-admission.md)。
-- 验证：全量 `npm test` **1796/1796**；同一 `dsh-toolbox-ui-2.4.3.tgz`（SHA-256 `3961be2596ad8a6619e77adb69e8531397669d08d17b565cf123bd7c95e58ffa`）完成三版隔离矩阵：`0.3.0-rc.5` 1795 pass + 1 宿主能力 skip，`0.4.0-rc.1` / `0.4.0-rc.2` 各 1796 pass，均 0 fail。`contract:check`、`client:check`、`wasm:check`、`git diff --check` 通过；临时安装树已清理。
+- 本地验证：全量 `npm test` **1796/1796**；同一 `dsh-toolbox-ui-2.4.3.tgz`（SHA-256 `3961be2596ad8a6619e77adb69e8531397669d08d17b565cf123bd7c95e58ffa`）完成三版隔离矩阵：`0.3.0-rc.5` 1795 pass + 1 宿主能力 skip，`0.4.0-rc.1` / `0.4.0-rc.2` 各 1796 pass，均 0 fail。`contract:check`、`client:check`、`wasm:check`、`git diff --check` 通过；临时安装树已清理。
 
 ## ToolSearch · 第二轮确定性修复已完成
 

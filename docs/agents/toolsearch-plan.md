@@ -58,6 +58,8 @@
 
 审查后第三轮发版验证：全量 `npm test` **1796/1796**；ToolSearch/工作区定向 16 文件 **474/474**；真实 Native 宿主 **30/30**（新增候选读取单次/持续失败后搜索恢复、卸载释放失败重装所有权、投影读取失败零命中不覆盖旧发现、大小写精确同名与来源冲突）；契约/文档/生成物相关 **101/101**；RPC/client/WASM/`git diff --check` 通过。同一 `dsh-toolbox-ui-2.4.3.tgz`（SHA-256 `3961be2596ad8a6619e77adb69e8531397669d08d17b565cf123bd7c95e58ffa`）完成三版隔离矩阵：`0.3.0-rc.5` 1795 pass + 1 宿主能力 skip，`0.4.0-rc.1` / `0.4.0-rc.2` 各 1796 pass，均 0 fail。详见 [memory](../../memory.md)。
 
+发布：tag `v2.4.3` 的流水线 [52782319080](https://github.com/Imzl-zl/dsh-toolbox-ui/actions/runs/52782319080) 已发布 npm `2.4.3`（`latest`）与 GitHub Release。发布时 GitHub-hosted macOS arm64 runner 容量不足，任务排队 15 分钟被平台取消且未执行；tag 验证临时跳过 CLI matrix（同一制品此前已在 Ubuntu/Windows 真实 CLI 通过），main 以 `35fb6e7` 恢复完整三平台门禁。
+
 最初回归先以 RED 固化：运行时 5 项覆盖跨 Agent 说明、撤回文本、同名新契约、权威精确名和 select 混合回执，`tool-discovery-source-boundaries` 1 项覆盖用途段改写，工作区 3 项覆盖配置损坏、视图失败和销毁竞态；修复后对应断言全部转绿。
 
 ### 精确查询对照口径
