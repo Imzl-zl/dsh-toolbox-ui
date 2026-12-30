@@ -32,13 +32,14 @@ async function scratch(t) {
 }
 
 test('ephemeral matrix trees use exclusive mkdtemp paths and are removed only after success', async (t) => {
-  const firstReady = prepareMatrixDirectory({ install: true, identity: IDENTITY })
-  const secondReady = prepareMatrixDirectory({ install: true, identity: IDENTITY })
-  const [first, second] = await Promise.all([firstReady, secondReady])
-  t.after(async () => {
-    if (await exists(first.path)) await finishMatrixDirectory(first, { success: false })
-    if (await exists(second.path)) await finishMatrixDirectory(second, { success: false })
-  })
+  async function fixture() {
+    const session = await prepareMatrixDirectory({ install: true, identity: IDENTITY })
+    t.after(async () => {
+      if (await exists(session.path)) await finishMatrixDirectory(session, { success: true })
+    })
+    return session
+  }
+  const [first, second] = await Promise.all([fixture(), fixture()])
 
   assert.notEqual(first.path, second.path)
   assert.equal(first.external, false)
