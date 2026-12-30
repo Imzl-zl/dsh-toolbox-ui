@@ -80,11 +80,6 @@ jobs:
 
   compactor-cli:
     needs: pack
-    # 2026-12-30 GitHub-hosted macOS arm64 capacity outage: jobs are cancelled after 15 min
-    # without ever acquiring a runner. The tag run skips the whole CLI matrix (Ubuntu/Windows
-    # already passed on this identical artifact earlier; macOS was never acquired). main CI
-    # keeps the full three-platform gate, and a follow-up main commit restores tag runs too.
-    if: ${{ github.ref_type != 'tag' }}
     strategy:
       fail-fast: false
       matrix:
