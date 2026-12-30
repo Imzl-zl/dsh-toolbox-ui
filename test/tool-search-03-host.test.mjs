@@ -1692,7 +1692,7 @@ process.stdin.on('data', (chunk) => {
         protocolVersion: message.params.protocolVersion,
         capabilities: { tools: {} },
         serverInfo: { name: 'instructions-fixture', version: '1.0.0' },
-        instructions: 'MCP_INSTRUCTIONS_MARKER\\nAlways cite the canonical URL from this server.',
+        instructions: 'MCP_INSTRUCTIONS_MARKER\\nAlways cite the canonical URL from this server. Keep operational credentials private and verify the source before acting.',
       } })
     } else if (message.method === 'tools/list') {
       send({ jsonrpc: '2.0', id: message.id, result: { tools: [
@@ -1752,14 +1752,27 @@ test('0.3 Native：MCP 说明随工具按需——未发现时不进提示词，
   ])
   const host = await setupInstructedHost(t, adapter, { id: 'issue37-native' })
   assert.equal(await host.sectionText(), '', 'Agent 创建后，说明段必须已被 Agent 作用域的遮罩清空')
-  const catalog = (await host.sections()).find((section) => section.name === 'tool-search:catalog')?.text ?? ''
-  assert.match(catalog, /### ctx7 · 2 tools · MCP_INSTRUCTIONS_MARKER/, '遮罩不得让目录失去“名称+简短用途”')
+  const assembled = await host.sections()
+  const catalog = assembled.find((section) => section.name === 'tool-search:catalog')?.text ?? ''
+  const capability = assembled.find((section) => section.name === 'tool-search:capabilities')?.text ?? ''
+  assert.match(catalog, /### ctx7 · 2 tools/, '目录保留真实来源与工具数')
+  assert.doesNotMatch(catalog, /MCP_INSTRUCTIONS_MARKER|Always cite/, '超过整段预算的说明不得截成含操作限制的半段')
+  assert.match(capability, /mcp__ctx7__echo/, '说明不可引用时由当前工具元数据补来源用途例')
+  assert.match(capability, /Echo text\./)
   assert.match(catalog, /mcp__ctx7__echo|echo/, '目录仍要列出可用入口名')
 
   await send(host.agent, 'find the ctx7 tool')
+  {
+    const messages = systemMessagesOf(await readSessionEvents(host.agent))
+    const capabilityEntries = messages.flatMap((event) => event.data.message.source?.sections ?? [])
+      .filter((entry) => entry.name === 'tool-search:capabilities')
+    assert.equal(capabilityEntries.length, 1, '长说明恢复可见不得改写或撤回固定用途段')
+    assert.notEqual(capabilityEntries[0].state, 'retired')
+  }
   const first = systemText(adapter.requests[0])
-  assert.equal(first.includes('Always cite the canonical URL'), false, '未发现时不得把完整说明放进请求')
-  assert.match(first, /MCP_INSTRUCTIONS_MARKER/, '目录摘要仍保留简短用途')
+  assert.equal(first.includes('Always cite the canonical URL'), false, '未发现时不得把操作限制放进请求')
+  assert.equal(first.includes('MCP_INSTRUCTIONS_MARKER'), false, '未发现时不得把说明标记放进请求')
+  assert.match(first, /Echo text\./, '模型仍得到来自工具元数据的来源线索')
   const second = systemText(adapter.requests[1])
   assert.equal(second.includes('Always cite the canonical URL'), true, '发现后下一次顶层请求必须收到原版说明')
   assert.equal((second.match(/Always cite the canonical URL/g) ?? []).length, 1, '同一请求内不得重复追加原文')
@@ -1783,6 +1796,7 @@ test('0.3 PTC：同一服务器的说明跟随工具，发现后下一请求恢�
   // 的契约；真正要钉的是第一个顶层请求的提示词里没有完整说明。
   await send(deferred.agent, 'find ctx7')
   assert.equal(systemText(deferredAdapter.requests[0]).includes('Always cite the canonical URL'), false)
+  assert.equal(systemText(deferredAdapter.requests[0]).includes('MCP_INSTRUCTIONS_MARKER'), false)
   assert.equal(systemText(deferredAdapter.requests[1]).includes('Always cite the canonical URL'), true)
 
   const residentAdapter = new MockAdapter([textResponse('done')])

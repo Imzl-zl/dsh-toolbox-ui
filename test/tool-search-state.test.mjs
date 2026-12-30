@@ -5,11 +5,9 @@ import {
   PROJECTION_KEY,
   createState,
   discover,
-  discoveredFromMessages,
   discoveryProjection,
   evict,
   foldEvent,
-  parseDiscoveredMeta,
   projectionBound,
   promise,
   seed,
@@ -134,6 +132,8 @@ test('versionOf: 只有成员变化才前进（touch 不算）', () => {
 
 const v1 = (value) => ({ protocol: 'dsh-tool-search/v1', ...value })
 const v2 = (orderedNames) => ({ protocol: 'dsh-tool-search/v2', discoverySnapshot: { orderedNames } })
+const entry = (name, identity = `identity:${name}`) => ({ name, identity })
+const v3 = (orderedEntries) => ({ protocol: 'dsh-tool-search/v3', discoverySnapshot: { orderedEntries } })
 
 /** `tool/result` 的真实载荷形状（dsh-session types.d.ts:374）。 */
 const toolResult = (value, { isError = false, meta = undefined, seq = 1 } = {}) => ({
@@ -170,48 +170,45 @@ const ptcDispatch = (name, value, { isError = false, seq = 2 } = {}) => ({
 })
 
 const OPTS = { toolName: 'tool_search', max: 100 }
-const init = () => ({ discovered: [] })
+const init = () => ({ entries: [], activeSections: [] })
 
-test('foldEvent: native 的 tool/result 与 PTC 的 tool/ptc-dispatch 都识别（v2 有序替换）', () => {
+test('foldEvent: native 的 tool/result 与 PTC 的 tool/ptc-dispatch 都识别（v3 身份快照）', () => {
   // PTC 下搜索发生在程序内部，只留 tool/ptc-dispatch 事件（它不在 surface 事件集里，
   // 所以 deriveMessages 看不到它——这正是要用投影的原因，F18）。
-  const fromNative = foldEvent(init(), toolResult(v2(['mcp__a__x'])), OPTS)
-  assert.deepEqual(fromNative.discovered, ['mcp__a__x'])
-  assert.equal(fromNative.protocol, 'dsh-tool-search/v2')
+  const fromNative = foldEvent(init(), toolResult(v3([entry('mcp__a__x')])), OPTS)
+  assert.deepEqual(fromNative.entries, [entry('mcp__a__x')])
+  assert.equal(fromNative.protocol, 'dsh-tool-search/v3')
 
-  const fromPtc = foldEvent(init(), ptcDispatch('tool_search', v2(['mcp__a__y'])), OPTS)
-  assert.deepEqual(fromPtc.discovered, ['mcp__a__y'])
+  const fromPtc = foldEvent(init(), ptcDispatch('tool_search', v3([entry('mcp__a__y')])), OPTS)
+  assert.deepEqual(fromPtc.entries, [entry('mcp__a__y')])
 })
 
-test('foldEvent: v2 是替换快照——顺序保留、空数组清空（不能 union、不能排序）', () => {
-  const first = foldEvent(init(), toolResult(v2(['b', 'a']), { seq: 1 }), OPTS)
-  assert.deepEqual(first.discovered, ['b', 'a'], '顺序是 LRU 事实，读侧不许重排')
+test('foldEvent: v3 是替换快照——顺序和身份保留、空数组清空', () => {
+  const first = foldEvent(init(), toolResult(v3([entry('b'), entry('a')]), { seq: 1 }), OPTS)
+  assert.deepEqual(first.entries, [entry('b'), entry('a')], '顺序是 LRU 事实，读侧不许重排')
   // 替换：丢掉的不再出现，新增的进末尾。
-  const second = foldEvent(first, toolResult(v2(['a', 'c']), { seq: 2 }), OPTS)
-  assert.deepEqual(second.discovered, ['a', 'c'])
+  const second = foldEvent(first, toolResult(v3([entry('a'), entry('c')]), { seq: 2 }), OPTS)
+  assert.deepEqual(second.entries, [entry('a'), entry('c')])
   // 空快照 = 明确清空（这是 v1 做不到、也是"淘汰后恢复"唯一正确的表达）。
-  const cleared = foldEvent(second, toolResult(v2([]), { seq: 3 }), OPTS)
-  assert.deepEqual(cleared.discovered, [], '空快照必须清空，不能保留旧集合')
+  const cleared = foldEvent(second, toolResult(v3([]), { seq: 3 }), OPTS)
+  assert.deepEqual(cleared.entries, [], '空快照必须清空，不能保留旧集合')
   // 已经空了再收到空快照：同一引用（宿主按引用判变化）。
-  assert.equal(foldEvent(cleared, toolResult(v2([]), { seq: 4 }), OPTS), cleared)
+  assert.equal(foldEvent(cleared, toolResult(v3([]), { seq: 4 }), OPTS), cleared)
 })
 
 test('foldEvent: 结构化 meta 优先于模型可读正文', () => {
   // 正文是给模型看的投影（可能被渲染器改写）；恢复种子必须读宿主一等公民的 meta。
-  const event = toolResult(v1({ allDiscoveredTools: ['from-text'] }), { meta: v2(['from-meta']) })
+  const event = toolResult(v3([entry('from-text')]), { meta: v3([entry('from-meta')]) })
   const state = foldEvent(init(), event, OPTS)
-  assert.deepEqual(state.discovered, ['from-meta'])
+  assert.deepEqual(state.entries, [entry('from-meta')])
 })
 
-test('foldEvent: v1 是兼容输入，只能 union（明确降级）', () => {
-  const first = foldEvent(init(), toolResult(v1({ allDiscoveredTools: ['a'] }), { seq: 1 }), OPTS)
-  assert.deepEqual(first.discovered, ['a'])
-  assert.equal(first.protocol, 'dsh-tool-search/v1')
-  const second = foldEvent(first, toolResult(v1({ allDiscoveredTools: ['a', 'b'] }), { seq: 2 }), OPTS)
-  assert.deepEqual(second.discovered, ['a', 'b'])
-  // v1 的"顺序"没有语义：它不会把已存在的名字重排，也不会删掉任何东西。
-  const reordered = foldEvent(second, toolResult(v1({ allDiscoveredTools: ['b'] }), { seq: 3 }), OPTS)
-  assert.deepEqual(reordered.discovered, ['a', 'b'])
+test('foldEvent: v1/v2 名字快照仍可解析，但没有定义身份时不获得发现权限', () => {
+  const initial = init()
+  const first = foldEvent(initial, toolResult(v1({ allDiscoveredTools: ['a'] }), { seq: 1 }), OPTS)
+  assert.equal(first, initial)
+  const old = foldEvent(init(), toolResult(v2(['legacy'])), OPTS)
+  assert.deepEqual(old.entries, [])
 })
 
 test('foldEvent: 别人的工具结果、错误结果、别的 protocol 一律不认', () => {
@@ -224,13 +221,13 @@ test('foldEvent: 别人的工具结果、错误结果、别的 protocol 一律�
   assert.equal(foldEvent(state, { type: 'assistant/message', seq: 3, time: 0, data: {} }), state)
 })
 
-test('foldEvent: 损坏的 v2 快照不覆盖现有状态，只报诊断', () => {
-  const first = foldEvent(init(), toolResult(v2(['a']), { seq: 1 }), OPTS)
+test('foldEvent: 损坏的 v3 快照不覆盖现有状态，只报诊断', () => {
+  const first = foldEvent(init(), toolResult(v3([entry('a')]), { seq: 1 }), OPTS)
   const diagnostics = []
   const broken = [
-    { protocol: 'dsh-tool-search/v2' },
-    { protocol: 'dsh-tool-search/v2', discoverySnapshot: {} },
-    { protocol: 'dsh-tool-search/v2', discoverySnapshot: { orderedNames: [1] } },
+    { protocol: 'dsh-tool-search/v3' },
+    { protocol: 'dsh-tool-search/v3', discoverySnapshot: {} },
+    { protocol: 'dsh-tool-search/v3', discoverySnapshot: { orderedEntries: [{ name: 'a', identity: 1 }] } },
   ]
   for (const value of broken) {
     assert.equal(foldEvent(first, toolResult(value, { seq: 2 }), { ...OPTS, onDiagnostic: (event) => diagnostics.push(event) }), first)
@@ -241,32 +238,32 @@ test('foldEvent: 损坏的 v2 快照不覆盖现有状态，只报诊断', () =>
 
 test('foldEvent: 重复/过期 seq 幂等（单调事件序号决定覆盖顺序）', () => {
   const withSeq = (value, seq) => ({ ...toolResult(value), seq })
-  const first = foldEvent(init(), withSeq(v2(['a']), 5), OPTS)
-  assert.deepEqual(first.discovered, ['a'])
-  assert.equal(foldEvent(first, withSeq(v2(['b']), 5), OPTS), first, '同一个 seq 不重放')
-  assert.equal(foldEvent(first, withSeq(v2(['b']), 4), OPTS), first, '更旧的 seq 不覆盖')
-  const newer = foldEvent(first, withSeq(v2(['b']), 6), OPTS)
-  assert.deepEqual(newer.discovered, ['b'])
+  const first = foldEvent(init(), withSeq(v3([entry('a')]), 5), OPTS)
+  assert.deepEqual(first.entries, [entry('a')])
+  assert.equal(foldEvent(first, withSeq(v3([entry('b')]), 5), OPTS), first, '同一个 seq 不重放')
+  assert.equal(foldEvent(first, withSeq(v3([entry('b')]), 4), OPTS), first, '更旧的 seq 不覆盖')
+  const newer = foldEvent(first, withSeq(v3([entry('b')]), 6), OPTS)
+  assert.deepEqual(newer.entries, [entry('b')])
 })
 
 test('foldEvent: 没有变化时返回**同一个引用**（注册表按引用变化通知）', () => {
   // 宿主文档：未关心的新事件必须返回同一引用，否则每次事件都会产生下游工作。
-  const first = foldEvent(init(), toolResult(v2(['a']), { seq: 1 }), OPTS)
-  assert.equal(foldEvent(first, toolResult(v2(['a']), { seq: 2 }), OPTS), first)
+  const first = foldEvent(init(), toolResult(v3([entry('a')]), { seq: 1 }), OPTS)
+  assert.equal(foldEvent(first, toolResult(v3([entry('a')]), { seq: 2 }), OPTS), first)
   assert.equal(foldEvent(first, toolResult(v1({ discoveredTools: ['a'] }), { seq: 3 })), first, 'v1 重复同样不换引用')
 })
 
 test('foldEvent: 结果按 max 从旧到新剪枝（状态必须有界）', () => {
   const opts = { toolName: 'tool_search', max: 3 }
-  let state = init()
-  let seq = 0
-  for (const name of ['a', 'b', 'c', 'd', 'e']) {
-    state = foldEvent(state, toolResult(v1({ allDiscoveredTools: [name] }), { seq: ++seq }), opts)
-  }
-  assert.deepEqual(state.discovered, ['c', 'd', 'e'], '只留最新的 max 个，旧的先丢')
+  const state = foldEvent(
+    init(),
+    toolResult(v3(['a', 'b', 'c', 'd', 'e'].map((name) => entry(name))), { seq: 1 }),
+    opts,
+  )
+  assert.deepEqual(state.entries, [entry('c'), entry('d'), entry('e')], '只留最新的 max 个，旧的先丢')
   // 一次事件里塞进超过 max 的名字同样被剪。
-  const bulk = foldEvent(init(), toolResult(v2(['1', '2', '3', '4'])), opts)
-  assert.deepEqual(bulk.discovered, ['2', '3', '4'])
+  const bulk = foldEvent(init(), toolResult(v3([entry('1'), entry('2'), entry('3'), entry('4')])), opts)
+  assert.deepEqual(bulk.entries, [entry('2'), entry('3'), entry('4')])
 })
 
 test('foldEvent: apply 恒返回状态对象（写成 undefined 会把状态设成 undefined）', () => {
@@ -280,7 +277,7 @@ test('foldEvent: apply 恒返回状态对象（写成 undefined 会把状态设�
     const out = projection.apply(projection.init({}, 0), event)
     assert.equal(typeof out, 'object')
     assert.ok(out !== null, 'apply 不得返回 null')
-    assert.ok(Array.isArray(out.discovered), 'apply 返回值必须带 discovered 数组')
+    assert.ok(Array.isArray(out.entries), 'apply 返回值必须带 entries 数组')
   }
 })
 
@@ -288,24 +285,27 @@ test('discoveryProjection: 定义面符合宿主契约，状态是纯 JSON', () 
   const projection = discoveryProjection({ z, toolName: 'tool_search', max: 100 })
   assert.equal(projection.key, PROJECTION_KEY)
   // 折叠语义或状态形状变更必须前进版本，旧持久化行才会作废并从头折叠。
-  assert.equal(projection.stateVersion, 6)
+  assert.equal(projection.stateVersion, 7)
   assert.equal(projection.wire, undefined, '内部投影不暴露给客户端（无 wire 重载）')
   assert.equal(typeof projection.init, 'function')
   assert.equal(typeof projection.apply, 'function')
   // stateSchema 是宿主的两处校验入口：从持久化行恢复时 parse 一次。
-  assert.deepEqual(projection.stateSchema.parse({ discovered: ['a'], activeSections: [] }), { discovered: ['a'], activeSections: [] })
+  assert.deepEqual(
+    projection.stateSchema.parse({ entries: [entry('a')], activeSections: [] }),
+    { entries: [entry('a')], activeSections: [] },
+  )
   assert.deepEqual(
     projection.stateSchema.parse({
-      protocol: 'dsh-tool-search/v2',
-      discovered: ['a'],
+      protocol: 'dsh-tool-search/v3',
+      entries: [entry('a')],
       seq: 7,
       activeSections: ['tool-search:catalog'],
     }),
-    { protocol: 'dsh-tool-search/v2', discovered: ['a'], seq: 7, activeSections: ['tool-search:catalog'] },
+    { protocol: 'dsh-tool-search/v3', entries: [entry('a')], seq: 7, activeSections: ['tool-search:catalog'] },
   )
-  assert.throws(() => projection.stateSchema.parse({ discovered: ['a'] }), 'activeSections 是纯 JSON 必填字段')
-  assert.throws(() => projection.stateSchema.parse({ discovered: 'nope', activeSections: [] }))
-  assert.throws(() => projection.stateSchema.parse({ discovered: [], activeSections: 'tool-search:catalog' }))
+  assert.throws(() => projection.stateSchema.parse({ entries: [entry('a')] }), 'activeSections 是纯 JSON 必填字段')
+  assert.throws(() => projection.stateSchema.parse({ entries: 'nope', activeSections: [] }))
+  assert.throws(() => projection.stateSchema.parse({ entries: [], activeSections: 'tool-search:catalog' }))
   // 空日志的初始状态必须是可 JSON 往返的（宿主按纯 JSON 持久化）。
   const state = projection.init({}, 0)
   assert.deepEqual(state.activeSections, [], '初始活跃动态段集合为空')
@@ -361,7 +361,7 @@ test('isManagedDynamicSection: 追踪 ToolSearch 动态段与 CUA 指引的实�
 
 test('foldEvent: MCP 服务器说明的准入也是单调事实（空文本撤回、retired 移除、reset 清空）', () => {
   const opts = { toolName: 'tool_search', max: 100 }
-  let state = { protocol: 'dsh-tool-search/v2', discovered: [], activeSections: [] }
+  let state = { protocol: 'dsh-tool-search/v3', entries: [], activeSections: [] }
   const mcpSection = (text, extra = {}) => systemEvent({
     seq: extra.seq ?? 1,
     sections: [{ name: 'mcp:srv', state: extra.state ?? 'active', contentIndex: 0 }],
@@ -370,7 +370,7 @@ test('foldEvent: MCP 服务器说明的准入也是单调事实（空文本撤�
   state = stateModule.foldEvent(state, mcpSection('Original instructions'), opts)
   assert.deepEqual(state.activeSections, ['mcp:srv'], '非空说明进入准入集合')
   // 工具发现、LRU 淘汰都不改写准入（LRU 不会把说明重新遮回去）。
-  state = stateModule.foldEvent(state, toolResult(v2([]), { seq: 2 }), opts)
+  state = stateModule.foldEvent(state, toolResult(v3([]), { seq: 2 }), opts)
   assert.deepEqual(state.activeSections, ['mcp:srv'])
   // 空文本 = 撤回；再出现 = 重新准入；retired 与 reset 各自清除。
   state = stateModule.foldEvent(state, mcpSection('', { seq: 3 }), opts)
@@ -398,7 +398,7 @@ test('foldEvent: MCP 服务器说明的准入也是单调事实（空文本撤�
 
 test('foldEvent: CUA 准入只由当前有效 activeSections 表达，发现不改写、撤回与重建清除', () => {
   const opts = { toolName: 'tool_search', max: 100 }
-  let state = { protocol: 'dsh-tool-search/v2', discovered: [], activeSections: [] }
+  let state = { protocol: 'dsh-tool-search/v3', entries: [], activeSections: [] }
   state = stateModule.foldEvent(state, systemEvent({
     seq: 1,
     sections: [{ name: 'computer-use:dsh-cua', state: 'active', contentIndex: 0 }],
@@ -407,7 +407,7 @@ test('foldEvent: CUA 准入只由当前有效 activeSections 表达，发现不�
   assert.equal(state.activeSections.includes('computer-use:dsh-cua'), true)
   assert.equal('cuaGuidanceLoaded' in state, false, '不得再维持第二份准入事实')
 
-  state = stateModule.foldEvent(state, toolResult(v2(['cua_run_code']), { seq: 2 }), opts)
+  state = stateModule.foldEvent(state, toolResult(v3([entry('cua_run_code')]), { seq: 2 }), opts)
   assert.equal(state.activeSections.includes('computer-use:dsh-cua'), true, '工具发现不清除已提交的当前说明')
 
   state = stateModule.foldEvent(state, systemEvent({
@@ -428,7 +428,7 @@ test('foldEvent: CUA 准入只由当前有效 activeSections 表达，发现不�
 })
 
 test('foldActiveSections: append 记入、空文本撤回移出、retired 移出、reset 清空重建', () => {
-  const prev = { discovered: [], activeSections: [] }
+  const prev = { entries: [], activeSections: [] }
   const appended = systemEvent({
     seq: 1,
     sections: [
@@ -497,7 +497,7 @@ test('foldActiveSections: append 记入、空文本撤回移出、retired 移出
 })
 
 test('foldActiveSections: 无变化、非受管段与无关事件返回完全相同的 state 引用', () => {
-  const prev = { discovered: ['mcp__a__x'], activeSections: ['tool-search:catalog'] }
+  const prev = { entries: [entry('mcp__a__x')], activeSections: ['tool-search:catalog'] }
   const same = systemEvent({
     seq: 2,
     sections: [{ name: 'tool-search:catalog', state: 'active', contentIndex: 0 }],
@@ -523,11 +523,11 @@ test('foldActiveSections: 无变化、非受管段与无关事件返回完全相
   assert.equal(stateModule.foldActiveSections(sequenced, stale), sequenced, '过期 seq 必须幂等')
 })
 
-test('foldEvent: system/message 与 v2 发现快照交错时互不覆盖、恢复完整', () => {
+test('foldEvent: system/message 与 v3 发现快照交错时互不覆盖、恢复完整', () => {
   const projection = discoveryProjection({ z, toolName: 'tool_search', max: 100 })
   let state = projection.init({}, 0)
-  state = foldEvent(state, toolResult(v2(['mcp__a__x']), { seq: 1 }), OPTS)
-  assert.deepEqual(state.discovered, ['mcp__a__x'])
+  state = foldEvent(state, toolResult(v3([entry('mcp__a__x')]), { seq: 1 }), OPTS)
+  assert.deepEqual(state.entries, [entry('mcp__a__x')])
   assert.deepEqual(state.activeSections, [])
   state = foldEvent(state, systemEvent({
     seq: 2,
@@ -540,28 +540,28 @@ test('foldEvent: system/message 与 v2 发现快照交错时互不覆盖、恢�
       { type: 'text', text: 'foo' },
     ],
   }), OPTS)
-  assert.deepEqual(state.discovered, ['mcp__a__x'], 'system/message 不得覆盖发现集')
-  assert.equal(state.protocol, 'dsh-tool-search/v2', '协议字段必须保留')
+  assert.deepEqual(state.entries, [entry('mcp__a__x')], 'system/message 不得覆盖发现集')
+  assert.equal(state.protocol, 'dsh-tool-search/v3', '协议字段必须保留')
   assert.deepEqual(state.activeSections, ['tool-search:catalog', 'tools:sdk:discovered:foo'])
-  state = foldEvent(state, ptcDispatch('tool_search', v2(['mcp__a__y']), { seq: 3 }), OPTS)
-  assert.deepEqual(state.discovered, ['mcp__a__y'])
+  state = foldEvent(state, ptcDispatch('tool_search', v3([entry('mcp__a__y')]), { seq: 3 }), OPTS)
+  assert.deepEqual(state.entries, [entry('mcp__a__y')])
   assert.deepEqual(state.activeSections, ['tool-search:catalog', 'tools:sdk:discovered:foo'], '发现快照不得覆盖活跃段')
   state = foldEvent(state, systemEvent({
     seq: 4,
     sections: [{ name: 'tools:sdk:discovered:foo', state: 'active', contentIndex: 0 }],
     content: [{ type: 'text', text: '' }],
   }), OPTS)
-  assert.deepEqual(state.discovered, ['mcp__a__y'])
+  assert.deepEqual(state.entries, [entry('mcp__a__y')])
   assert.deepEqual(state.activeSections, ['tool-search:catalog'])
   // 旧状态即使缺 activeSections，经 system/message 更新后也必须带齐 schema 字段。
-  const legacy = { protocol: 'dsh-tool-search/v2', discovered: ['mcp__a__z'], seq: 5 }
+  const legacy = { protocol: 'dsh-tool-search/v3', entries: [entry('mcp__a__z')], seq: 5 }
   const updated = foldEvent(legacy, systemEvent({
     seq: 6,
     sections: [{ name: 'tool-search:catalog', state: 'active', contentIndex: 0 }],
     content: [{ type: 'text', text: 'catalog' }],
   }), OPTS)
-  assert.deepEqual(updated.discovered, ['mcp__a__z'])
-  assert.equal(updated.protocol, 'dsh-tool-search/v2')
+  assert.deepEqual(updated.entries, [entry('mcp__a__z')])
+  assert.equal(updated.protocol, 'dsh-tool-search/v3')
   assert.deepEqual(updated.activeSections, ['tool-search:catalog'])
 })
 
@@ -570,39 +570,6 @@ test('projectionBound: 有界剪枝的上限公式', () => {
   assert.equal(projectionBound(20), 100)
   assert.equal(projectionBound(40), 160)
   assert.equal(projectionBound(1), 100, '下限 100：太小的上限会让恢复集比运行集还小')
-})
-
-test('parseDiscoveredMeta / discoveredFromMessages: 同一份协议定义，v1 兼容读取', () => {
-  // 这两个是"发现集长什么样"的定义，与 fold 同住一个模块（协议 + 解析器 + fold 必须同步）。
-  assert.deepEqual(parseDiscoveredMeta(v1({ allDiscoveredTools: ['x'] })), ['x'])
-  assert.deepEqual(parseDiscoveredMeta(v2(['y', 'x'])), ['y', 'x'], 'v2 保留有序快照的顺序')
-  assert.equal(parseDiscoveredMeta({ protocol: 'other/v1' }), undefined)
-  assert.equal(parseDiscoveredMeta(v1({})), undefined, 'v1 却没有列表 = 损坏，不是空集')
-  const messages = [{
-    role: 'tool',
-    isError: false,
-    content: [{ type: 'text', text: JSON.stringify(v1({ discoveredTools: ['mcp__a__x'] })) }],
-  }]
-  assert.deepEqual([...discoveredFromMessages(messages)], ['mcp__a__x'])
-})
-
-test('native v2 备用恢复：只保留有界的新发现，拒绝损坏回执', () => {
-  const receipt = (discoveredTools, matches = discoveredTools.map((name) => ({ name, description: 'Read a note.', parameters: { type: 'object' } }))) => ({
-    protocol: 'dsh-tool-search/v2', query: 'read a note', matches, discoveredTools,
-  })
-  const message = (body, isError = false) => ({ role: 'tool', isError, content: [{ type: 'text', text: JSON.stringify(body) }] })
-  const messages = [
-    message(receipt(['old', 'rediscovered'])),
-    message(receipt(['middle'])),
-    message(receipt(['rediscovered'])),
-    message(receipt(['not-on-receipt'], [])),
-    message(receipt(['not-found'], [{ name: 'not-found', found: false }])),
-    message(receipt(['malformed', 7])),
-    message(receipt(['duplicate', 'duplicate'])),
-    message({ ...receipt(['bad-snapshot']), discoverySnapshot: { orderedNames: [5] } }),
-    message(receipt(['error']), true),
-  ]
-  assert.deepEqual([...discoveredFromMessages(messages, { max: 2 })], ['middle', 'rediscovered'])
 })
 
 test('promise: 已返回给模型的工具在未被使用前不进淘汰候选', () => {

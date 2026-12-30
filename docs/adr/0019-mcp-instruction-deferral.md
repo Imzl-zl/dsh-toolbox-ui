@@ -47,3 +47,7 @@ An exception is deliberately absent: the existing per-server/per-tool loading po
 - Cost: the projection state advances to version 6 and replays the Session log once to derive admitted `mcp:<server>` sections. Sessions that already admitted instructions keep them visible.
 - Cost: no resource-capability exception exists. A server that must keep instructions resident has to be configured resident, which also keeps its tools resident.
 - Cost: 0.2.2 is unchanged: the mechanism relies on 0.3's Agent-scoped scoped section shadow and is gated by the registry tools shape.
+
+目录组头的“一行用途摘要”已由[只引用完整元数据并按确定证据加载](0034-toolsearch-evidence-loading-and-bounded-metadata.md)调整为预算内完整说明正文或省略；说明遮罩、单调准入与按需边界继续有效。
+
+预遮罩原文的按 Agent 归属、宿主撤回识别，以及发现后能力段保持稳定的规则见[来源用途选择不随遮罩显隐改写](0035-toolsearch-stable-source-cues.md)。

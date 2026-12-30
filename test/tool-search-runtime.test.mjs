@@ -7,14 +7,15 @@ import { readFile } from 'node:fs/promises'
 import { rendererModule, renderToolsSdk } from '../test-support/host-renderer.mjs'
 import { TOOLS_SHAPE, ptcRendererModules } from '../lib/host-generation.js'
 import { resolveToolLoadingPolicy } from '../lib/tool-loading-policy.js'
+import { PROMPT_SHADOW_SAMPLE } from '../lib/prompt-shadow.js'
 import {
   DEFAULTS,
   allocateCatalogNames,
   buildToolSearchView,
   catalogSectionText,
+  definitionIdentity,
   deferredTools,
   deferredUnavailableMessage,
-  discoveredFromMessages,
   filterCatalog,
   filterManagedTools,
   groupCatalogByOwner,
@@ -23,7 +24,6 @@ import {
   instructionFingerprint,
   instructionReader,
   maskGuidanceSection,
-  parseDiscoveredMeta,
   partitionSchemas,
   resolveRuntimeConfig,
   uniqueOwner,
@@ -108,37 +108,6 @@ test('clampDiscovered: 迁到 tool-search-state（LRU）——淘汰不再按插
   // 「最多踢一半」，公式与收敛表在 test/tool-search-state.test.mjs 里逐行钉住。
   // 这条只留一句提示：**别再往 runtime 里加一份淘汰实现**（第二真相源）。
   assert.equal(runtimeSource.includes('clampDiscovered'), false, 'runtime 不得再有自己的淘汰实现')
-})
-
-test('parseDiscoveredMeta: 协议不符不认，累积列表与 matches 兜底', () => {
-  assert.deepEqual(parseDiscoveredMeta({ protocol: 'dsh-tool-search/v1', allDiscoveredTools: ['x', 'y'] }), ['x', 'y'])
-  assert.deepEqual(parseDiscoveredMeta({ protocol: 'dsh-tool-search/v1', discoveredTools: ['z'] }), ['z'])
-  assert.deepEqual(parseDiscoveredMeta({ protocol: 'dsh-tool-search/v1', matches: [{ name: 'm' }, { name: 'bad', found: false }] }), ['m'])
-  assert.equal(parseDiscoveredMeta({ protocol: 'dsh-tool-search/v1' }), undefined, 'v1 但没有任何列表 = 损坏，不能当有效空集')
-  assert.equal(parseDiscoveredMeta({ protocol: 'someone-else/v1', allDiscoveredTools: ['x'] }), undefined)
-  assert.equal(parseDiscoveredMeta(null), undefined)
-  assert.equal(parseDiscoveredMeta('text'), undefined)
-})
-
-test('discoveredFromMessages: 从派生消息还原发现集，非本工具/错误结果不认', () => {
-  const toolMsg = (id, value, isError = false) => ({
-    role: 'tool',
-    toolCallId: id,
-    isError,
-    source: { kind: 'tool', callId: id },
-    content: [{ type: 'text', text: JSON.stringify(value) }],
-  })
-  const messages = [
-    { role: 'user', content: [{ type: 'text', text: 'hi' }] },
-    toolMsg('c1', { protocol: 'dsh-tool-search/v1', discoveredTools: ['mcp__a__x', 'mcp__a__y'] }),
-    toolMsg('c2', { protocol: 'dsh-tool-search/v1', discoveredTools: ['mcp__a__nope'] }, true),
-    toolMsg('c3', { protocol: 'someone-else/v1', discoveredTools: ['mcp__a__ghost'] }),
-    toolMsg('c4', 'not json at all'),
-    toolMsg('c5', { protocol: 'dsh-tool-search/v1', matches: [{ name: 'mcp__a__m' }, { name: 'mcp__a__bad', found: false }] }),
-    { role: 'assistant', content: [] },
-  ]
-  const discovered = discoveredFromMessages(messages)
-  assert.deepEqual([...discovered].sort(), ['mcp__a__m', 'mcp__a__x', 'mcp__a__y'])
 })
 
 test('viewRevision: 内容不变 revision 不变，内容或配置变则变', () => {
@@ -419,21 +388,20 @@ test('catalogSectionText: 预算不足时每组都露头，且未列出的总数
   assert.ok(text.includes('not listed'), '截断必须在组头可见，不许静默')
 })
 
-test('catalogSectionText: 组头摘要取 instructions 首条实质行，跳过宿主标题；为空则不写', () => {
+test('catalogSectionText: 组头摘要引用预算内完整原文，跳过宿主标题；为空则不写', () => {
   const catalog = new Map([['mcp__srv__t', { name: 'mcp__srv__t' }]])
   const ownerOf = new Map([['mcp__srv__t', 'srv']])
   const sections = [{ name: 'mcp:srv', text: '### MCP server: srv\n\n浏览器自动化：截图、点击。\n\n更多说明' }]
 
   const withSummary = catalogSectionText(catalog, resolveRuntimeConfig(), { ownerOf, instructionsOf: instructionReader(sections) })
-  assert.ok(withSummary.text.includes('### srv · 1 tools · 浏览器自动化：截图、点击。'), withSummary.text)
-  assert.equal(withSummary.text.includes('更多说明'), false, '只要第一条实质行')
+  assert.ok(withSummary.text.includes('### srv · 1 tools · 浏览器自动化：截图、点击。 更多说明'), withSummary.text)
   assert.equal(withSummary.text.includes('### MCP server:'), false, '宿主标题行不得重复出现')
 
   const without = catalogSectionText(catalog, resolveRuntimeConfig(), { ownerOf, instructionsOf: instructionReader([]) })
   assert.ok(without.text.includes('### srv · 1 tools\n'), '没有摘要就不写空段')
 })
 
-test('catalogSectionText: 摘要按字符预算裁剪并以省略号收尾', () => {
+test('catalogSectionText: 摘要超出预算整段省略，不发送半截文字', () => {
   const sections = [{ name: 'mcp:srv', text: `### MCP server: srv\n\n${'x'.repeat(200)}` }]
   const catalog = new Map([['mcp__srv__t', { name: 'mcp__srv__t' }]])
   const { text } = catalogSectionText(catalog, resolveRuntimeConfig(), {
@@ -441,9 +409,7 @@ test('catalogSectionText: 摘要按字符预算裁剪并以省略号收尾', () 
     instructionsOf: instructionReader(sections),
   })
   const header = text.split('\n').find((line) => line.startsWith('### srv'))
-  const summary = header.split(' · ').slice(2).join(' · ')
-  assert.equal(summary.length, 80, '字符预算：80')
-  assert.ok(summary.endsWith('…'))
+  assert.equal(header, '### srv · 1 tools', '超过字符预算的说明不得截成暗示完整含义的半段')
 })
 
 test('instructionFingerprint: 用途内容变化必须失效，不能以等長当相同', () => {
@@ -454,6 +420,137 @@ test('instructionFingerprint: 用途内容变化必须失效，不能以等長�
   assert.notEqual(instructionFingerprint(first), instructionFingerprint([{ name: 'mcp:else', text: first[0].text }]), '服务名也属于内容')
   assert.equal(instructionFingerprint([{ name: 'other', text: 'abc' }]), instructionFingerprint([]), '只认 mcp: 段')
   assert.equal(instructionFingerprint(undefined), instructionFingerprint([]))
+})
+
+test('MCP 说明缓存按 Agent 隔离，另一个 Agent 的目录不得复用来源原文', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const second = {
+      session: { snapshotEvents: () => [], deriveMessages: () => [] },
+      ctx: fixture.agent.ctx,
+    }
+    await assemble(fixture, {
+      tools: fixture.visibleSchemas(),
+      sections: [{ name: 'mcp:jshook', text: 'FOR-SCOPE-A-ONLY' }],
+    })
+    const other = await assemble(fixture, {
+      tools: fixture.visibleSchemas(),
+      sections: [],
+    }, second)
+    const catalog = other.sections.find((section) => section.name === 'tool-search:catalog')?.text ?? ''
+    assert.doesNotMatch(catalog, /FOR-SCOPE-A-ONLY/, 'B 没有这项来源说明，不能从 A 的组装缓存补出来')
+    assert.match(catalog, /### jshook · 20 tools/, '名称和工具数仍来自 B 自己的目录')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('MCP 撤回通知不得被缓存成当前说明', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    await assemble(fixture, {
+      tools: fixture.visibleSchemas(),
+      sections: [{ name: 'mcp:jshook', text: 'The earlier instructions supplied by MCP server "jshook" no longer apply.', retire: true }],
+    })
+    const next = await assemble(fixture, {
+      tools: fixture.visibleSchemas(),
+      sections: [],
+    })
+    const catalog = next.sections.find((section) => section.name === 'tool-search:catalog')?.text ?? ''
+    assert.doesNotMatch(catalog, /no longer apply/, '撤回话术不是发布方说明')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('同名来源的不同说明与等长替换只失效所属 Agent 的目录缓存', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const second = {
+      session: { snapshotEvents: () => [], deriveMessages: () => [] },
+      ctx: fixture.agent.ctx,
+    }
+    const firstText = 'FOR-SCOPE-A-ONE'
+    const replacement = 'FOR-SCOPE-A-TWO'
+    const secondText = 'FOR-SCOPE-B-ONLY'
+    assert.equal(firstText.length, replacement.length)
+    const firstAssembly = { tools: fixture.visibleSchemas(), sections: [{ name: 'mcp:jshook', text: firstText }] }
+    const secondAssembly = { tools: fixture.visibleSchemas(), sections: [{ name: 'mcp:jshook', text: secondText }] }
+    await assemble(fixture, firstAssembly)
+    const bFirst = await assemble(fixture, secondAssembly, second)
+    const bCatalog = bFirst.sections.find((section) => section.name === 'tool-search:catalog')?.text ?? ''
+    assert.match(bCatalog, /FOR-SCOPE-B-ONLY/)
+    assert.doesNotMatch(bCatalog, /FOR-SCOPE-A-ONE/)
+
+    await assemble(fixture, {
+      tools: fixture.visibleSchemas(),
+      sections: [{ name: 'mcp:jshook', text: replacement }],
+    })
+    const bSecond = await assemble(fixture, secondAssembly, second)
+    assert.equal(
+      bSecond.sections.find((section) => section.name === 'tool-search:catalog')?.text,
+      bCatalog,
+      'A 的等长替换不能改变 B 的目录文本',
+    )
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('同一 Agent 的异步说明观察乱序完成时，较晚返回的旧观察不能覆盖新缓存与引导状态', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const guidanceText = fixture.sections.find((section) => section.name === 'tool-search:guidance')?.text
+    assert.ok(guidanceText, '前置：引导段必须已注册')
+    const pending = []
+    const service = {
+      assemble: () => new Promise((resolve) => pending.push(resolve)),
+      section: () => () => {},
+      getSectionOrder: () => 0,
+    }
+    fixture.agent.ctx.get = (name) => name === 'systemPrompt' ? service : undefined
+
+    const created = fixture.handlers.get('agent/created')
+    const first = created({ agent: fixture.agent })
+    const second = created({ agent: fixture.agent })
+    assert.equal(pending.length, 2, '两次异步观察都必须已开始')
+
+    pending[1]({
+      sections: [
+        { name: 'mcp:jshook', text: 'NEW-INSTRUCTIONS' },
+        { name: 'tool-search:guidance', text: guidanceText },
+      ],
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    pending[0]({
+      sections: [{ name: 'mcp:jshook', text: 'OLD-INSTRUCTIONS' }],
+    })
+    await Promise.all([first, second])
+
+    assert.equal(fixture.cleanup.nativeDeferralFor(fixture.agent).status, 'ready',
+      '晚到的旧观察不能把已确认保留的引导重新标成缺失')
+
+    const searchDefinition = fixture.registered.get('tool_search')
+    const toolStep = { agent: fixture.agent, declarations: [searchDefinition] }
+    const base = {
+      tools: fixture.visibleSchemas(),
+      sections: [
+        { name: 'mcp:jshook', text: '' },
+        { name: 'tool-search:guidance', text: guidanceText },
+      ],
+    }
+    const result = await fixture.handlers.get('system-prompt/assemble')(
+      base,
+      { agent: fixture.agent, toolStep, [PROMPT_SHADOW_SAMPLE]: new Set(['mcp:jshook']) },
+      async () => base,
+    )
+    const catalog = result.sections.find((section) => section.name === 'tool-search:catalog')?.text ?? ''
+    assert.match(catalog, /NEW-INSTRUCTIONS/)
+    assert.doesNotMatch(catalog, /OLD-INSTRUCTIONS/, '晚到的旧说明不能覆盖已提交的新说明缓存')
+  } finally {
+    fixture.cleanup()
+  }
 })
 
 test('maskGuidanceSection: 只清空引导段，段里没有它时原样返回', () => {
@@ -508,6 +605,7 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
   let currentSchemas = schemas.map(stripOutput)
   let schemasCalls = 0
   let getCalls = 0
+  let failSchemas = throwOnSchemas
 
   // 真宿主的语义：注册之后它才出现在 `schemas(scope)` 里。夹具必须照做——否则
   // "搜索工具自己必须留在手册里"这条断言会因为没有对手而假绿。
@@ -559,7 +657,7 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
         // 0.3 的唯一读面：按 viewer 作用域返回定义（同一对象身份）。
         getAll: () => {
           schemasCalls++
-          if (throwOnSchemas) throw new Error('宿主工具视图不可用')
+          if (failSchemas) throw new Error('宿主工具视图不可用')
           return currentSchemas.map(toDefinition)
         },
         get: getTool,
@@ -587,7 +685,7 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
     tools: {
       getAll: () => {
         schemasCalls++
-        if (throwOnSchemas) throw new Error('宿主工具视图不可用')
+        if (failSchemas) throw new Error('宿主工具视图不可用')
         return currentSchemas.map(toDefinition)
       },
       get: getTool,
@@ -618,6 +716,7 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
     hostSdkText: () => renderToolsSdk(currentSchemas.filter((entry) => entry.name !== 'run_code').map(stripOutput)),
     visibleSchemas: () => currentSchemas,
     setSchemas: (next) => { currentSchemas = next },
+    setFailSchemas: (next) => { failSchemas = next },
     schemasCalls: () => schemasCalls,
     getCalls: () => getCalls,
     /** 0.3 的"遮罩"是可见性判定：native 的声明 = 注册集合，未发现 ⇒ 不注册。 */
@@ -644,6 +743,11 @@ const toDefinition = (entry) => (entry?.output?.schema !== undefined
   : { ...entry, output: { schema: entry?.output } })
 
 const DEFER_CONFIG = { deferServers: ['jshook'], serverNames: ['jshook'] }
+const DISCOVERY_VIEW = buildToolSearchView(BIG_SCHEMAS, resolveRuntimeConfig(DEFER_CONFIG))
+const discoveryEntry = (name) => ({
+  name,
+  identity: DISCOVERY_VIEW.catalog.get(name).identity,
+})
 
 const assemble = (fixture, assembly, agent = fixture.agent) => {
   // 0.3：组装上下文带 `toolStep`（声明快照）与注册段。夹具按真实宿主的形状补上两者：
@@ -1565,7 +1669,7 @@ test('tool_search：没有延迟服务器时明确报错，全部发现后再搜
   try {
     await assert.rejects(
       idle.registered.get('tool_search').execute({ query: 'browser' }, { agent: idle.agent }),
-      /no MCP server is set to deferred loading/,
+      /no MCP tool is set to deferred loading/,
     )
   } finally {
     idle.cleanup()
@@ -1576,7 +1680,7 @@ test('tool_search：没有延迟服务器时明确报错，全部发现后再搜
     const tool = busy.registered.get('tool_search')
     await tool.execute({ query: `select:${BIG_SCHEMAS.map((entry) => entry.name).join(',')}` }, { agent: busy.agent })
     const again = await tool.execute({ query: 'browser work' }, { agent: busy.agent })
-    assert.equal(again.protocol, 'dsh-tool-search/v2', '全部发现之后再搜一次必须正常返回（不是错误）')
+    assert.equal(again.protocol, 'dsh-tool-search/v3', '全部发现之后再搜一次必须正常返回（不是错误）')
     assert.deepEqual(again.discoveredTools, [], '没有新发现而已')
   } finally {
     busy.cleanup()
@@ -1641,7 +1745,7 @@ test('恢复：发现集经投影跨 agent 还原（PTC 与 native 同一条路�
     const tool = first.registered.get('tool_search')
     const value = await tool.execute({ query: 'select:mcp__jshook__tool_7' }, { agent: { ...first.agent, session } })
     registry.commit(session, toolResultEvent(tool, value))
-    assert.deepEqual(registry.stateOf(session, 'toolSearchDiscoveries').discovered, ['mcp__jshook__tool_7'],
+    assert.deepEqual(registry.stateOf(session, 'toolSearchDiscoveries').entries, [discoveryEntry('mcp__jshook__tool_7')],
       '投影必须从 tool/result 折出发现集')
   } finally {
     first.cleanup()
@@ -1662,7 +1766,7 @@ test('恢复：发现集经投影跨 agent 还原（PTC 与 native 同一条路�
   }
 })
 
-test('恢复：投影缺席时退回派生消息（native 有效，PTC 降级但不炸）', async () => {
+test('恢复：投影缺席时名字消息不能证明定义身份，发现状态保持失败关闭', async () => {
   const messages = [{
     role: 'tool',
     isError: false,
@@ -1671,7 +1775,9 @@ test('恢复：投影缺席时退回派生消息（native 有效，PTC 降级但
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, messages })
   try {
     const result = await assemble(fixture, { tools: BIG_SCHEMAS.map((entry) => ({ name: entry.name })), sections: [] })
-    assert.ok(result.tools.some((tool) => tool.name === 'mcp__jshook__tool_2'), '无投影时仍要从派生消息恢复')
+    assert.equal(fixture.visibleFor(fixture.agent, 'mcp__jshook__tool_2'), false, '只有名字不足以授权新 schema')
+    assert.equal(fixture.nativeDeferral().deferred.has('mcp__jshook__tool_2'), true)
+    assert.ok(result.sections.some((section) => section.name === 'tool-search:catalog'))
   } finally {
     fixture.cleanup()
   }
@@ -1681,7 +1787,7 @@ test('恢复投影 pending：早期 guard 不会把空种子固定到同一个 a
   let resolveRegistration
   const ready = new Promise((resolve) => { resolveRegistration = resolve })
   const name = 'mcp__jshook__tool_2'
-  const handle = { stateOf: () => ({ protocol: 'dsh-tool-search/v2', discovered: [name] }), dispose() {} }
+  const handle = { stateOf: () => ({ protocol: 'dsh-tool-search/v3', entries: [discoveryEntry(name)], activeSections: [] }), dispose() {} }
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, projections: { register: () => ready } })
   try {
     assert.match(fixture.guards[0]({ agent: fixture.agent, name }) ?? '', /deferred/, 'pending 时同步守卫不能猜测成功')
@@ -1700,7 +1806,7 @@ test('恢复投影 pending：isVisibleFor/nativeDeferralFor 不毒化恢复种�
   let resolveRegistration
   const ready = new Promise((resolve) => { resolveRegistration = resolve })
   const name = 'mcp__jshook__tool_2'
-  const handle = { stateOf: () => ({ protocol: 'dsh-tool-search/v2', discovered: [name] }), dispose() {} }
+  const handle = { stateOf: () => ({ protocol: 'dsh-tool-search/v3', entries: [discoveryEntry(name)], activeSections: [] }), dispose() {} }
   let aligned = 0
   const fixture = createFixture({
     schemas: BIG_SCHEMAS,
@@ -1710,7 +1816,7 @@ test('恢复投影 pending：isVisibleFor/nativeDeferralFor 不毒化恢复种�
   try {
     // 投影未就绪时的同步调用不得读取/固化发现集（否则临时空种子会写进会话投影）。
     assert.equal(fixture.visibleFor(fixture.agent, name), true, 'pending 期间 isVisibleFor fail-open')
-    assert.equal(fixture.nativeDeferral(), undefined, 'pending 期间 nativeDeferralFor 不读/不播种空种子')
+    assert.equal(fixture.nativeDeferral()?.status, 'waiting', 'pending 期间明确报告等待，不读/不播种空种子')
     assert.equal(aligned, 0, '投影未就绪前不触发对齐回调')
     resolveRegistration(handle)
     await fixture.cleanup.ready
@@ -1732,14 +1838,14 @@ test('恢复投影 pending：搜索在持久种子之后提交新发现', async 
   const ready = new Promise((resolve) => { resolveRegistration = resolve })
   const previous = 'mcp__jshook__tool_2'
   const next = 'mcp__jshook__tool_3'
-  const handle = { stateOf: () => ({ protocol: 'dsh-tool-search/v2', discovered: [previous] }), dispose() {} }
+  const handle = { stateOf: () => ({ protocol: 'dsh-tool-search/v3', entries: [discoveryEntry(previous)], activeSections: [] }), dispose() {} }
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, projections: { register: () => ready } })
   try {
     const search = fixture.registered.get('tool_search').execute({ query: `select:${next}` }, { agent: fixture.agent })
     resolveRegistration(handle)
     const result = await search
     assert.deepEqual(result.discoveredTools, [next])
-    assert.deepEqual(result.discoverySnapshot.orderedNames, [previous, next], '提交的替换快照不能掩盖尚未读取的持久种子')
+    assert.deepEqual(result.discoverySnapshot.orderedEntries, [discoveryEntry(previous), discoveryEntry(next)], '提交的替换快照不能掩盖尚未读取的持久种子')
   } finally {
     resolveRegistration(handle)
     await fixture.cleanup()
@@ -1767,9 +1873,7 @@ test('运行时现代投影清理：重复调用共享尚未完成的释放', as
   }
 })
 
-test('fail-open：宿主视图抛错时退回全量可见，不炸会话', async () => {
-  // ToolSearch 是优化不是正确性机制。算不出视图就回到 feature 前的行为并记账，
-  // 而不是让 assemble/guard 抛错——那会否决建会话或让 agent loop 每步失败。
+test('视图不可读时不伪造空集，保留宿主本步呈现并拒绝无法验证身份的受管调用', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, throwOnSchemas: true })
   const assembly = {
     tools: [{ name: 'Read' }, { name: 'mcp__jshook__tool_0' }],
@@ -1778,32 +1882,95 @@ test('fail-open：宿主视图抛错时退回全量可见，不炸会话', async
   const result = await assemble(fixture, assembly)
   assert.deepEqual(result.tools.map((tool) => tool.name), ['Read', 'mcp__jshook__tool_0'], '视图不可用时工具一个都不遮')
   assert.equal(result.sections.some((section) => section.name === 'tool-search:catalog'), false)
-  // fail-open 视图的 deferring 是 false，所以引导段同样摘掉——此时确实没有任何工具被延迟。
-  assert.equal(result.sections.find((section) => section.name === 'tool-search:guidance').text, '')
-  assert.equal(fixture.guards[0]({ name: 'mcp__jshook__tool_0', agent: fixture.agent }), undefined)
-  // 搜索工具此时必须**明确报错**（B13）：视图算不出来 ⇒ 受管集为空 ⇒ 没东西可搜。
-  // 注意报错要能区分两种"空"——视图坏了 vs 一个延迟服务器都没有，混成一句话就是误导。
+  assert.equal(result.sections.find((section) => section.name === 'tool-search:guidance').text, 'GUIDANCE', '未知不能改写成“没有延迟工具”')
+  assert.match(
+    fixture.guards[0]({ name: 'mcp__jshook__tool_0', agent: fixture.agent }) ?? '',
+    /is deferred/,
+    '目录读不到时不能把旧缓存或空集当作发现授权',
+  )
   await assert.rejects(
     fixture.registered.get('tool_search').execute({ query: 'browser' }, { agent: fixture.agent }),
-    /unavailable in this session/,
+    /current tool view is unavailable/,
   )
   fixture.cleanup()
+})
+
+test('实际加载诊断记录真实快照计数与声明差集，不把未知读成空', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const initial = fixture.cleanup.loadStateFor(fixture.agent)
+    assert.equal(initial.state, 'unobserved', '尚未组装时只报告未观测，不能伪造计数')
+    assert.equal(typeof initial.projection, 'string')
+
+    const leaked = await assemble(fixture, {
+      tools: [{ name: 'Read' }, { name: 'mcp__jshook__tool_0' }],
+      sections: [],
+    })
+    assert.ok(leaked.sections.some((section) => section.name === 'tool-search:catalog'))
+    const before = fixture.cleanup.loadStateFor(fixture.agent)
+    assert.equal(before.state, 'managed')
+    assert.equal(before.mode, 'native')
+    assert.deepEqual(before.counts, { available: 21, managed: 20, discovered: 0, deferred: 20 })
+    assert.equal(before.actualDeclarations.observed, true)
+    assert.equal(before.actualDeclarations.deferredVisibleCount, 1, '声明差集必须暴露真实泄漏，而不只看内部计划')
+    assert.ok(before.promptSections.catalogChars > 0)
+
+    await fixture.registered.get('tool_search').execute(
+      { query: 'select:mcp__jshook__tool_0' },
+      { agent: fixture.agent },
+    )
+    await assemble(fixture, { tools: [{ name: 'Read' }, { name: 'mcp__jshook__tool_0' }], sections: [] })
+    const after = fixture.cleanup.loadStateFor(fixture.agent)
+    assert.deepEqual(after.counts, { available: 21, managed: 20, discovered: 1, deferred: 19 })
+    assert.equal(after.actualDeclarations.deferredVisibleCount, 0)
+    assert.equal(after.actualDeclarations.discoveredVisibleCount, 1)
+  } finally {
+    fixture.cleanup()
+  }
+
+  const exclusive = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    await assemble(exclusive, {
+      tools: [{ name: 'Read' }],
+      sections: [{ name: 'persona', text: 'Exclusive persona.', complete: true }],
+    })
+    assert.equal(exclusive.cleanup.loadStateFor(exclusive.agent).state, 'host-exclusive-guidance')
+    assert.equal(exclusive.cleanup.loadStateFor(exclusive.agent).counts.managed, null)
+  } finally {
+    exclusive.cleanup()
+  }
+
+  const disabled = createFixture({ schemas: BIG_SCHEMAS, config: { deferServers: [], serverNames: ['jshook'] } })
+  try {
+    await assemble(disabled, { tools: [{ name: 'Read' }], sections: [] })
+    assert.equal(disabled.cleanup.loadStateFor(disabled.agent).state, 'disabled-or-empty')
+  } finally {
+    disabled.cleanup()
+  }
+
+  const unavailable = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG, throwOnSchemas: true })
+  try {
+    await assemble(unavailable, { tools: [{ name: 'Read' }], sections: [] })
+    assert.equal(unavailable.cleanup.loadStateFor(unavailable.agent).state, 'view-unavailable')
+  } finally {
+    unavailable.cleanup()
+  }
 })
 
 test('搜索工具：命中即激活，返回完整 schema 与 meta 协议', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
   const definition = fixture.registered.get('tool_search')
   const value = await definition.execute({ query: 'select:mcp__jshook__tool_7' }, { agent: fixture.agent })
-  assert.equal(value.protocol, 'dsh-tool-search/v2')
+  assert.equal(value.protocol, 'dsh-tool-search/v3')
   assert.equal(value.matches.length, 1)
   assert.equal(value.matches[0].name, 'mcp__jshook__tool_7')
   assert.deepEqual(value.matches[0].parameters, { type: 'object', properties: { arg: { type: 'string' } } })
   assert.deepEqual(value.discoveredTools, ['mcp__jshook__tool_7'])
-  assert.deepEqual(value.discoverySnapshot.orderedNames, ['mcp__jshook__tool_7'])
+  assert.deepEqual(value.discoverySnapshot.orderedEntries, [discoveryEntry('mcp__jshook__tool_7')])
   // meta 带有序替换快照，render 剥掉（不泄回提示词）。
   const meta = definition.output.presentationMeta({}, value)
-  assert.equal(meta.protocol, 'dsh-tool-search/v2')
-  assert.deepEqual(meta.discoverySnapshot.orderedNames, ['mcp__jshook__tool_7'])
+  assert.equal(meta.protocol, 'dsh-tool-search/v3')
+  assert.deepEqual(meta.discoverySnapshot.orderedEntries, [discoveryEntry('mcp__jshook__tool_7')])
   const rendered = definition.output.render({}, value)
   assert.equal(JSON.parse(rendered[0].text).discoverySnapshot, undefined)
   assert.equal(JSON.parse(rendered[0].text).matches.length, 1)
@@ -1819,7 +1986,7 @@ test('搜索工具：select 不存在时报 found:false 且不激活', async () 
   fixture.cleanup()
 })
 
-test('搜索工具：零命中回执是配方而非断言，且语言规则三处共用一份措辞', async () => {
+test('搜索工具：零命中回执是配方而非断言，匹配规则只有一份真源', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
   const definition = fixture.registered.get('tool_search')
   const value = await definition.execute({ query: 'zzz-no-such-thing' }, { agent: fixture.agent })
@@ -1827,7 +1994,7 @@ test('搜索工具：零命中回执是配方而非断言，且语言规则三�
   // 失败不是终点：回执必须点名"抄名字用 select:"这条零翻译成本的路。
   assert.match(value.instruction, /select:<name>/)
   // 空结果 ≠ 能力不存在——这条防的是模型转头对用户谎称"没有这个能力"。
-  assert.match(value.instruction, /may still exist/)
+  assert.match(value.instruction, /does not prove the capability is absent/)
   // 规则只有**一份**真源：query 参数描述。两个断言各锁一半：
   // ① 失败回执必须逐字引用同一个措辞（否则模型在同一件事上收到两种说法）；
   // ② 常驻的工具描述不得再抄一遍——description 与 parameters 在同一次请求里同时可见，
@@ -1845,7 +2012,7 @@ test('搜索工具：select 全未命中拿到的是**名字**回执——不是
   // 协议仍然要逐条告诉模型"这个名字不存在"——所以数组非空。
   assert.deepEqual(value.matches.map((match) => match.found), [false, false])
   // ① 不能说成"schema 齐了，直接调"：一个都没给。
-  assert.doesNotMatch(value.instruction, /These schemas are complete/)
+  assert.doesNotMatch(value.instruction, /schemas are complete/)
   // ② 也不能当成关键词落空去叫它换词——那是把"形态错"诊成"词错"，方向相反。
   assert.doesNotMatch(value.instruction, /English keywords|restate the capability/)
   // ③ 要给出两条可执行动作：名字逐字匹配；抄来的名字不存在就改按能力搜。
@@ -1892,7 +2059,9 @@ test('搜索工具：select 部分命中仍拿成功回执——有东西可调�
   assert.equal(value.matches.length, 2)
   assert.equal(value.matches[0].name, 'mcp__jshook__tool_1')
   assert.deepEqual(value.matches[1], { name: 'ghost', found: false })
-  assert.match(value.instruction, /These schemas are complete/)
+  assert.match(value.instruction, /All returned schemas are complete/)
+  assert.match(value.instruction, /found:false entries were not found/)
+  assert.match(value.instruction, /Correct only those entries/)
   fixture.cleanup()
 })
 
@@ -1931,7 +2100,7 @@ test('maxDiscovered 上限：无界发现被最旧淘汰', async () => {
     value = await tool.execute({ query: `select:mcp__jshook__tool_${index}` }, { agent: fixture.agent })
   }
   assert.equal(value.discoveredCount, 3)
-  assert.deepEqual(value.discoverySnapshot.orderedNames, ['mcp__jshook__tool_2', 'mcp__jshook__tool_3', 'mcp__jshook__tool_4'])
+  assert.deepEqual(value.discoverySnapshot.orderedEntries.map(({ name }) => name), ['mcp__jshook__tool_2', 'mcp__jshook__tool_3', 'mcp__jshook__tool_4'])
   fixture.cleanup()
 })
 
@@ -1952,7 +2121,7 @@ test('maxDiscovered 上限：单批 select 超过上限时不得淘汰本批', a
   // 6 个名字、cap 3 → 淘汰 3 个最旧的（tool_0..tool_2），剩下的照常存活。
   const after = await tool.execute({ query: 'select:mcp__jshook__tool_9' }, { agent: fixture.agent })
   assert.equal(after.discoveredCount, 3, '下一批按 cap 回落')
-  assert.deepEqual(after.discoverySnapshot.orderedNames, ['mcp__jshook__tool_3', 'mcp__jshook__tool_4', 'mcp__jshook__tool_9'])
+  assert.deepEqual(after.discoverySnapshot.orderedEntries.map(({ name }) => name), ['mcp__jshook__tool_3', 'mcp__jshook__tool_4', 'mcp__jshook__tool_9'])
   fixture.cleanup()
 })
 
@@ -1995,7 +2164,7 @@ test('混合超量批次：全部返回项可调用且本批保护按返回总�
         `${match.name} 在混合超量结果里承诺可用，守卫不得收回`)
     }
     assert.equal(result.discoveredCount, result.matches.length, '保护下限是返回总数，不是新增数')
-    assert.deepEqual(result.discoverySnapshot.orderedNames, names)
+    assert.deepEqual(result.discoverySnapshot.orderedEntries.map(({ name }) => name), names)
     const visible = await assemble(fixture, { tools: schemas, sections: [] })
     for (const name of names) assert.ok(visible.tools.some((tool) => tool.name === name))
   } finally {
@@ -2059,7 +2228,7 @@ test('晚连服务器：工具后出现，下一次可见性判定里就被接�
   fixture.cleanup()
 })
 
-test('resume：从会话派生消息恢复发现集，恢复的工具直接可见', async () => {
+test('resume：派生消息里的旧名字缺少定义身份，不能直接恢复发现权限', async () => {
   const messages = [
     { role: 'user', content: [{ type: 'text', text: 'go' }] },
     {
@@ -2073,7 +2242,7 @@ test('resume：从会话派生消息恢复发现集，恢复的工具直接可�
   const fixture = createFixture({ schemas: BIG_SCHEMAS, messages, config: DEFER_CONFIG })
   const assembly = { tools: [{ name: 'Read' }, ...BIG_SCHEMAS.map((schema) => ({ name: schema.name }))], sections: [] }
   await assemble(fixture, assembly)
-  assert.equal(fixture.visible('mcp__jshook__tool_5'), true, 'resume 后恢复的发现应直接可见')
+  assert.equal(fixture.visible('mcp__jshook__tool_5'), false, '旧名字不能证明当前同名定义仍是当初加载的契约')
   fixture.cleanup()
 })
 
@@ -2256,7 +2425,7 @@ test('alsoMatching：尾部候选只给名字与用途，不加载、不进发�
     for (const entry of value.alsoMatching) {
       assert.equal(loaded.has(entry.name), false, '尾部候选不得重复出现在 matches 里')
       assert.equal(value.discoveredTools.includes(entry.name), false, '尾部候选不是本次新发现')
-      assert.equal(value.discoverySnapshot.orderedNames.includes(entry.name), false, '尾部候选不进发现集')
+      assert.equal(value.discoverySnapshot.orderedEntries.some(({ name }) => name === entry.name), false, '尾部候选不进发现集')
       assert.equal(Object.hasOwn(entry, 'parameters'), false, '尾部候选不给 schema')
       assert.equal(Object.hasOwn(entry, 'signature'), false, '尾部候选不给签名')
       assert.ok(typeof entry.purpose === 'string' || entry.purpose === null)
@@ -2309,10 +2478,50 @@ test('alsoMatching：已发现的工具不进尾部候选（不把已加载的�
     assert.ok(first.alsoMatching.length > 0)
     // 把第一批只加载了 3 个；第二次再查同一句话，已发现的 3 个不得出现在尾部候选里。
     const second = await search.execute({ query: 'browser work' }, { agent: fixture.agent })
-    const discovered = new Set(second.discoverySnapshot.orderedNames)
+    const discovered = new Set(second.discoverySnapshot.orderedEntries.map(({ name }) => name))
     for (const entry of second.alsoMatching ?? []) {
       assert.equal(discovered.has(entry.name), false, `${entry.name} 已加载，不得出现在 alsoMatching`)
     }
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('browse 真实入口只读分页，过期游标保留过滤条件重开且不改发现状态', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const first = await search.execute(
+      { mode: 'browse', query: 'browser work', server: 'jshook', max_results: 2 },
+      { agent: fixture.agent },
+    )
+    assert.equal(first.mode, 'browse')
+    assert.equal(first.entries.length, 2)
+    assert.equal(first.total, BIG_SCHEMAS.length)
+    assert.ok(first.nextCursor)
+    assert.equal(first.entries.some((entry) => 'parameters' in entry), false)
+    assert.equal(Object.hasOwn(first, 'discoverySnapshot'), false)
+    assert.equal(fixture.nativeDeferral().deferred.size, BIG_SCHEMAS.length, '只读浏览不能增加发现或释放限制')
+
+    const second = await search.execute(
+      { mode: 'browse', query: 'browser work', server: 'jshook', max_results: 2, cursor: first.nextCursor },
+      { agent: fixture.agent },
+    )
+    assert.equal(second.entries.length, 2)
+    assert.equal(new Set([...first.entries, ...second.entries].map((entry) => entry.name)).size, 4)
+    assert.equal(fixture.nativeDeferral().deferred.size, BIG_SCHEMAS.length)
+
+    fixture.setSchemas(BIG_SCHEMAS.map((schema, index) => (
+      index === 0 ? { ...schema, description: 'browser work changed' } : schema
+    )))
+    await assert.rejects(
+      search.execute(
+        { mode: 'browse', query: 'browser work', server: 'jshook', cursor: first.nextCursor },
+        { agent: fixture.agent },
+      ),
+      /restart mode="browse" without cursor, keeping the same query\/server filters/,
+    )
+    assert.equal(fixture.nativeDeferral().deferred.size, BIG_SCHEMAS.length, '过期分页错误也不得产生加载副作用')
   } finally {
     fixture.cleanup()
   }
@@ -2354,24 +2563,426 @@ test('nearMatches：一个字都不重合时不出现该字段（绝不返回"�
   }
 })
 
-// ── 零命中的语种诊断 ─────────────────────────────────────────────────────
-
-test('零命中：查询含非拉丁字母且目录全英文时，回执点名"这些工具是英文的"', async () => {
+test('无效查询分开诊断：空 select 与过滤后无意图的后缀都不加载整批定义', async () => {
   const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
   try {
-    const value = await fixture.registered.get('tool_search').execute({ query: '截图 浏览器' }, { agent: fixture.agent })
-    assert.equal(value.matches.length, 0)
-    // 既有契约不变：仍是那套"先抄名字、再换词"的配方。
-    assert.match(value.instruction, /may still exist/)
-    assert.match(value.instruction, /select:<name>/)
-    // 新增的定向那句：仅当目录整份都是英文时才说。
-    assert.match(value.instruction, /English/)
+    const search = fixture.registered.get('tool_search')
+    for (const query of ['select:', 'select: , ,', 'select:,,']) {
+      const value = await search.execute({ query }, { agent: fixture.agent })
+      assert.equal(value.matches.length, 0, query)
+      assert.deepEqual(value.discoveredTools, [], '空 select 不得提交发现')
+      assert.match(value.instruction, /needs at least one exact name/)
+      assert.match(value.instruction, /select:<name>/)
+      assert.doesNotMatch(value.instruction, /That exact name is not in the catalog/)
+    }
+    for (const query of ['+jshook !!!', '+jshook the tool']) {
+      const value = await search.execute({ query }, { agent: fixture.agent })
+      assert.equal(value.matches.length, 0, query)
+      assert.deepEqual(value.discoveredTools, [], '非空后缀被过滤空后不得退化成整台服务器')
+      assert.equal(fixture.visible('mcp__jshook__tool_0'), false)
+      assert.match(value.instruction, /contains no searchable action or object words/)
+      assert.match(value.instruction, /mode="browse"/)
+      assert.match(value.instruction, /server="<exact server>"/)
+    }
+    const sourceOnly = await search.execute({ query: '+jshook' }, { agent: fixture.agent })
+    assert.equal(sourceOnly.matches.length, 10, '只写 +server 是明确的来源请求，仍保持原行为')
+    assert.equal(sourceOnly.discoveredTools.length, 10)
   } finally {
     fixture.cleanup()
   }
 })
 
-test('零命中：目录里有中文描述时不再劝模型换英文（那是指错路）', async () => {
+test('参数错误按工具声明拒绝，且不产生发现副作用', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    for (const max_results of [0, 11, 1.5, '2', true, null]) {
+      await assert.rejects(
+        search.execute({ query: 'browser', max_results }, { agent: fixture.agent }),
+        /max_results must be an integer between 1 and 10/,
+      )
+    }
+    await assert.rejects(
+      search.execute({ query: 42 }, { agent: fixture.agent }),
+      /query must be a string for search mode/,
+    )
+    assert.equal(fixture.nativeDeferral().deferred.size, BIG_SCHEMAS.length, '拒绝参数不得提交发现')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('同名异源 select 返回全部真实定义并解释歧义；已加载近名不再被说成未加载', async () => {
+  const schemas = [
+    { name: 'mcp__alpha__lookup', description: 'Look up records on alpha.', parameters: { type: 'object', properties: { record: { type: 'string' } } } },
+    { name: 'mcp__beta__lookup', description: 'Look up records on beta.', parameters: { type: 'object', properties: { record: { type: 'string' } } } },
+    { name: 'mcp__alpha__lookup_store', description: 'Store a lookup record.', parameters: { type: 'object' } },
+  ]
+  const fixture = createFixture({
+    schemas,
+    config: { deferServers: ['alpha', 'beta'], serverNames: ['alpha', 'beta'], maxResults: 1 },
+  })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const ambiguous = await search.execute({ query: 'select:lookup' }, { agent: fixture.agent })
+    assert.deepEqual(ambiguous.matches.map((match) => match.name), ['mcp__alpha__lookup', 'mcp__beta__lookup'])
+    assert.equal(ambiguous.matches.some((match) => 'requested' in match), false, '内部请求映射不进入模型协议')
+    assert.deepEqual(ambiguous.discoveredTools, ['mcp__alpha__lookup', 'mcp__beta__lookup'])
+    assert.match(ambiguous.instruction, /matched multiple sources/)
+    assert.match(ambiguous.instruction, /full exact name/)
+
+    const miss = await search.execute({ query: 'select:lookup_missing' }, { agent: fixture.agent })
+    assert.equal(miss.matches[0].found, false)
+    assert.deepEqual(miss.nearMatches[0].candidates.map((candidate) => candidate.name), ['mcp__alpha__lookup_store'])
+    assert.match(miss.instruction, /not loaded/)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('PTC 可选签名渲染失败不把已加载工具变成调用失败', async () => {
+  const failingRenderer = {
+    ...rendererModule,
+    jsonSchemaToTs: () => { throw new Error('type renderer exploded') },
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+    loaderModule: failingRenderer,
+  })
+  try {
+    const toolStep = { agent: fixture.agent, declarations: [{ name: 'run_code' }] }
+    const value = await fixture.registered.get('tool_search').execute(
+      { query: 'select:mcp__jshook__tool_3' },
+      { agent: fixture.agent, toolStep },
+    )
+    assert.equal(value.matches[0].name, 'mcp__jshook__tool_3')
+    assert.deepEqual(value.matches[0].parameters, BIG_SCHEMAS[3].parameters)
+    assert.equal('signature' in value.matches[0], false)
+    assert.deepEqual(value.discoveredTools, ['mcp__jshook__tool_3'])
+    assert.equal(fixture.guards[0]({ name: 'mcp__jshook__tool_3', agent: fixture.agent }), undefined)
+    assert.ok(fixture.cleanup.status().diagnostics.some((event) => event.code === 'SIGNATURE_RENDER_FAILED'))
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('整名精确证据只完整加载对应定义，其余排名保持轻量候选覆盖', async () => {
+  const exact = {
+    name: 'mcp__records__search_records',
+    description: 'Search records.',
+    parameters: { type: 'object', properties: { query: { type: 'string' } } },
+  }
+  const others = Array.from({ length: 15 }, (_, index) => ({
+    name: `mcp__records__variant_${index}`,
+    description: `Search records variant ${index} with a large repeated schema.`,
+    parameters: {
+      type: 'object',
+      properties: {
+        ['field_' + index]: { type: 'string', description: 'x'.repeat(800) },
+      },
+    },
+  }))
+  const fixture = createFixture({
+    schemas: [exact, ...others],
+    config: { deferServers: ['records'], serverNames: ['records'] },
+  })
+  try {
+    const value = await fixture.registered.get('tool_search').execute(
+      { query: 'search_records' },
+      { agent: fixture.agent },
+    )
+    assert.deepEqual(value.matches.map((match) => match.name), [exact.name])
+    assert.deepEqual(value.discoveredTools, [exact.name])
+    const candidates = value.alsoMatching ?? []
+    assert.equal(value.matches.length + candidates.length, 16, '候选覆盖不因精准加载而丢失')
+    assert.ok(candidates.every((candidate) => !('parameters' in candidate)))
+    for (const candidate of candidates) assert.match(fixture.guards[0]({ name: candidate.name, agent: fixture.agent }) ?? '', /deferred/)
+    assert.equal(JSON.stringify(value).length < JSON.stringify(others).length, true, '完整 schema 开销不得随无关候选增长')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('同名工具移除后以新契约注册，旧发现不得放行新定义', async () => {
+  const name = 'mcp__jshook__tool_3'
+  const oldSchema = BIG_SCHEMAS[3]
+  const replacement = {
+    ...oldSchema,
+    parameters: { type: 'object', properties: { slug: { type: 'number' } }, required: ['slug'] },
+  }
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    await search.execute({ query: `select:${name}` }, { agent: fixture.agent })
+    assert.equal(fixture.visible(name), true)
+
+    fixture.setSchemas(BIG_SCHEMAS.filter((schema) => schema.name !== name))
+    fixture.handlers.get('tools/change')()
+    fixture.setSchemas(BIG_SCHEMAS.map((schema) => (schema.name === name ? replacement : schema)))
+    fixture.handlers.get('tools/change')()
+
+    assert.equal(fixture.nativeDeferral().deferred.has(name), true, '新契约必须重新按未发现隐藏')
+    assert.match(fixture.guards[0]({ name, agent: fixture.agent }) ?? '', /deferred/)
+    const loaded = await search.execute({ query: `select:${name}` }, { agent: fixture.agent })
+    assert.deepEqual(loaded.matches[0].parameters, replacement.parameters)
+    assert.equal(fixture.guards[0]({ name, agent: fixture.agent }), undefined)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('视图暂时不可读时，guard 用当前定义证明身份，并拒绝同名新契约', async () => {
+  const name = 'mcp__jshook__dynamic'
+  const oldDefinition = {
+    ...toDefinition(BIG_SCHEMAS[3]),
+    name,
+    description: 'Current contract.',
+    parameters: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] },
+  }
+  const replacement = {
+    ...oldDefinition,
+    parameters: { type: 'object', properties: { slug: { type: 'number' } }, required: ['slug'] },
+  }
+  const fixture = createFixture({ schemas: [BIG_SCHEMAS[0]], config: DEFER_CONFIG })
+  try {
+    const disposeOld = fixture.ctx.tools.register(oldDefinition)
+    const search = fixture.registered.get('tool_search')
+    await search.execute({ query: `select:${name}` }, { agent: fixture.agent })
+    fixture.setFailSchemas(true)
+
+    assert.equal(fixture.guards[0]({ name, agent: fixture.agent }), undefined,
+      '当前定义身份与已发现记录一致时仍可调用')
+
+    disposeOld()
+    fixture.ctx.tools.register(replacement)
+    assert.match(fixture.guards[0]({ name, agent: fixture.agent }) ?? '', /is deferred/,
+      '视图不可读也不能用旧发现放行同名新契约')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('同契约重连保留单项发现，其他定义的发现状态不因单项替换被清空', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    await search.execute({
+      query: 'select:mcp__jshook__tool_3,mcp__jshook__tool_4',
+    }, { agent: fixture.agent })
+    const replacement = {
+      ...BIG_SCHEMAS[3],
+      parameters: { type: 'object', properties: { changed: { type: 'boolean' } } },
+    }
+    fixture.setSchemas(BIG_SCHEMAS.map((schema) => (
+      schema.name === 'mcp__jshook__tool_3' ? replacement : { ...schema }
+    )))
+    fixture.handlers.get('tools/change')()
+
+    assert.match(fixture.guards[0]({ name: 'mcp__jshook__tool_3', agent: fixture.agent }) ?? '', /deferred/)
+    assert.equal(fixture.guards[0]({ name: 'mcp__jshook__tool_4', agent: fixture.agent }), undefined)
+    const deferral = fixture.nativeDeferral()
+    assert.equal(deferral.deferred.has('mcp__jshook__tool_3'), true)
+    assert.equal(deferral.deferred.has('mcp__jshook__tool_4'), false)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('失效身份在配额与回执中立即移除，不占用 LRU 或 discoveredCount', async () => {
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: { ...DEFER_CONFIG, maxResults: 1, maxDiscovered: 3 },
+  })
+  try {
+    const search = fixture.registered.get('tool_search')
+    await search.execute({
+      query: 'select:mcp__jshook__tool_0,mcp__jshook__tool_1,mcp__jshook__tool_2',
+    }, { agent: fixture.agent })
+    fixture.setSchemas(BIG_SCHEMAS.map((schema) => (
+      schema.name === 'mcp__jshook__tool_1' || schema.name === 'mcp__jshook__tool_2'
+        ? { ...schema, parameters: { type: 'object', properties: { replacement: { type: 'boolean' } } } }
+        : schema
+    )))
+    fixture.handlers.get('tools/change')()
+    const value = await search.execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    const names = value.discoverySnapshot.orderedEntries.map(({ name }) => name)
+    assert.deepEqual(names, ['mcp__jshook__tool_0', 'mcp__jshook__tool_3'])
+    assert.equal(value.discoveredCount, 2)
+    assert.equal(value.discoverySnapshot.orderedEntries.some(({ name }) => (
+      name === 'mcp__jshook__tool_1' || name === 'mcp__jshook__tool_2'
+    )), false)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('定义身份包含可证明来源；同名契约在不同权威 owner 下不能互相继承', () => {
+  const name = 'mcp__a__b__read'
+  const schema = [{ name, description: 'read', parameters: { type: 'object' } }]
+  const first = buildToolSearchView(schema, resolveRuntimeConfig({
+    deferServers: ['a'],
+    serverNames: ['a'],
+  }))
+  const second = buildToolSearchView(schema, resolveRuntimeConfig({
+    deferServers: ['a__b'],
+    serverNames: ['a__b'],
+  }))
+  assert.equal(first.ownerOf.get(name), 'a')
+  assert.equal(second.ownerOf.get(name), 'a__b')
+  assert.notEqual(first.catalog.get(name).identity, second.catalog.get(name).identity)
+})
+
+test('PTC SDK 与 guard 同步拒绝同名新契约，直到重新搜索后才出现新绑定', async () => {
+  const name = 'mcp__jshook__tool_3'
+  const replacement = {
+    ...BIG_SCHEMAS[3],
+    parameters: { type: 'object', properties: { slug: { type: 'number' } }, required: ['slug'] },
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+  })
+  try {
+    const search = fixture.registered.get('tool_search')
+    await search.execute({ query: `select:${name}` }, { agent: fixture.agent })
+    fixture.setSchemas(BIG_SCHEMAS.map((schema) => (schema.name === name ? replacement : schema)))
+    fixture.handlers.get('tools/change')()
+
+    const before = await assemble(fixture, ptcAssembly(fixture))
+    assert.equal(before.sections.some((section) => section.name === `tools:sdk:discovered:${name}`), false)
+    assert.equal(before.sections.find((section) => section.name === 'tools:sdk')?.text.includes(name), false)
+    assert.match(fixture.guards[0]({ name, agent: fixture.agent }) ?? '', /deferred/)
+
+    await search.execute({ query: `select:${name}` }, { agent: fixture.agent })
+    const after = await assemble(fixture, ptcAssembly(fixture))
+    const discovered = after.sections.find((section) => section.name === `tools:sdk:discovered:${name}`)
+    assert.match(discovered?.text ?? '', /slug/)
+    assert.equal(fixture.guards[0]({ name, agent: fixture.agent }), undefined)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('v2 名字投影不恢复发现权限，v3 仅恢复身份匹配的项', () => {
+  const name = 'mcp__jshook__tool_2'
+  const legacy = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    projections: {
+      register: () => () => {},
+      stateOf: (_session, key) => (key === 'toolSearchDiscoveries'
+        ? { protocol: 'dsh-tool-search/v2', discovered: [name], activeSections: [] }
+        : undefined),
+    },
+  })
+  try {
+    assert.equal(legacy.visible(name), false, '旧名字不能证明过去的 schema 与来源')
+  } finally {
+    legacy.cleanup()
+  }
+
+  const mismatched = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    projections: {
+      register: () => () => {},
+      stateOf: (_session, key) => (key === 'toolSearchDiscoveries'
+        ? { protocol: 'dsh-tool-search/v3', entries: [{ name, identity: 'old-contract' }], activeSections: [] }
+        : undefined),
+    },
+  })
+  try {
+    assert.equal(mismatched.visible(name), false)
+  } finally {
+    mismatched.cleanup()
+  }
+})
+
+test('精确名解析按权威 owner 和完整裸名分流，不从最后一个双下划线猜身份', async () => {
+  const schemas = [
+    { name: 'mcp__alpha__admin__read', description: 'Read an admin record.', parameters: { type: 'object', properties: { key: { type: 'string' } } } },
+    { name: 'mcp__beta__admin__read', description: 'Read a beta admin record.', parameters: { type: 'object', properties: { key: { type: 'number' } } } },
+    { name: 'mcp__alpha__read', description: 'Read an alpha record.', parameters: { type: 'object', properties: { id: { type: 'string' } } } },
+    { name: 'mcp__alpha__read_store', description: 'Read a stored record.', parameters: { type: 'object' } },
+    { name: 'mcp__beta__read', description: 'Read a beta record.', parameters: { type: 'object', properties: { id: { type: 'number' } } } },
+  ]
+  const config = { deferServers: ['alpha', 'beta'], serverNames: ['alpha', 'beta'], maxResults: 1 }
+  for (const query of ['read', '+alpha read', 'admin__read', '+alpha mcp__alpha__admin__read', 'alpha.admin__read']) {
+    const fixture = createFixture({ schemas, config })
+    try {
+      const value = await fixture.registered.get('tool_search').execute({ query }, { agent: fixture.agent })
+      assert.equal(value.matches.length, 1, query)
+      const matched = value.matches[0].name
+      if (query.endsWith('admin__read') || query.includes('admin__read')) {
+        assert.equal(matched, 'mcp__alpha__admin__read', query)
+      } else {
+        assert.match(matched, /^mcp__(?:alpha|beta)__read$/, query)
+      }
+      assert.ok(Array.isArray(value.alsoMatching), `${query} 仍保留其余候选`)
+    } finally {
+      fixture.cleanup()
+    }
+  }
+})
+
+test('select 只返回真实完整裸名、排除本批成功项，且歧义事实不依赖请求顺序', async () => {
+  const schemas = [
+    { name: 'mcp__alpha__admin__read', description: 'Read an admin record.', parameters: { type: 'object' } },
+    { name: 'mcp__beta__admin__read', description: 'Read a beta admin record.', parameters: { type: 'object' } },
+    { name: 'mcp__alpha__read', description: 'Read an alpha record.', parameters: { type: 'object' } },
+    { name: 'mcp__beta__read', description: 'Read a beta record.', parameters: { type: 'object' } },
+  ]
+  const fixture = createFixture({
+    schemas,
+    config: { deferServers: ['alpha', 'beta'], serverNames: ['alpha', 'beta'] },
+  })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const selected = await search.execute({ query: 'select:read' }, { agent: fixture.agent })
+    assert.deepEqual(selected.matches.map((match) => match.name), ['mcp__alpha__read', 'mcp__beta__read'])
+
+    const mixed = await search.execute({
+      query: 'select:mcp__alpha__admin__read,mcp__alpha__admin__read_missing',
+    }, { agent: fixture.agent })
+    assert.equal(mixed.matches.some((match) => match.found === false), true)
+    assert.equal((mixed.nearMatches ?? []).some((entry) => entry.candidates.some((candidate) => (
+      mixed.matches.some((match) => match.found !== false && match.name === candidate.name)
+    ))), false, '本批成功加载项不是未加载近名')
+
+    const left = await search.execute({
+      query: 'select:mcp__alpha__admin__read,admin__read',
+    }, { agent: fixture.agent })
+    const right = await search.execute({
+      query: 'select:admin__read,mcp__alpha__admin__read',
+    }, { agent: fixture.agent })
+    assert.match(left.instruction, /matched multiple sources/)
+    assert.equal(right.instruction, left.instruction, '请求顺序不能改变同一组来源歧义事实')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+// ── 零命中的语种诊断 ─────────────────────────────────────────────────────
+
+test('零命中：不使用 ASCII 或查询文字推断目录语言', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    const value = await fixture.registered.get('tool_search').execute({ query: '截图 浏览器' }, { agent: fixture.agent })
+    assert.equal(value.matches.length, 0)
+    assert.match(value.instruction, /does not prove the capability is absent/)
+    assert.match(value.instruction, /select:<name>/)
+    assert.doesNotMatch(value.instruction, /English keywords|named and described in English/)
+    assert.match(fixture.registered.get('tool_search').parameters.properties.query.description,
+      /do not assume a particular human language/)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('零命中：中文查询与中文目录仍使用同一份通用纠错规则', async () => {
   const schemas = [
     { name: 'mcp__zh__shot', description: '截取当前屏幕的截图并保存', parameters: { type: 'object' } },
     { name: 'mcp__zh__open', description: '打开浏览器页面', parameters: { type: 'object' } },
@@ -2381,7 +2992,7 @@ test('零命中：目录里有中文描述时不再劝模型换英文（那是�
     // 查询用一段**对不上**的中文（不碰 description 里的任何词）→ 零命中。
     const value = await fixture.registered.get('tool_search').execute({ query: '天气预报' }, { agent: fixture.agent })
     assert.equal(value.matches.length, 0)
-    assert.match(value.instruction, /may still exist/)
+    assert.match(value.instruction, /does not prove the capability is absent/)
     assert.doesNotMatch(value.instruction, /named and described in English/)
   } finally {
     fixture.cleanup()
@@ -2405,9 +3016,110 @@ test('deferredUnavailableMessage: 三种"没有按需工具"必须说成三件�
   assert.match(stale, /next step/, '要给出下一步重试的出路')
 
   const none = deferredUnavailableMessage({ toolName: 'tool_search' })
-  assert.match(none, /no MCP server is set to deferred loading/)
-  assert.match(none, /every tool is already available/, '真的没有按需服务器时，这句话才是真的')
+  assert.match(none, /no MCP tool is set to deferred loading/)
+  assert.match(none, /host/, '没有启用 ToolSearch 不等于越过宿主准入')
+  assert.doesNotMatch(none, /every tool is already available/)
 
   const broken = deferredUnavailableMessage({ toolName: 'tool_search', degraded: true, configuredDeferred: 3 })
   assert.match(broken, /could not be read/, '目录读不出来是第三种情况，不能被说成"没配置"或"没就绪"')
+  assert.doesNotMatch(broken, /every tool is visible|call it directly/, '视图未知不得承诺全部可直接调用')
+})
+
+test('definitionIdentity: 对象键序变化不改变身份，真实 schema 与数组次序变化才改变', () => {
+  const base = {
+    name: 'mcp__alpha__read',
+    description: 'read',
+    parameters: {
+      type: 'object',
+      properties: { a: { type: 'string' }, b: { type: 'number' } },
+      required: ['a', 'b'],
+    },
+    output: { type: 'object' },
+  }
+  const reordered = {
+    output: { type: 'object' },
+    parameters: {
+      required: ['a', 'b'],
+      properties: { b: { type: 'number' }, a: { type: 'string' } },
+      type: 'object',
+    },
+    description: 'read',
+    name: 'mcp__alpha__read',
+  }
+  assert.equal(definitionIdentity(base, 'alpha'), definitionIdentity(reordered, 'alpha'),
+    '同一份定义只交换对象键序，发现身份必须相同')
+  const reorderedArray = {
+    ...reordered,
+    parameters: { ...reordered.parameters, required: ['b', 'a'] },
+  }
+  assert.notEqual(definitionIdentity(base, 'alpha'), definitionIdentity(reorderedArray, 'alpha'),
+    '数组次序有语义，不能被规范化抹掉')
+  const changedField = {
+    ...base,
+    parameters: { ...base.parameters, properties: { ...base.parameters.properties, a: { type: 'number' } } },
+  }
+  assert.notEqual(definitionIdentity(base, 'alpha'), definitionIdentity(changedField, 'alpha'),
+    '真实字段变化必须要求重新发现')
+  assert.notEqual(definitionIdentity(base, 'alpha'), definitionIdentity(base, 'beta'),
+    '来源变化必须改变身份')
+})
+
+test('搜索入口准入读取失败是未知，明确未准入才释放限制', () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    assert.equal(fixture.nativeDeferral().status, 'ready')
+    const originalGet = fixture.ctx.tools.get
+    fixture.ctx.tools.get = () => { throw new Error('host read failed') }
+    const unknown = fixture.nativeDeferral()
+    assert.equal(unknown.status, 'unavailable', '读失败是暂时无法确定，必须保留限制等待下一次确认')
+    assert.notEqual(unknown.status, 'entry-unavailable')
+    fixture.ctx.tools.get = () => undefined
+    const absent = fixture.nativeDeferral()
+    assert.equal(absent.status, 'entry-unavailable', '宿主明确不再准入搜索入口时才释放限制')
+    fixture.ctx.tools.get = originalGet
+    assert.equal(fixture.nativeDeferral().status, 'ready')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('视图不可读时诊断计数与声明差集保持 null，不报告零或缓存旧值', async () => {
+  const fixture = createFixture({ schemas: BIG_SCHEMAS, config: DEFER_CONFIG })
+  try {
+    await assemble(fixture, {
+      tools: [{ name: 'Read' }, { name: 'mcp__jshook__tool_0' }],
+      sections: [{ name: 'tool-search:guidance', text: 'GUIDANCE' }],
+    })
+    const ok = fixture.cleanup.loadStateFor(fixture.agent)
+    assert.equal(ok.counts.available, 21)
+    assert.equal(ok.counts.managed, 20)
+
+    fixture.setFailSchemas(true)
+    await assemble(fixture, {
+      tools: [{ name: 'Read' }, { name: 'mcp__jshook__tool_0' }],
+      sections: [{ name: 'tool-search:guidance', text: 'GUIDANCE' }],
+    })
+    const failed = fixture.cleanup.loadStateFor(fixture.agent)
+    assert.equal(failed.state, 'view-unavailable')
+    assert.deepEqual(failed.counts, { available: null, managed: null, discovered: null, deferred: null })
+    assert.equal(failed.actualDeclarations.deferredVisibleCount, null)
+    assert.equal(failed.actualDeclarations.discoveredVisibleCount, null)
+    assert.equal(failed.entry.available, true, '入口本身已准入；未知的是当前候选视图')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('搜索：+server 后整段是真实工具名时按来源精确加载，不被停用词提前拒绝', async () => {
+  const schemas = [{ name: 'mcp__alpha__the', description: 'alpha tool named the', parameters: { type: 'object', properties: {} } }]
+  const fixture = createFixture({ schemas, config: { deferServers: ['alpha'], serverNames: ['alpha'] } })
+  try {
+    const found = await fixture.registered.get('tool_search').execute({ query: '+alpha the' }, { agent: fixture.agent })
+    assert.deepEqual(found.matches.map((match) => match.name), ['mcp__alpha__the'])
+    const missing = await fixture.registered.get('tool_search').execute({ query: '+alpha the tool' }, { agent: fixture.agent })
+    assert.deepEqual(missing.matches, [], '没有精确名命中时仍按后缀无有效检索词返回空')
+    assert.match(missing.instruction, /no searchable action or object words/i)
+  } finally {
+    fixture.cleanup()
+  }
 })

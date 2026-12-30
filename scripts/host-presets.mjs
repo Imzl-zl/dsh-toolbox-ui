@@ -1,5 +1,5 @@
-// 宿主矩阵的腿清单——**唯一**的一份。
-// 按 ADR 0027 的方式逐版准入；下表是 peer / engine 精确并集的唯一来源。
+// 已验证宿主矩阵的腿清单——**唯一**的一份。
+// 下表是实测版本与配套依赖面的唯一来源；安装准入范围可以比实测集合更宽（ADR 0037）。
 //
 // 为什么单独成模块：这份表原本写在 `scripts/host-matrix.mjs` 的模块顶层，而那个文件被 import
 // 就会真的跑一遍安装（顶层有副作用），所以用例读不到它；`.github/workflows/ci.yml` 于是手抄了
@@ -7,7 +7,7 @@
 // 搬到无副作用的模块后：
 //   · `scripts/host-matrix.mjs` 从这里取每腿的依赖面（`matrixDevDependencies`）；
 //   · `test/package-contract.test.mjs` 断言 ci.yml 的 matrix 与本表的键一一对应。
-// 新增宿主版本时先在这里加一条，并同步 ci.yml 的 matrix；package.json、锁文件、豁免与文档
+// 新增实测宿主版本时先在这里加一条，并同步 ci.yml 的 matrix；package.json、锁文件、豁免与文档
 // 由 `test/package-contract.test.mjs` 校验，漏改任何一处都会显式失败。
 //
 // 字段含义：
@@ -24,19 +24,10 @@ export const DSH_PACKAGE_PREFIX = '@deepseek-ai/dsh-'
 /** 当前开发基线（与 package.json 的 devDependencies 一致）。 */
 export const DEVELOPMENT_BASELINE = '0.4.0-rc.1'
 
-/** 下一版只声明、验证下列精确宿主版本，不接受后续预发布或补丁自动进入。 */
+/** 发布矩阵实际验证的三条腿；它们不是安装准入范围的上界。 */
 export const HOSTS = {
-  '0.3.0-rc.4': {
-    cordis: '4.2.1', loader: '1.2.1', include: '1.2.1', stepToolset: '1',
-  },
   '0.3.0-rc.5': {
     cordis: '4.2.1', loader: '1.2.1', include: '1.2.1', stepToolset: '1',
-  },
-  '0.4.0-alpha.2': {
-    cordis: '4.2.2-alpha.4', loader: '1.2.2-alpha.4', include: '1.2.2-alpha.4', stepToolset: '1',
-  },
-  '0.4.0-alpha.3': {
-    cordis: '4.2.2-alpha.4', loader: '1.2.2-alpha.4', include: '1.2.2-alpha.4', stepToolset: '1',
   },
   '0.4.0-rc.1': {
     cordis: '4.3.0', loader: '1.3.0', include: '1.3.0', stepToolset: '1',
@@ -59,16 +50,13 @@ export function workspaceEntityShape(version) {
 }
 
 /** 把一串精确版本构造成 npm / DSH 都按字面接受的 semver 并集。 */
-export function exactRange(versions) {
-  const exact = [...new Set(versions)]
-  if (exact.length === 0) throw new Error('精确版本并集不能为空')
-  return exact.map((version) => `=${version}`).join(' || ')
-}
-
-/** package.json 的 DSH peers / engines.dsh 与 CI 矩阵共享同一组精确版本。 */
-export const DSH_PEER_RANGE = exactRange(SUPPORTED_HOSTS)
-export const CORDIS_PEER_RANGE = exactRange(Object.values(HOSTS).map((preset) => preset.cordis))
-export const CORDIS_LOADER_PEER_RANGE = exactRange(Object.values(HOSTS).map((preset) => preset.loader))
+/**
+ * 安装准入范围：下限是已实测的最后一条 0.3 RC；0.4 线从已实测的 rc.1 起
+ * 前向开放，后续版本不再写死为不兼容。排除 0.3.0-rc.4 与 0.4 alpha/beta。
+ */
+export const DSH_PEER_RANGE = '>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1'
+export const CORDIS_PEER_RANGE = '>=4.2.1'
+export const CORDIS_LOADER_PEER_RANGE = '>=1.2.1'
 
 /** 插件实际依赖的宿主 API 契约；package.json 不能悄悄增减其中任何一项。 */
 export const DSH_PEER_PACKAGES = Object.freeze([

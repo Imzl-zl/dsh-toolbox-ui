@@ -77,6 +77,67 @@ test('投影缺席时如实给 null，不把「没有」写成 0', async () => {
   assert.equal(report.tools.total, 2, '没有价格不影响工具数量本身')
 })
 
+test('contextReport 带上所选存活 Agent 的实际 ToolSearch 加载与限制诊断', async () => {
+  const { ctx } = fakeHost({ projectionState: PROJECTION_STATE })
+  const agent = ctx.get('agents').list()[0]
+  let asked
+  const self = {
+    ctx,
+    catalogFacts: () => ({ budget: null, deferredServers: [], lastAssembly: null }),
+    toolSearchRuntime: {
+      loadStateFor: (selected) => {
+        asked = selected
+        return { state: 'managed', counts: { managed: 2, discovered: 1, deferred: 1 } }
+      },
+    },
+  }
+  const report = await McpManagerGateway.prototype.contextReport.call(self, { sessionId: 'session-shape' })
+  assert.equal(asked.session, agent.session, '必须按所选会话对应的同一 Agent 会话读取状态')
+  assert.equal(report.toolSearch.load.state, 'managed')
+  assert.deepEqual(report.toolSearch.load.counts, { managed: 2, discovered: 1, deferred: 1 })
+  assert.equal(report.toolSearch.workspace.phase, 'not-installed', '没有 Agent runtime 时明确报告未安装，不伪造接管成功')
+})
+
+test('contextReport 只保留当前 Cordis root 的同名会话并沿用同一个 Agent 取诊断', async () => {
+  const rootKey = Symbol.for('cordis.root')
+  const currentRoot = {}
+  const foreignRoot = {}
+  const currentSession = {
+    id: 'shared-session',
+    header: { cwd: '/current-root' },
+    snapshotEvents: () => [],
+  }
+  const foreignSession = {
+    id: 'shared-session',
+    header: { cwd: '/foreign-root' },
+    snapshotEvents: () => [],
+  }
+  const currentAgent = { session: currentSession, ctx: { [rootKey]: currentRoot } }
+  const foreignAgent = { session: foreignSession, ctx: { [rootKey]: foreignRoot } }
+  const ctx = {
+    [rootKey]: currentRoot,
+    get(name) {
+      if (name === 'agents') return { list: () => [foreignAgent, currentAgent] }
+      if (name === 'sessions') return { list: () => [] }
+      return undefined
+    },
+    logger: { warn() {}, debug() {} },
+  }
+  let selected
+  const self = {
+    ctx,
+    toolSearchRuntime: {
+      loadStateFor: (agent) => {
+        selected = agent
+        return { state: 'managed' }
+      },
+    },
+  }
+  const report = await McpManagerGateway.prototype.contextReport.call(self, { sessionId: 'shared-session' })
+  assert.equal(report.session.cwd, '/current-root')
+  assert.equal(selected, currentAgent)
+})
+
 test('接缝：两个存活系统节点与三个输入桶都从宿主事实读出', async () => {
   // 两条会被"只报末条"和"少一个输入桶"同时骗过的真机反例，走宿主 `contextReport` 入口。
   const events = [

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyStem, buildCatalog, parseQuery, searchCatalog, tokenize, toolNameVariants } from '../lib/tool-search-index.js'
+import { applyStem, buildCatalog, findNearToolNames, parseQuery, searchCatalog, tokenize, toolNameVariants } from '../lib/tool-search-index.js'
 
 const names = (matches) => matches.map(({ name }) => name)
 
@@ -11,9 +11,10 @@ test('generic tokens: retain original identifiers while splitting camel and acro
   assert.deepEqual(tokenize('fluxSlot_id'), ['fluxslot', 'flux', 'slot', 'id'])
   assert.deepEqual(parseQuery('QZRelayProbe').terms, tokenize('QZRelayProbe'))
   const catalog = buildCatalog([{ name: 'mcp__vexoria__QZRelayProbe', parameters: null }])
+  const ownerOf = new Map([['mcp__vexoria__QZRelayProbe', 'vexoria']])
   assert.deepEqual(names(searchCatalog(catalog, 'relay probe')), [...catalog.keys()])
-  assert.equal(searchCatalog(catalog, 'QZRelayProbe')[0].score, Infinity)
-  assert.deepEqual(searchCatalog(catalog, 'select:qz_relay_probe'), [{ name: 'qz_relay_probe', found: false }])
+  assert.equal(searchCatalog(catalog, 'QZRelayProbe', 5, false, { ownerOf })[0].exact, 'bare-name')
+  assert.deepEqual(searchCatalog(catalog, 'select:qz_relay_probe', 5, false, { ownerOf }), [{ name: 'qz_relay_probe', found: false }])
 })
 
 test('generic tokens: accented Latin, Cyrillic and Greek remain searchable without translation', { timeout: 60000 }, () => {
@@ -41,11 +42,23 @@ test('generic select: preserve ambiguous real bare names, joined aliases and exp
     { name: 'mcp__veluna__QZRelayProbe' },
     { name: 'mcp__torvex__QZRelayProbe' },
   ])
-  assert.deepEqual(names(searchCatalog(catalog, 'select:QZRelayProbe')), [...catalog.keys()])
-  assert.deepEqual(names(searchCatalog(catalog, 'select:veluna.QZRelayProbe')), ['mcp__veluna__QZRelayProbe'])
+  const ownerOf = new Map([['mcp__veluna__QZRelayProbe', 'veluna'], ['mcp__torvex__QZRelayProbe', 'torvex']])
+  assert.deepEqual(names(searchCatalog(catalog, 'select:QZRelayProbe', 5, false, { ownerOf })), [...catalog.keys()])
+  assert.deepEqual(names(searchCatalog(catalog, 'select:veluna.QZRelayProbe', 5, false, { ownerOf })), ['mcp__veluna__QZRelayProbe'])
   for (const requested of ['relayProbe', 'QZRelay', 'veluna_QZRelayProbe']) {
-    assert.deepEqual(searchCatalog(catalog, `select:${requested}`), [{ name: requested, found: false }])
+    assert.deepEqual(searchCatalog(catalog, `select:${requested}`, 5, false, { ownerOf }), [{ name: requested, found: false }])
   }
+})
+
+test('generic select: legal double underscores stay inside the tool name and owner alias', { timeout: 60000 }, () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__owner__flux__capture' },
+    { name: 'mcp__peer__flux__capture' },
+  ])
+  const ownerOf = new Map([['mcp__owner__flux__capture', 'owner'], ['mcp__peer__flux__capture', 'peer']])
+  assert.deepEqual(names(searchCatalog(catalog, 'select:flux__capture', 5, false, { ownerOf })), [...catalog.keys()])
+  assert.deepEqual(names(searchCatalog(catalog, 'select:owner.flux__capture', 5, false, { ownerOf })), ['mcp__owner__flux__capture'])
+  assert.deepEqual(names(searchCatalog(catalog, 'select:mcp__owner__flux__capture')), ['mcp__owner__flux__capture'])
 })
 
 test('generic schema: exclude structural plumbing but retain property names and annotations', { timeout: 60000 }, () => {
@@ -100,7 +113,7 @@ test('generic schema: nested definitions, refs, items and combinators are return
     assert.strictEqual(matches[0].parameters, parameters)
     assert.deepEqual(matches[0].parameters, before)
   }
-  assert.strictEqual(searchCatalog(catalog, 'select:c')[0].parameters, parameters)
+  assert.strictEqual(searchCatalog(catalog, 'select:mcp__lurevia__c')[0].parameters, parameters)
   assert.deepEqual(parameters, before, 'indexing and retrieval never alter schema')
 })
 
@@ -147,6 +160,78 @@ test('generic empty/error: tokenless keywords and malformed filters do not enume
   assert.deepEqual(searchCatalog(catalog, 'select: , '), [])
 })
 
+test('generic empty/error: a server filter only enriches when the server itself was the whole intent', { timeout: 60000 }, () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__vexora__relay', description: 'route a signal' },
+    { name: 'mcp__vexora__store', description: 'store a record' },
+    { name: 'mcp__other__relay', description: 'route another signal' },
+  ])
+  const ownerOf = new Map([
+    ['mcp__vexora__relay', 'vexora'],
+    ['mcp__vexora__store', 'vexora'],
+    ['mcp__other__relay', 'other'],
+  ])
+  assert.deepEqual(names(searchCatalog(catalog, '+vexora', 10, false, { ownerOf })), [
+    'mcp__vexora__relay', 'mcp__vexora__store',
+  ])
+  for (const query of ['+vexora !!!', '+vexora the tool', '+vexora -- --']) {
+    assert.equal(parseQuery(query).issue, 'filter-missing-terms', query)
+    assert.deepEqual(searchCatalog(catalog, query, 10, false, { ownerOf }), [], query)
+  }
+  assert.equal(parseQuery('+vexora relay').issue, undefined)
+  assert.deepEqual(names(searchCatalog(catalog, '+vexora relay', 10, false, { ownerOf })), ['mcp__vexora__relay'])
+})
+
+test('generic empty/error: empty select is distinguishable from a real exact-name miss', { timeout: 60000 }, () => {
+  for (const query of ['select:', 'select: , ', 'select:,,,']) {
+    const parsed = parseQuery(query)
+    assert.equal(parsed.kind, 'select')
+    assert.deepEqual(parsed.names, [])
+    assert.equal(parsed.issue, 'select-empty')
+    assert.deepEqual(searchCatalog(buildCatalog([{ name: 'mcp__a__b' }]), query), [])
+  }
+  assert.equal(parseQuery('select:missing').issue, undefined)
+})
+
+test('generic near names: common protocol and source tokens are not near-name evidence', { timeout: 60000 }, () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__create__create_issue' },
+    { name: 'mcp__create__read_file' },
+    { name: 'mcp__other__create_issue' },
+  ])
+  const ownerOf = new Map([
+    ['mcp__create__create_issue', 'create'],
+    ['mcp__create__read_file', 'create'],
+    ['mcp__other__create_issue', 'other'],
+  ])
+  assert.deepEqual(
+    findNearToolNames(catalog, 'create_isue', 5, false, { ownerOf }).map(({ name }) => name),
+    ['mcp__create__create_issue', 'mcp__other__create_issue'],
+    'a bare identifier may legitimately resolve to the same tool name across owners',
+  )
+  assert.deepEqual(
+    findNearToolNames(catalog, 'mcp__create__create_isue', 5, false, { ownerOf }).map(({ name }) => name),
+    ['mcp__create__create_issue'],
+    'a full-name typo cannot match unrelated siblings only through mcp__<source>__',
+  )
+})
+
+test('generic near names: authoritative owner removal preserves double underscores inside the tool name', { timeout: 60000 }, () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__owner__flux__capture' },
+    { name: 'mcp__owner__store' },
+  ])
+  const ownerOf = new Map([
+    ['mcp__owner__flux__capture', 'owner'],
+    ['mcp__owner__store', 'owner'],
+  ])
+  assert.deepEqual(
+    findNearToolNames(catalog, 'flux__capture_typo', 5, false, { ownerOf }).map(({ name }) => name),
+    ['mcp__owner__flux__capture'],
+  )
+  assert.deepEqual(findNearToolNames(catalog, 'owner', 5, false, { ownerOf }), [])
+})
+
 test('generic empty/error: select misses are explicit even when the inventory is empty', { timeout: 60000 }, () => {
   assert.deepEqual(searchCatalog(buildCatalog([]), 'select:missingQZ,anotherQZ,missingQZ'), [
     { name: 'missingQZ', found: false }, { name: 'anotherQZ', found: false },
@@ -167,8 +252,17 @@ function referenceRanking(catalog, query, stem = false, ownerOf) {
       if (ownerOf !== undefined ? ownerOf.get(doc.name) !== parsed.requiredServer
         : !applyStem(parsed.requiredTokens, stem).every((term) => doc.nameTokens.has(term))) continue
     }
-    if (toolNameVariants(doc.name).some((name) => name.toLowerCase() === parsed.raw.toLowerCase())) {
-      scores.push({ name: doc.name, score: Infinity })
+    const owner = ownerOf?.get(doc.name)
+    const exactAlias = toolNameVariants(doc.name, owner)
+      .find((name) => name.toLowerCase() === parsed.raw.toLowerCase())
+    if (exactAlias !== undefined) {
+      const prefix = owner === undefined ? undefined : `mcp__${owner}__`
+      const exact = exactAlias === doc.name
+        ? 'public-name'
+        : prefix !== undefined && exactAlias === doc.name.slice(prefix.length)
+          ? 'bare-name'
+          : 'joined-name'
+      scores.push({ name: doc.name, exact })
       continue
     }
     const terms = applyStem(parsed.terms, stem)
@@ -187,12 +281,14 @@ function referenceRanking(catalog, query, stem = false, ownerOf) {
       const idf = Math.log(1 + (documents.length - frequency + 0.5) / (frequency + 0.5))
       const norm = count * 2.2 / (count + 1.2 * (0.25 + 0.75 * doc.documentTokens.length / averageLength))
       score += idf * norm
-      if (doc.nameTokens.has(term) || toolNameVariants(doc.name).includes(term)) nameHit = true
+      if (doc.nameTokens.has(term)) nameHit = true
     }
     if (nameHit) score += 12
     if (score > 0) scores.push({ name: doc.name, score })
   }
-  return scores.sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  return scores.sort((a, b) => Number(a.exact === undefined) - Number(b.exact === undefined)
+    || (b.score ?? 0) - (a.score ?? 0)
+    || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 }
 
 const syntheticInventory = (size) => Array.from({ length: size }, (_, index) => ({
@@ -220,12 +316,14 @@ test('generic lifecycle: cached scores and ordering equal uncached BM25 on ident
     const ownerOf = new Map([...catalog.keys()].map((name, index) => [name, `actual${index % 3}`]))
     const queries = ['relay signal', 'phase phase fluxes', 'port id ordinal', 'state1', '查询', '+vex2 fluxes', '+vex1', 'probe7QZRelay', 'mcp__vex2__probe7QZRelay']
     for (const query of queries) {
-      const actual = searchCatalog(catalog, query, 100, stem).map(({ name, score }) => ({ name, score }))
-      assert.deepEqual(actual, referenceRanking(catalog, query, stem), `${stem}: ${query}`)
+      const normalize = ({ name, score, exact }) => ({ name, score: score ?? null, exact: exact ?? null })
+      const actual = searchCatalog(catalog, query, 100, stem).map(normalize)
+      assert.deepEqual(actual, referenceRanking(catalog, query, stem).map(normalize), `${stem}: ${query}`)
     }
     for (const query of ['+actual1 phase', '+actual2']) {
-      const actual = searchCatalog(catalog, query, 100, stem, { ownerOf }).map(({ name, score }) => ({ name, score }))
-      assert.deepEqual(actual, referenceRanking(catalog, query, stem, ownerOf), `${stem}: ${query}`)
+      const normalize = ({ name, score, exact }) => ({ name, score: score ?? null, exact: exact ?? null })
+      const actual = searchCatalog(catalog, query, 100, stem, { ownerOf }).map(normalize)
+      assert.deepEqual(actual, referenceRanking(catalog, query, stem, ownerOf).map(normalize), `${stem}: ${query}`)
     }
   }
 })

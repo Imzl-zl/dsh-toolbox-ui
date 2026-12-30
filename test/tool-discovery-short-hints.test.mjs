@@ -8,7 +8,6 @@ import { buildCatalog, searchCatalog } from '../lib/tool-search-index.js'
 const OPTIONS = { timeout: 60_000 }
 const LIMIT = 800
 const SHORT_PARAGRAPH_LIMIT = 160
-const SENTENCE_LIMIT = 240
 // Verbatim real-host description fixtures are embedded for clean-checkout portability.
 // Their names and later paragraphs must not control whether the same literal source purpose is shown.
 const capture = [
@@ -34,7 +33,6 @@ const capture = [
   }
 ]
 const core = capture
-const normalize = text => text.replace(/\s+/g, ' ').trim()
 const completeParagraph = text => text.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/).find(part => part.trim())?.replace(/\s+/g, ' ').trim() ?? ''
 const row = (name, description, owner) => ({ name, description, owner, parameters: { type: 'object', properties: { input: { type: 'string' } } } })
 
@@ -68,43 +66,32 @@ function bounded(cues) {
   assert.equal(cues.count, entries(cues).length)
 }
 
-// Externally given full first sentences, not purpose strings or hashes read from production.
-const delegateFirstSentences = {
-  subagent: "Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context.",
-  subagent_fork: 'Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn).',
-}
 for (const name of ['subagent', 'subagent_fork']) {
-  test(`generic ${name}: long actual metadata quotes its complete first sentence, never a manual summary`, OPTIONS, () => {
+  test(`generic ${name}: long actual metadata is omitted rather than reduced to its first sentence`, OPTIONS, () => {
     const definition = core.find(row => row.name === name)
-    const expected = delegateFirstSentences[name]
     assert.ok(completeParagraph(definition.description).length > SHORT_PARAGRAPH_LIMIT)
-    assert.ok(expected.length <= SENTENCE_LIMIT)
-    assert.ok(normalize(definition.description).startsWith(expected), 'the oracle is literal external source text')
-    const { cues } = render([definition])
-    assert.deepEqual(entries(cues).map(entry => [entry.name, entry.purpose]), [[name, expected]])
-    assert.doesNotMatch(cues.text, /automatically delivers|completion notice|Omit `provider`|send_message/i)
-    bounded(cues)
+    const { cues, catalog } = render([definition])
+    assert.deepEqual(cues, { text: '', count: 0, chars: 0 })
+    assert.equal(catalog.get(name).description, definition.description)
   })
-  test(`generic ${name}: an unrelated later paragraph does not withdraw the unchanged literal purpose`, OPTIONS, () => {
+  test(`generic ${name}: a later searchable paragraph leaves the long source omitted without partial quotation`, OPTIONS, () => {
     const definition = core.find(row => row.name === name)
     const changed = { ...definition, description: definition.description + '\n\nLater-only searchable capability lateronlycapability421.' }
     assert.equal(completeParagraph(changed.description), completeParagraph(definition.description))
     const before = render([definition]).cues
     const after = render([changed]).cues
-    assert.deepEqual(entries(after), entries(before), 'a later paragraph is not an identity gate')
-    assert.equal(entries(after)[0].purpose, delegateFirstSentences[name])
+    assert.deepEqual(after, before)
+    assert.equal(after.text, '')
     assert.equal(searchCatalog(buildCatalog([changed], true), 'lateronlycapability421', 10, true)[0].description, changed.description)
-    bounded(before)
-    bounded(after)
   })
 }
 
-test('tool identity is not a purpose gate: an arbitrary name with the same full description retains the same literal sentence', OPTIONS, () => {
-  const original = core.find(row => row.name === 'subagent')
+test('tool identity is not a purpose gate: an arbitrary name with the same short description retains the same literal paragraph', OPTIONS, () => {
+  const original = core.find(row => row.name === 'read')
   const renamed = { ...original, name: 'opaque_reused_description' }
   const before = entries(render([original]).cues)
   const after = entries(render([renamed]).cues)
-  assert.deepEqual(before.map(entry => entry.purpose), [delegateFirstSentences.subagent])
+  assert.deepEqual(before.map(entry => entry.purpose), [original.description])
   assert.deepEqual(after.map(entry => entry.purpose), before.map(entry => entry.purpose))
   assert.equal(after[0].name, renamed.name)
 })
@@ -122,9 +109,9 @@ test('equal current descriptions do not gain privileged budget selection from a 
   for (const entry of shown) assert.equal(entry.purpose, actual.description)
 })
 
-test('any 160-character paragraph is preserved whole, while 161 without a real sentence terminator is omitted not truncated', OPTIONS, () => {
+test('any 160-character paragraph is preserved whole, while 161 even with sentence punctuation is omitted not truncated', OPTIONS, () => {
   const fitting = 'F'.repeat(SHORT_PARAGRAPH_LIMIT)
-  const long = 'L'.repeat(SHORT_PARAGRAPH_LIMIT + 1)
+  const long = 'L'.repeat(SHORT_PARAGRAPH_LIMIT) + '.'
   const { cues, catalog } = render([row('unknown_fits', fitting), row('unknown_too_long', long)])
   bounded(cues)
   assert.deepEqual(entries(cues).map(entry => [entry.name, entry.purpose]), [['unknown_fits', fitting]])
@@ -158,9 +145,9 @@ test('whole-entry budget includes escaped literal output and keeps actual short 
   assert.equal(catalog.size, rows.length)
 })
 
-test('actual nonempty MCP instructions suppress all duplicate cue entries from that owner', OPTIONS, () => {
+test('a complete fitting MCP instruction summary suppresses duplicate cue entries from that owner', OPTIONS, () => {
   const rows = [row('mcp__known__q0', 'Read an actual fixture proof.', 'known'), row('mcp__known__q1', 'Inspect an actual fixture state.', 'known')]
-  const instructions = ' \r\nAlready-present publisher instructions: read or inspect this fixture. {{literal}}\n '
+  const instructions = ' \r\nRead or inspect this fixture; never modify it. {{literal}}\n '
   const seen = []
   const { cues, catalog } = render(rows, owner => { seen.push(owner); return instructions })
   assert.deepEqual(cues, { text: '', count: 0, chars: 0 })
@@ -198,4 +185,25 @@ test('empty actual descriptions produce neither invented purposes nor an empty d
   const { cues } = render([row('unknown_empty', ' \r\n\r\n\t ')])
   assert.deepEqual(cues, { text: '', count: 0, chars: 0 })
   assert.equal(descriptionParagraph(''), '')
+})
+
+test('the first prose paragraph ends before a following ATX heading or thematic break', OPTIONS, () => {
+  assert.equal(
+    descriptionParagraph('Read records.\n## Limits\nNever delete records.'),
+    'Read records.',
+  )
+  assert.equal(
+    descriptionParagraph('Read records.\n***\nNever delete records.'),
+    'Read records.',
+  )
+  assert.equal(
+    descriptionParagraph('Read records.\n---\nNever delete records.'),
+    'Never delete records.',
+    'a leading setext heading is Markdown structure, not the first prose paragraph',
+  )
+  assert.equal(
+    descriptionParagraph('## Tool\n\nRead records.\n### Limits\nNever delete records.'),
+    'Read records.',
+    'a leading ATX heading block remains structure; the following prose is the first paragraph',
+  )
 })

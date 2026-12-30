@@ -53,6 +53,10 @@ const searchMetaV2 = (orderedNames = []) => ({
   protocol: 'dsh-tool-search/v2',
   discoverySnapshot: { orderedNames },
 })
+const searchMetaV3 = (orderedEntries = []) => ({
+  protocol: 'dsh-tool-search/v3',
+  discoverySnapshot: { orderedEntries },
+})
 
 const nativeToolCall = ({ turn = 1, step = 1, callId, name, args, seq }) => ({
   type: 'tool/call',
@@ -150,6 +154,29 @@ test('foldToolSearchStats: PTC dispatch 自带归属，browse 与旧正文协议
   assert.equal(stats.byKeyword, 2)
   assert.equal(stats.resultChars, ownText.length + browseText.length + legacyText.length)
   assert.deepEqual(stats.recent.map((entry) => entry.query), ['select:cua', 'browser', 'legacy ptc'])
+})
+
+test('foldToolSearchStats: 当前 v3 协议在 meta 与正文回退两条路径都计入', () => {
+  const metaText = 'm'.repeat(11)
+  const bodyText = 'b'.repeat(7)
+  const body = JSON.stringify({
+    protocol: 'dsh-tool-search/v3',
+    matches: [{ name: 'mcp__a__read' }],
+    discoveredTools: ['mcp__a__read'],
+    discoverySnapshot: { orderedEntries: [{ name: 'mcp__a__read', identity: 'id' }] },
+  })
+  const events = [
+    nativeToolCall({ callId: 'meta', name: 'tool_search', args: { query: 'read' }, seq: 1 }),
+    nativeToolResult({ callId: 'meta', meta: searchMetaV3([{ name: 'mcp__a__read', identity: 'id' }]), text: metaText, seq: 2 }),
+    nativeToolCall({ callId: 'body', name: 'tool_search', args: { query: 'select:mcp__a__read' }, seq: 3 }),
+    nativeToolResult({ callId: 'body', text: body, seq: 4 }),
+  ]
+  const stats = foldToolSearchStats(events)
+  assert.equal(stats.calls, 2)
+  assert.equal(stats.byName, 1)
+  assert.equal(stats.byKeyword, 1)
+  assert.equal(stats.resultChars, metaText.length + body.length)
+  assert.deepEqual(stats.recent.map((entry) => entry.query), ['read', 'select:mcp__a__read'])
 })
 
 test('buildContextReport：工具结果按工具名合并，会话内容按轮合并', () => {

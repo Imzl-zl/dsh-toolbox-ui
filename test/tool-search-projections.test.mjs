@@ -126,7 +126,7 @@ test('真实现代投影：await 可调用的注册对象，等到句柄后才�
     assert.equal(port.stateOf(session), undefined)
     assert.deepEqual(await port.ready, { state: 'ready' })
     assert.equal(port.status().legacy, false, '可调用 thenable 仍是现代注册')
-    assert.deepEqual(port.stateOf(session)?.discovered, [])
+    assert.deepEqual(port.stateOf(session)?.entries, [])
     const disposing = port.dispose()
     assert.ok(disposing instanceof Promise, '现代释放必须可等待')
     await disposing

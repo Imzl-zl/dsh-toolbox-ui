@@ -125,7 +125,10 @@ test('tokenize: 空与缺省不炸', () => {
 // ---- toolNameVariants ----
 
 test('toolNameVariants: MCP 名给全名与裸名', () => {
-  assert.deepEqual(toolNameVariants('mcp__jshook__browser_launch'), ['mcp__jshook__browser_launch', 'browser_launch'])
+  assert.deepEqual(toolNameVariants('mcp__jshook__browser_launch'), ['mcp__jshook__browser_launch'])
+  assert.deepEqual(toolNameVariants('mcp__jshook__browser_launch', 'jshook'), [
+    'mcp__jshook__browser_launch', 'browser_launch', 'jshook.browser_launch', 'jshook browser_launch',
+  ])
   assert.deepEqual(toolNameVariants('Read'), ['Read'])
 })
 
@@ -158,9 +161,18 @@ test('buildCatalog: 同名后者覆盖', () => {
 test('parseQuery: +约束按名字同一切词规则切成词集合', () => {
   // serverName 允许 - 和 _（mcp-client SERVER_NAME_PATTERN），而工具名按非字母数字切词，
   // 所以约束也必须切成词集合——否则 +chrome-devtools 永远匹配不上任何名字。
-  assert.deepEqual(parseQuery('+slack send'), { kind: 'filter', requiredServer: 'slack', requiredTokens: ['slack'], terms: ['send'], raw: '+slack send' })
-  assert.deepEqual(parseQuery('+chrome-devtools snapshot'), { kind: 'filter', requiredServer: 'chrome-devtools', requiredTokens: ['chrome', 'devtools'], terms: ['snapshot'], raw: '+chrome-devtools snapshot' })
-  assert.deepEqual(parseQuery('+my_server send'), { kind: 'filter', requiredServer: 'my_server', requiredTokens: ['my', 'server'], terms: ['send'], raw: '+my_server send' })
+  assert.deepEqual(parseQuery('+slack send'), {
+    kind: 'filter', requiredServer: 'slack', requiredTokens: ['slack'], terms: ['send'],
+    hasFilterSuffix: true, hasSearchTerms: true, searchText: 'send', raw: '+slack send',
+  })
+  assert.deepEqual(parseQuery('+chrome-devtools snapshot'), {
+    kind: 'filter', requiredServer: 'chrome-devtools', requiredTokens: ['chrome', 'devtools'], terms: ['snapshot'],
+    hasFilterSuffix: true, hasSearchTerms: true, searchText: 'snapshot', raw: '+chrome-devtools snapshot',
+  })
+  assert.deepEqual(parseQuery('+my_server send'), {
+    kind: 'filter', requiredServer: 'my_server', requiredTokens: ['my', 'server'], terms: ['send'],
+    hasFilterSuffix: true, hasSearchTerms: true, searchText: 'send', raw: '+my_server send',
+  })
   // 约束词被完整剔除，不再作为排序词重复计分。
   assert.deepEqual(parseQuery('+jshook browser').terms, ['browser'])
 })
@@ -197,11 +209,72 @@ test('searchCatalog: select 精确取，缺失也回报，保序去重', () => {
 test('searchCatalog: select aliases merge canonical hits without losing distinct ambiguous tools or misses', () => {
   const canonical = ['mcp__north__lookup', 'mcp__south__lookup', 'mcp__south__read']
   const catalog = buildCatalog(canonical.map((name) => ({ name, parameters: null })))
-  const matches = searchCatalog(catalog, 'select:south.lookup,first_missing,lookup,mcp__north__lookup,SOUTH LOOKUP,second_missing,read,first_missing', 1)
+  const ownerOf = new Map([
+    [canonical[0], 'north'], [canonical[1], 'south'], [canonical[2], 'south'],
+  ])
+  const matches = searchCatalog(
+    catalog,
+    'select:south.lookup,first_missing,lookup,mcp__north__lookup,SOUTH LOOKUP,second_missing,read,first_missing',
+    1,
+    false,
+    { ownerOf },
+  )
   assert.deepEqual(matches.map(({ name, found }) => [name, found]), [
     [canonical[1], true], ['first_missing', false], [canonical[0], true],
     ['second_missing', false], [canonical[2], true],
   ])
+})
+
+test('searchCatalog: 逐字公开名优先于仅大小写不同的工具，select 同样只加载逐字指定项', () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__globaly__Read', description: 'Read records.', parameters: null },
+    { name: 'mcp__globaly__read', description: 'Read records.', parameters: null },
+  ])
+  const ownerOf = new Map([
+    ['mcp__globaly__Read', 'globaly'],
+    ['mcp__globaly__read', 'globaly'],
+  ])
+  const keyword = searchCatalog(catalog, 'mcp__globaly__read', 1, false, { ownerOf })
+  assert.deepEqual(keyword.map((match) => match.name), ['mcp__globaly__read'])
+  const keywordUpper = searchCatalog(catalog, 'mcp__globaly__Read', 1, false, { ownerOf })
+  assert.deepEqual(keywordUpper.map((match) => match.name), ['mcp__globaly__Read'])
+  assert.deepEqual(
+    searchCatalog(catalog, 'select:mcp__globaly__read', 1, false, { ownerOf }).map((match) => match.name),
+    ['mcp__globaly__read'],
+  )
+  assert.deepEqual(
+    searchCatalog(catalog, 'select:mcp__globaly__Read', 1, false, { ownerOf }).map((match) => match.name),
+    ['mcp__globaly__Read'],
+  )
+})
+
+test('searchCatalog: 完整公开名或 owner 限定名与 +server 冲突时不回退 BM25', () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__alpha__read', description: 'Read alpha records.', parameters: null },
+    { name: 'mcp__beta__mcp__alpha__read', description: 'Read beta proxy records.', parameters: null },
+    { name: 'mcp__gamma__read_store', description: 'Read store records.', parameters: null },
+  ])
+  const ownerOf = new Map([
+    ['mcp__alpha__read', 'alpha'],
+    ['mcp__beta__mcp__alpha__read', 'beta'],
+    ['mcp__gamma__read_store', 'gamma'],
+  ])
+  assert.deepEqual(searchCatalog(catalog, '+beta mcp__alpha__read', 5, false, { ownerOf }), [])
+  assert.deepEqual(searchCatalog(catalog, '+gamma mcp__alpha__read', 5, false, { ownerOf }), [],
+    '完整公开名冲突不得落入 BM25 选中 gamma 的近名工具')
+  assert.deepEqual(searchCatalog(catalog, '+beta alpha.read', 5, false, { ownerOf }), [],
+    'owner.bare 身份同样受来源约束')
+
+  const betaOnly = buildCatalog([
+    { name: 'mcp__beta__mcp__alpha__read', description: 'Read beta proxy records.', parameters: null },
+  ])
+  assert.deepEqual(
+    searchCatalog(betaOnly, '+beta mcp__alpha__read', 5, false, {
+      ownerOf: new Map([['mcp__beta__mcp__alpha__read', 'beta']]),
+    }).map((match) => match.name),
+    ['mcp__beta__mcp__alpha__read'],
+    '不存在另一来源的完整公开名时，仍保留合法的裸名消歧',
+  )
 })
 
 test('searchCatalog: 名字命中压过描述命中（非精确名形态）', () => {
@@ -299,7 +372,7 @@ test('searchCatalog: 精确全名查询直接置顶（模型从目录 section �
   const catalog = buildCatalog(SCHEMAS)
   const matches = searchCatalog(catalog, 'mcp__firecrawl__firecrawl_scrape', 5)
   assert.equal(matches[0].name, 'mcp__firecrawl__firecrawl_scrape')
-  assert.equal(matches[0].score, Infinity)
+  assert.equal(matches[0].exact, 'public-name')
 })
 
 test('searchCatalog: maxResults 非法值兜底为 1', () => {
@@ -316,11 +389,12 @@ test('searchCatalog select: 裸名唯一命中直返全名', () => {
     { name: 'mcp__alpha__thing', description: 'alpha thing', parameters: null },
     { name: 'mcp__alpha__other', description: 'alpha other', parameters: null },
   ])
-  const matches = searchCatalog(catalog, 'select:other')
+  const ownerOf = new Map([...catalog.keys()].map((name) => [name, 'alpha']))
+  const matches = searchCatalog(catalog, 'select:other', 5, false, { ownerOf })
   assert.equal(matches.length, 1)
   assert.equal(matches[0].found, true)
   assert.equal(matches[0].name, 'mcp__alpha__other', '返回全名——调用要用它')
-  assert.equal(matches[0].score, Infinity)
+  assert.equal(matches[0].exact, 'bare-name')
 })
 
 test('searchCatalog select: 裸名多命中全返（跨服务器同名不猜）', () => {
@@ -329,8 +403,12 @@ test('searchCatalog select: 裸名多命中全返（跨服务器同名不猜）'
     { name: 'mcp__beta__thing', description: 'beta thing', parameters: null },
     { name: 'mcp__alpha__other', description: 'alpha other', parameters: null },
   ])
-  const matches = searchCatalog(catalog, 'select:thing')
+  const ownerOf = new Map([
+    ['mcp__alpha__thing', 'alpha'], ['mcp__beta__thing', 'beta'], ['mcp__alpha__other', 'alpha'],
+  ])
+  const matches = searchCatalog(catalog, 'select:thing', 5, false, { ownerOf })
   assert.deepEqual(matches.map((entry) => entry.name), ['mcp__alpha__thing', 'mcp__beta__thing'])
+  assert.deepEqual(matches.map((entry) => entry.requested), ['thing', 'thing'])
   assert.ok(matches.every((entry) => entry.found === true))
 })
 
@@ -338,8 +416,9 @@ test('searchCatalog select: 裸名大小写不敏感，缺失仍然原样回报 
   const catalog = buildCatalog([
     { name: 'mcp__alpha__Take_Screenshot', description: 'd', parameters: null },
   ])
-  assert.equal(searchCatalog(catalog, 'select:take_screenshot')[0].name, 'mcp__alpha__Take_Screenshot')
-  assert.deepEqual(searchCatalog(catalog, 'select:nope'), [{ name: 'nope', found: false }])
+  const ownerOf = new Map([['mcp__alpha__Take_Screenshot', 'alpha']])
+  assert.equal(searchCatalog(catalog, 'select:take_screenshot', 5, false, { ownerOf })[0].name, 'mcp__alpha__Take_Screenshot')
+  assert.deepEqual(searchCatalog(catalog, 'select:nope', 5, false, { ownerOf }), [{ name: 'nope', found: false }])
   // 全名精确查询保持原行为（O(1) 查表，不进入后缀扫描）。
   assert.equal(searchCatalog(catalog, 'select:mcp__alpha__Take_Screenshot')[0].name, 'mcp__alpha__Take_Screenshot')
 })
@@ -369,16 +448,18 @@ test('searchCatalog: 只有语法功能词的查询不再靠停用词凑出命�
   assert.deepEqual(searchCatalog(catalog, 'send a message').map((match) => match.name), ['mcp__alpha__send_message'])
   // 全是语法词 + 恰好是某个工具名：仍然确定性置顶（名字是标识符，不是语法）。
   const named = buildCatalog([{ name: 'mcp__alpha__the', description: 'the', parameters: null }])
-  assert.deepEqual(searchCatalog(named, 'the').map((match) => match.name), ['mcp__alpha__the'])
+  const ownerOf = new Map([['mcp__alpha__the', 'alpha']])
+  assert.deepEqual(searchCatalog(named, 'the', 5, false, { ownerOf }).map((match) => match.name), ['mcp__alpha__the'])
 })
 
-test('searchCatalog: +server 的约束词不过滤（它是硬约束，不是检索意图）', () => {
+test('searchCatalog: 非空后缀被全部过滤时不得退回整台服务器', () => {
   const catalog = buildCatalog([
     { name: 'mcp__alpha__a', description: 'alpha a', parameters: null },
     { name: 'mcp__beta__a', description: 'beta a', parameters: null },
   ])
   const matches = searchCatalog(catalog, '+beta the tool', 10, false)
-  assert.deepEqual(matches.map((match) => match.name), ['mcp__beta__a'], '约束词里含语法词也不得退回"整台服务器"')
+  assert.equal(parseQuery('+beta the tool').issue, 'filter-missing-terms')
+  assert.deepEqual(matches, [], '约束词里含语法词也不得退回"整台服务器"')
 })
 
 // ── findNearToolNames：select 落空时的只读候选 ─────────────────────────────
@@ -410,5 +491,73 @@ test('findNearToolNames: 各自带上来源描述（由调用方决定怎么裁�
   assert.deepEqual(findNearToolNames(catalog, 'read_note_typo', 5, false), [
     { name: 'mcp__alpha__read_note', description: 'Read one note from the vault.' },
   ])
+})
+
+test('searchCatalog: 逐字公开名优先于别名，且不受库存顺序影响', () => {
+  const alpha = { name: 'mcp__alpha__read', description: 'alpha read', parameters: null }
+  const betaAlias = { name: 'mcp__beta__mcp__alpha__read', description: 'beta read', parameters: null }
+  const betaRead = { name: 'mcp__beta__read', description: 'beta read', parameters: null }
+  const ownerOf = new Map([
+    [alpha.name, 'alpha'],
+    [betaAlias.name, 'beta'],
+    [betaRead.name, 'beta'],
+  ])
+  for (const order of [[alpha, betaAlias, betaRead], [betaAlias, betaRead, alpha], [betaRead, alpha, betaAlias]]) {
+    const catalog = buildCatalog(order)
+    assert.deepEqual(
+      searchCatalog(catalog, 'mcp__alpha__read', 1, false, { ownerOf }).map((match) => match.name),
+      ['mcp__alpha__read'],
+      '逐字复制公开名并设 max_results=1 必须加载该公开名对应的工具',
+    )
+    assert.deepEqual(
+      searchCatalog(catalog, 'select:mcp__alpha__read', 1, false, { ownerOf }).map((match) => match.name),
+      ['mcp__alpha__read'],
+      'select 只应命中逐字公开名，不夹带同拼写别名',
+    )
+    assert.deepEqual(
+      searchCatalog(catalog, 'select:read', 5, false, { ownerOf }).map((match) => match.name).sort(),
+      ['mcp__alpha__read', 'mcp__beta__read'],
+      '没有逐字公开名命中时，同裸名的多来源消歧保持原样',
+    )
+  }
+})
+
+test('searchCatalog: +server 后是真实工具名时先做来源精确匹配', () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__alpha__the', description: 'alpha the', parameters: null },
+    { name: 'mcp__alpha__other', description: 'alpha other', parameters: null },
+    { name: 'mcp__beta__the', description: 'beta the', parameters: null },
+  ])
+  const ownerOf = new Map([
+    ['mcp__alpha__the', 'alpha'],
+    ['mcp__alpha__other', 'alpha'],
+    ['mcp__beta__the', 'beta'],
+  ])
+  assert.deepEqual(searchCatalog(catalog, '+alpha the', 10, false, { ownerOf }).map((match) => match.name), ['mcp__alpha__the'])
+  assert.deepEqual(searchCatalog(catalog, '+beta the', 10, false, { ownerOf }).map((match) => match.name), ['mcp__beta__the'])
+  assert.deepEqual(searchCatalog(catalog, '+alpha the tool', 10, false, { ownerOf }), [],
+    '没有精确名命中时仍按"后缀无有效检索词"返回空，不退化成整台服务器')
+  assert.deepEqual(searchCatalog(catalog, '+gamma the', 10, false, { ownerOf }), [],
+    '来源过滤不能被精确匹配绕过')
+})
+
+test('searchCatalog: 跨来源完整名不会回退为关键词，裸词仍可限定来源检索', () => {
+  const catalog = buildCatalog([
+    { name: 'mcp__alpha__read_store', description: 'Read a stored alpha record.' },
+    { name: 'mcp__beta__read', description: 'Read a beta record.' },
+  ])
+  const ownerOf = new Map([
+    ['mcp__alpha__read_store', 'alpha'],
+    ['mcp__beta__read', 'beta'],
+  ])
+  assert.deepEqual(searchCatalog(catalog, '+alpha mcp__beta__read', 10, false, { ownerOf }), [],
+    '完整公开名明确属于另一来源时不得靠 read 词元加载 alpha 工具')
+  assert.deepEqual(searchCatalog(catalog, '+alpha beta.read', 10, false, { ownerOf }), [],
+    'owner.bare 的权威 owner 与 +server 冲突时同样不得回退')
+  assert.deepEqual(
+    searchCatalog(catalog, '+alpha read', 10, false, { ownerOf }).map((match) => match.name),
+    ['mcp__alpha__read_store'],
+    '裸词没有来源身份，仍应在 +alpha 范围内做关键词检索',
+  )
 })
 

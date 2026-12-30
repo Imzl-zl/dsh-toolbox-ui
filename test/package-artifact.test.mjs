@@ -117,6 +117,7 @@ test('packed artifact resolves required DSH peers from the host fallback', async
     // 不在 dsh-* 命名空间（版本线不同），但同样从宿主机层解析：
     // reveal 用它把 `!!js` 配置节点求值成有效运行值。真实 DSH_HOME 的
     // profiles/node_modules 里带这个包，已实测确认。
+    await linkPackage(hostModules, '@deepseek-ai/cordis')
     await linkPackage(hostModules, '@deepseek-ai/cordis-plugin-loader')
 
     const entry = await import(`${pathToFileURL(join(packageRoot, 'lib', 'index.js')).href}?artifact`)

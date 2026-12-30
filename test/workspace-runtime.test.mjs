@@ -204,6 +204,7 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
     ...(toolLoading === undefined ? {} : { toolLoading }),
   }, null, 2))
   const restrictCalls = []
+  const restrictReleases = []
   const mounts = []
   const effects = []
   const handlers = {}
@@ -230,7 +231,12 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
       return fiber
     },
     tools: {
-      restrict(filter) { restrictCalls.push(filter); return () => {}; },
+      restrict(filter) {
+        restrictCalls.push(filter)
+        const release = { filter, disposed: false }
+        restrictReleases.push(release)
+        return () => { release.disposed = true }
+      },
       register(def) {
         let own = agentOwnTools.get(ctxAgentObj)
         if (!own) { own = new Map(); agentOwnTools.set(ctxAgentObj, own) }
@@ -251,10 +257,13 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
     if (typeof listener !== 'function') throw new Error('夹具：本测试没有安装 agent/created 订阅（installAgentRuntime 未调用？）')
     return listener({ agent })
   }
+  const listedAgents = []
   const agentsService = {
+    list: () => listedAgents,
     create() { return { setup: (_agentCtx, agent) => dispatch(agent) } },
     resume() { return { setup: (_agentCtx, agent) => dispatch(agent) } },
   }
+  const injections = []
   // 共享连接的 createScope 替身：建一个 scopeKey 的工具表，plugin() 时按 config.serverName
   // 注册两个工具（模拟 mcp-client 连接就绪后注册 mcp__<server>__*）。
   const createdScopes = []
@@ -419,6 +428,11 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
       if (name === 'workspaceRegistry') return { list: () => registeredWorkspaces };
       return undefined;
     },
+    inject(dependencies, callback) {
+      const entry = { dependencies, callback, disposed: false }
+      injections.push(entry)
+      return { dispose() { entry.disposed = true } }
+    },
     // 与 cordis 一致：注销时监听器真的从表里消失（否则「卸载后不该再收到事件」这类断言是假的）。
     // 0.3 起同一事件可以有多个监听者（运行时装一个、工具目录也装一个），所以按事件维护集合，
     // 替身若只留最后一个 handler，会让其中一个订阅方静默收不到事件。
@@ -439,9 +453,15 @@ async function createRuntimeFixture({ deferTools = true, extraServers = {}, idle
       exporter: (exp) => { logExporters.push(exp); return () => { const at = logExporters.indexOf(exp); if (at >= 0) logExporters.splice(at, 1) } },
     },
   }
+  agentCtx[Symbol.for('cordis.root')] = ctx
   const sessionDisposers = []
   const fixture = {
-    wsRoot, agentCtx, agentsService, ctx, restrictCalls, mounts, effects, handlers, warns, errors, scopedTools, agentOwnTools, createdScopes,
+    wsRoot, agentCtx, agentsService, ctx, restrictCalls, restrictReleases, mounts, effects, handlers, warns, errors, scopedTools, agentOwnTools, createdScopes,
+    setLiveAgents(agents) { listedAgents.splice(0, listedAgents.length, ...agents) },
+    async provideLateAgents() {
+      const pending = injections.filter((entry) => !entry.disposed && entry.dependencies.includes('agents'))
+      return Promise.all(pending.map((entry) => entry.callback()))
+    },
     registerWorkspace(path, title = 'registered') {
       registeredWorkspaces.push({ path, title })
     },
@@ -523,6 +543,7 @@ function makeSession(fixture, id, effectSink = null, cwd = fixture.wsRoot) {
   // 因此替身把两者分开：ctx 用 session，agent 用 sessionAgent，调用方必须传两个参数。
   const sessionAgent = { id, session: { header: { cwd } } }
   const session = {
+    [Symbol.for('cordis.root')]: fixture.ctx,
     plugin: () => { throw new Error('会话不应直接挂 mcp-client') },
     tools: {
       restrict: () => () => {},
@@ -1097,6 +1118,282 @@ test('agent runtime install subscribes to agent/created, mounts through it, and 
     await fixture.cleanup()
   }
 })
+
+test('损坏的项目配置仍同步独立全局按需限制，并如实标记接管失败', async () => {
+  const { installAgentRuntime: install, toolSearchRestrictionDiagnosticsFor } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  try {
+    await writeFile(join(fixture.wsRoot, '.dsh', 'mcp.json'), '{"mcpServers":', 'utf8')
+    setToolSearchRuntimeProvider(fixture.ctx, {
+      nativeDeferralFor: () => ({ status: 'ready', mode: 'native', deferred: new Set(['mcp__github__a']) }),
+    })
+    const cleanup = install(fixture.ctx)
+    await fixture.handlers['agent/created']({ agent: fixture.agentCtx.sessionAgent })
+
+    assert.ok(fixture.restrictCalls.some((call) => call.deny?.includes('mcp__github__a')), '项目配置错误不能跳过全局按需限制')
+    const diagnostic = toolSearchRestrictionDiagnosticsFor(fixture.ctx, fixture.agentCtx.sessionAgent)
+    assert.equal(diagnostic.phase, 'failed')
+    assert.equal(diagnostic.reason, 'project-config-invalid')
+    assert.equal(diagnostic.restriction.status, 'applied')
+    assert.equal(diagnostic.projectConfig.status, 'invalid')
+    cleanup()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('候选视图暂不可读时保留已生效的 ToolSearch 限制', async () => {
+  const { installAgentRuntime: install, toolSearchRestrictionDiagnosticsFor } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  try {
+    setToolSearchRuntimeProvider(fixture.ctx, {
+      nativeDeferralFor: () => ({ status: 'ready', mode: 'native', deferred: new Set(['mcp__github__a']) }),
+    })
+    const cleanup = install(fixture.ctx)
+    await fixture.handlers['agent/created']({ agent: fixture.agentCtx.sessionAgent })
+    assert.equal(fixture.restrictCalls.length, 1)
+    const active = fixture.restrictReleases.find((entry) => entry.filter.deny?.includes('mcp__github__a'))
+    assert.equal(active?.disposed, false)
+
+    setToolSearchRuntimeProvider(fixture.ctx, {
+      nativeDeferralFor: () => ({ status: 'unavailable', mode: 'native', reason: 'admission-evidence-unavailable' }),
+    })
+    resyncAllLiveAgents(fixture.ctx)
+    assert.equal(active?.disposed, false, '未知候选不得释放已经生效的限制')
+    const diagnostic = toolSearchRestrictionDiagnosticsFor(fixture.ctx, fixture.agentCtx.sessionAgent)
+    assert.equal(diagnostic.restriction.status, 'waiting')
+    assert.equal(diagnostic.restriction.reason, 'admission-evidence-unavailable')
+    assert.equal(diagnostic.restriction.denyCount, 1)
+
+    setToolSearchRuntimeProvider(fixture.ctx, {
+      nativeDeferralFor: () => ({ status: 'ready', mode: 'native', deferred: new Set() }),
+    })
+    resyncAllLiveAgents(fixture.ctx)
+    assert.equal(active?.disposed, true, '读取恢复并确认真实空集后才释放限制')
+    assert.equal(
+      toolSearchRestrictionDiagnosticsFor(fixture.ctx, fixture.agentCtx.sessionAgent).restriction.reason,
+      'no-inherited-candidates',
+    )
+    cleanup()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('替换限制时旧 disposer 释放失败会保留所有权并在下轮重试', async () => {
+  const { installAgentRuntime: install, toolSearchRestrictionDiagnosticsFor } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  try {
+    fixture.setGlobalTools(['mcp__github__a', 'mcp__github__b'])
+    const originalRestrict = fixture.agentCtx.tools.restrict
+    let releaseAttempts = 0
+    fixture.agentCtx.tools.restrict = (filter) => {
+      const release = originalRestrict(filter)
+      return () => {
+        releaseAttempts += 1
+        if (releaseAttempts === 1) throw new Error('old restriction release failed')
+        release()
+      }
+    }
+    let deferred = new Set(['mcp__github__a'])
+    setToolSearchRuntimeProvider(fixture.ctx, {
+      nativeDeferralFor: () => ({ status: 'ready', mode: 'native', deferred }),
+    })
+    const cleanup = install(fixture.ctx)
+    await fixture.handlers['agent/created']({ agent: fixture.agentCtx.sessionAgent })
+    assert.equal(fixture.restrictCalls.length, 1)
+
+    deferred = new Set(['mcp__github__b'])
+    resyncAllLiveAgents(fixture.ctx)
+    assert.equal(fixture.restrictCalls.length, 2, '新旧限制在替换时先挂新')
+    let diagnostic = toolSearchRestrictionDiagnosticsFor(fixture.ctx, fixture.agentCtx.sessionAgent)
+    assert.equal(diagnostic.restriction.status, 'applied')
+    assert.match(diagnostic.restriction.releaseError, /old restriction release failed/)
+
+    resyncAllLiveAgents(fixture.ctx)
+    diagnostic = toolSearchRestrictionDiagnosticsFor(fixture.ctx, fixture.agentCtx.sessionAgent)
+    assert.equal(releaseAttempts, 2, '下轮同步必须重试尚未释放的旧 disposer')
+    assert.equal(diagnostic.restriction.releaseError, undefined)
+    cleanup()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('释放失败的重试成功后，同一 deny 必须重新挂载而不是报告 unchanged', async () => {
+  const { installAgentRuntime: install, toolSearchRestrictionDiagnosticsFor } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  try {
+    fixture.setGlobalTools(['mcp__github__a'])
+    const originalRestrict = fixture.agentCtx.tools.restrict
+    let releaseAttempts = 0
+    fixture.agentCtx.tools.restrict = (filter) => {
+      const release = originalRestrict(filter)
+      return () => {
+        releaseAttempts += 1
+        if (releaseAttempts === 1) throw new Error('release failed once')
+        release()
+      }
+    }
+    let deferred = new Set(['mcp__github__a'])
+    setToolSearchRuntimeProvider(fixture.ctx, {
+      nativeDeferralFor: () => ({ status: 'ready', mode: 'native', deferred }),
+    })
+    const cleanup = install(fixture.ctx)
+    await fixture.handlers['agent/created']({ agent: fixture.agentCtx.sessionAgent })
+    assert.equal(fixture.restrictCalls.length, 1)
+
+    deferred = new Set()
+    resyncAllLiveAgents(fixture.ctx)
+    assert.equal(toolSearchRestrictionDiagnosticsFor(fixture.ctx, fixture.agentCtx.sessionAgent).restriction.status, 'failed')
+    assert.equal(fixture.restrictCalls.length, 1)
+
+    deferred = new Set(['mcp__github__a'])
+    resyncAllLiveAgents(fixture.ctx)
+    assert.equal(releaseAttempts, 2, '上一轮的 retired disposer 已成功释放')
+    assert.equal(fixture.restrictCalls.length, 2, '释放成功后必须为同一 deny 安装新 disposer')
+    assert.equal(fixture.restrictReleases[0].disposed, true)
+    assert.equal(fixture.restrictReleases[1].disposed, false)
+    const diagnostic = toolSearchRestrictionDiagnosticsFor(fixture.ctx, fixture.agentCtx.sessionAgent)
+    assert.equal(diagnostic.restriction.status, 'applied')
+    assert.equal(diagnostic.restriction.denyCount, 1)
+    cleanup()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('直接 resync 期间捕获的外部 tools/change 会在事务结束后补一轮', async () => {
+  const { installAgentRuntime: install } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  try {
+    fixture.setGlobalTools(['mcp__github__a', 'mcp__github__b'])
+    let providerCalls = 0
+    let deferred = new Set(['mcp__github__a'])
+    setToolSearchRuntimeProvider(fixture.ctx, {
+      nativeDeferralFor: () => {
+        providerCalls += 1
+        return { status: 'ready', mode: 'native', deferred }
+      },
+    })
+    const cleanup = install(fixture.ctx)
+    await fixture.handlers['agent/created']({ agent: fixture.agentCtx.sessionAgent })
+
+    const originalRestrict = fixture.agentCtx.tools.restrict
+    let injected = false
+    fixture.agentCtx.tools.restrict = (filter) => {
+      const release = originalRestrict(filter)
+      if (!injected && filter.deny?.includes('mcp__github__b')) {
+        injected = true
+        fixture.handlers['tools/change']()
+        fixture.handlers['tools/change']()
+      }
+      return release
+    }
+    providerCalls = 0
+    deferred = new Set(['mcp__github__b'])
+    resyncAllLiveAgents(fixture.ctx)
+    await waitFor(() => providerCalls >= 2, 1000)
+    assert.equal(injected, true)
+    assert.ok(providerCalls >= 2, '事务内额外事件产生的 dirty 标志必须被直接 resync 的 finally 排空')
+    cleanup()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('枚举后的 Agent 在接管任务开始前销毁时不会被重新挂载或写回状态', async () => {
+  const { installAgentRuntime: install, agentRuntimeReady, toolSearchRestrictionDiagnosticsFor } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  try {
+    const victim = makeSession(fixture, 'victim')
+    fixture.setLiveAgents([victim.sessionAgent])
+    const cleanup = install(fixture.ctx)
+    fixture.handlers['agent/disposed']({ agent: victim.sessionAgent })
+    await agentRuntimeReady(fixture.ctx)
+
+    assert.equal(fixture.mounts.length, 0, '已取消任务不得继续做异步挂载')
+    assert.equal(fixture.restrictCalls.length, 0)
+    const diagnostic = toolSearchRestrictionDiagnosticsFor(fixture.ctx, victim.sessionAgent)
+    assert.notEqual(diagnostic.phase, 'adopted')
+    assert.equal(diagnostic.reason, 'agent-disposed')
+    cleanup()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('agents 服务迟到时不阻断首次就绪，注入后的接管会进入新的 ready 事实', async () => {
+  const { installAgentRuntime: install, agentRuntimeReady, toolSearchRestrictionDiagnosticsFor } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ exclude: [] })
+  try {
+    const late = makeSession(fixture, 'late')
+    const cleanup = install(fixture.ctx)
+    const initialReady = agentRuntimeReady(fixture.ctx)
+    await initialReady
+    assert.equal(fixture.restrictCalls.length, 0, '服务缺席时立即完成，不无限等待')
+
+    fixture.setLiveAgents([late.sessionAgent])
+    const injected = fixture.provideLateAgents()
+    const lateReady = agentRuntimeReady(fixture.ctx)
+    assert.notEqual(lateReady, initialReady, '迟到注入把新的接管任务纳入就绪事实')
+    await injected
+    await lateReady
+    assert.notEqual(toolSearchRestrictionDiagnosticsFor(fixture.ctx, late.sessionAgent).phase, 'unmanaged')
+    cleanup()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('存活 Agent 枚举按当前 app root 过滤，工具页与报告共用一个入口', async () => {
+  const { installAgentRuntime: install, liveAgentsForHost } = await import('../lib/workspace-runtime.js')
+  const first = await createRuntimeFixture({ exclude: [] })
+  const second = await createRuntimeFixture({ exclude: [] })
+  try {
+    const firstCleanup = install(first.ctx)
+    const secondCleanup = install(second.ctx)
+    const own = makeSession(first, 'root-owned')
+    await first.handlers['agent/created']({ agent: own.sessionAgent })
+    second.setLiveAgents([own.sessionAgent])
+
+    assert.equal(liveAgentsForHost(first.ctx).agents.includes(own.sessionAgent), true)
+    assert.equal(liveAgentsForHost(second.ctx).agents.includes(own.sessionAgent), false,
+      '另一个 root 即使枚举到同一对象也不能纳入本宿主')
+    firstCleanup()
+    secondCleanup()
+  } finally {
+    await first.cleanup()
+    await second.cleanup()
+  }
+})
+
+test('旧代异步接管迟到完成时不得覆写新代已提交的项目状态', async () => {
+  const { installAgentRuntime: install, toolSearchRestrictionDiagnosticsFor } = await import('../lib/workspace-runtime.js')
+  const fixture = await createRuntimeFixture({ pendingFiber: true, readyTimeoutMs: 15, exclude: [] })
+  let firstCleanup
+  let secondCleanup
+  try {
+    const agent = makeSession(fixture, 'overlap-pending')
+    firstCleanup = install(fixture.ctx)
+    const firstMount = fixture.handlers['agent/created']({ agent: agent.sessionAgent })
+    assert.equal(await waitFor(() => fixture.connectionCount >= 1, 1000), true)
+
+    secondCleanup = install(fixture.ctx)
+    const secondMount = fixture.handlers['agent/created']({ agent: agent.sessionAgent })
+    await Promise.all([firstMount, secondMount])
+
+    const diagnostic = toolSearchRestrictionDiagnosticsFor(fixture.ctx, agent.sessionAgent)
+    assert.equal(diagnostic.phase, 'adopted')
+    assert.equal(diagnostic.projectConfig.status, 'valid', '旧代 cancellation 不得污染新代项目状态')
+    firstCleanup()
+    secondCleanup()
+  } finally {
+    try { secondCleanup?.() } catch {}
+    try { firstCleanup?.() } catch {}
+    await fixture.cleanup()
+  }
+})
 // 同一会话被挂载两次（重复派发 / 双监听器）必须幂等：连接按 (wsPath, serverName) 去重，
 // 工具按名字去重。旧实现的风险是「重复安装叠装饰器 → 调用深度无限增长」，那条路随
 // monkey-patch 一起消失了；这里守住的是它留下的等价风险。
@@ -1206,7 +1503,7 @@ test('restrict failures become observable instead of dying in a swallowed catch'
     await created.setup(fixture.agentCtx, fixture.agentCtx.sessionAgent)
 
     // 运行中的会话数是用户判断「这次切换能否影响当前会话」的依据，也是诊断入口。
-    assert.equal(liveWorkspaceAgentCount(fixture.wsRoot), 1)
+    assert.equal(liveWorkspaceAgentCount(fixture.ctx, fixture.wsRoot), 1)
     const failure = workspaceRestrictErrorView(fixture.wsRoot)
     assert.match(failure?.error ?? '', /scope gone/)
     assert.deepEqual(failure.deny, ['mcp__github__a'])

@@ -114,10 +114,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.4.2
+dsh plugin --profile web add dsh-toolbox-ui@^2.4.3
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.2
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.3
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -136,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.4.2`. Version 2.4.2 supports `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`; older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
+> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.4.3`. Version 2.4.3 admits DSH `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1` and verifies `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2` in its release matrix; later versions are no longer declared incompatible up front and remain guarded by runtime capability checks and weekly drift tests. Older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
@@ -192,14 +192,14 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 ## Compatibility
 
-| Item | Version 2.4.2 support and verification scope |
+| Item | Version 2.4.3 support and verification scope |
 |---|---|
-| DeepSeek Harness | Supports these six exact versions: `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`. The matching toolchains are Cordis 4.2.1 / Loader·Include 1.2.1, Cordis 4.2.2-alpha.4 / Loader·Include 1.2.2-alpha.4, and Cordis 4.3.0 / Loader·Include 1.3.0. The development baseline is `0.4.0-rc.1`. `0.4.0-alpha.1`, `0.4.0-beta.1`, `0.4.0-rc.3`, stable 0.4.0, and later patches are outside admission. |
-| Cordis / loader | `@deepseek-ai/cordis` `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`, `@deepseek-ai/cordis-plugin-loader` `=1.2.1 || =1.2.2-alpha.4 || =1.3.0` |
+| DeepSeek Harness | Installation admission is `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`; the release matrix verifies `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2`, with development baseline `0.4.0-rc.1` (Cordis 4.3.0 / Loader·Include 1.3.0) and `0.3.0-rc.5` (Cordis 4.2.1 / Loader·Include 1.2.1). The range excludes `0.3.0-rc.4` and 0.4 alpha/beta; `0.4.0-rc.3`, stable releases and later versions are not blocked by the version gate when host capabilities remain compatible (DSH evaluates `engines.dsh` with `includePrerelease`). |
+| Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1`, `@deepseek-ai/cordis-plugin-loader` `>=1.2.1` |
 | Node.js | the runtime DSH ships with / supports |
 | Platform | Windows, Linux and macOS; the CLI flow uses real Git, ripgrep, grep and PowerShell/Bash, and verifies the DSH `0.4.0-rc.1` native shell entry |
 
-One package name, one version, one artifact: `engines.dsh` and every DSH peer use **`=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`**, and later prereleases or patches do not enter automatically. The CI host matrix lists all six legs; each loads the same candidate tgz in an isolated install tree with that host's declared Cordis / Loader / Include set and runs the full suite. The three-platform CLI flow verifies the same tgz as well. Stable releases publish to `latest`; prereleases containing `-` publish to `next`.
+One package name, one version, one artifact: `engines.dsh` and every DSH peer use **`>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`**, so later versions are no longer declared incompatible up front. The CI host matrix lists the three verified legs (`0.3.0-rc.5`, `0.4.0-rc.1`, `0.4.0-rc.2`); each loads the same candidate tgz in an isolated install tree with that host's declared Cordis / Loader / Include set and runs the full suite. The three-platform CLI flow verifies the same tgz as well. Stable releases publish to `latest`; prereleases containing `-` publish to `next`.
 
 ## Development
 

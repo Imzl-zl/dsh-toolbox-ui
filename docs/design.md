@@ -153,34 +153,34 @@ mcpManager/projectConnections → { connections: [{ wsPath, serverName, state, r
 - **Windows：忽略 stdin EOF 的 stdio 服务器会漏孙进程**。stdio 服务器在 Windows 上通常是一条进程链（`npx` 解析成 `npx.cmd`，于是 `dsh → cmd.exe → node`），而 MCP SDK 的 `StdioClientTransport.close()` 只对**直接子进程**发 SIGTERM/SIGKILL（`sdk/dist/esm/client/stdio.js` 的 `close()`），没有 job object，孙进程不在射程内。实测常见服务器（memory、deepwiki、fast-context、serena、chrome-devtools）都在 stdin EOF 时自行退出，因此 DSH 正常退出与被强杀都**不残留进程**；但这份干净来自服务器行为，不是 transport 的保证——故意忽略 stdin EOF 的服务器会让 `close()` 吃满 4 秒（2s + 2s）并留下一个孤儿孙进程。遇到这类服务器请让它自己处理退出，或改用 `streamable-http`。
 - **DSH 的退出宽限是 5 秒**：官方启动器在 SIGINT/SIGTERM 后只给整棵插件树 5 秒（`dsh/lib/profile-boot-*.js` 的 `PROCESS_SHUTDOWN_TIMEOUT_MS`），超时就 `process.exit()`。正常情形绰绰有余（实测 ~0.5s），但若同时有多个“退得慢”的服务器，退出可能在 teardown 完成前被强行截止。
 - **来源导入只取用户级 `mcpServers`**：`~/.claude.json` 里的 `projects[*].mcpServers` 不展开（那会把每个历史项目都铺出来）；项目级配置请从项目标签导入 `.mcp.json`。单文件超过 8 MB 的来源会被跳过。
-- **插件热重载会清空运行中会话的项目工具**：HMR/卸载时会撤回所有投射并释放连接（否则会留下指向已销毁连接的僵尸工具）。已在运行的会话要重新拿到项目 MCP 工具需新开会话。
+- **插件重装会重新接管存活会话**。完整卸载会撤回项目工具投射并释放连接。重新安装时，插件通过 `agents.list()` 查找存活 Agent，按当前有效配置重新挂载。正常完成后可在原会话继续使用。接管前已捕获的请求快照保持原样。配置读取或限制同步失败时，需核对实际请求声明。
 - **0.3 上「隐藏」的落点按来源分开，且两批都需要真隐藏**：0.3 的原生声明就是注册集合——项目工具由本插件按发现集注册/撤销（注册级隐藏，见 `syncSessionProjectTools`）；全局/继承层工具（全局 Loader MCP、宿主管辖 MCP、按需内置工具与条件工具）由每个存活 0.3 Native Agent 上独立的 `agent.ctx.tools.restrict({ deny })` 隐藏（与 `workspace exclude` 的 restrict 分离、由宿主取交集；观察到该 Agent 为 PTC 时立即释放，PTC 绑定保持完整）。被 restrict 的工具仍走完整管线到 `tools.guard`，盲调会拿到自愈提示而不是 UNKNOWN_TOOL，且不触发审批；发现提交后撤销对应 deny，下一步声明出现。0.2.2 的项目工具全量注册进会话作用域，隐藏完全由 `systemPrompt.assemble` 返回值上的装饰桥（声明遮罩）+ `tools:sdk` 裁剪 + `guard` 承担；PTC 下两代都保留全部绑定、只裁 `tools:sdk` 文本。
 - **英文变体有三处如实边界**：界面文案、MCP 市场文案、文档都有英文版，但——① 技能市场的**分类名**来自上游 `api.skillhub.cn`，它只给中文，英文界面下分类行显示中文；② 安全扫描结论（`statusText`，如「安全，无风险」）上游也只有中文，没有对应英文字段；③ 「这次变了什么」弹窗的内容在 `lib/whats-new.js`，本身是中英双语，俄语界面下按 `ru → en` 回退显示英文。三处都选择**显示已有语言而不是留空**——空文案比中文更难用。
 
 ## 兼容性与依赖细节
 
-DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2` 声明；`@deepseek-ai/cordis` 是 `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`，`@deepseek-ai/cordis-plugin-loader` 是 `=1.2.1 || =1.2.2-alpha.4 || =1.3.0`。当前准入只包含这六个精确版本（在 `docs/adr/0027-pin-five-dsh-prereleases.md` 的五版基础上增加 rc.2）。
+DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1` 声明；`@deepseek-ai/cordis` 是 `>=4.2.1`，`@deepseek-ai/cordis-plugin-loader` 是 `>=1.2.1`。发布矩阵实测验证 `0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`，当前开发基线为 `0.4.0-rc.1`（见 [ADR 0037](adr/0037-forward-open-dsh-admission.md)）。
 
-**为什么是六个精确版本**：`0.3.0-rc.4` 与 `0.3.0-rc.5` 声明 Cordis `~4.2.1`、Loader/Include `~1.2.1`；`0.4.0-alpha.2` 与 `0.4.0-alpha.3` 声明 Cordis `~4.2.2-alpha.4`、Loader/Include `~1.2.2-alpha.4`；`0.4.0-rc.1` 与 `0.4.0-rc.2` 声明 Cordis `~4.3.0`、Loader/Include `~1.3.0`。这六版共用下面的公开能力；连续范围会意外放行明确排除的 `0.4.0-alpha.1`、其他预发布或未来补丁。CI 在六条隔离腿中加载同一份候选 tgz，当前开发基线为 `0.4.0-rc.1`。
+**为什么是三个实测版本加前向开放范围**：`0.3.0-rc.5` 对应 Cordis 4.2.1 / Loader·Include 1.2.1，`0.4.0-rc.1` 与 `0.4.0-rc.2` 对应 Cordis 4.3.0 / Loader·Include 1.3.0。三版共用下面的公开能力与运行时形状检测；`0.3.0-rc.4`、`0.3.0-rc.3` 与 `0.4.0` alpha/beta 明确排除，后续版本不再被版本范围写死为不兼容。CI 只在三条实测隔离腿中加载同一份候选 tgz；新增实测腿仍需修改预设、manifest、矩阵和豁免，但用户不必等待插件发版才能安装一个没有破坏性变更的新宿主。
 
 1. **per-agent 的呈现判据**：同一个进程里可以有 native 与 ptc 两种会话，而装配点只能读到部署默认层，所以判据必须下移到 per-agent。当前统一由步骤快照（`ToolStep.declarations` 是否含 `run_code`）与 per-viewer 的注册集合（`getAll(scope)` / 目录定义）表达；模式只缓存权威步骤观测，无步骤期的试探结果绝不写死进缓存。
 2. **PTC 手册段 `tools:sdk`**：PTC 下模型看的是宿主渲染的声明文本，插件能改 `assembly.sections` 才有省字可能。渲染器仍住在 `dsh-tool-registry-ptc`，但 0.4-alpha 改了文本布局；适配器按宿主实际输出识别 declaration maps 或逐工具 fenced section，并复用宿主导出的 schema 投影，不在业务层按版本号分叉。
 3. **会话投影 `ctx.sessionProjections`**：PTC 的搜索发生在程序内部，只留 `tool/ptc-dispatch` 事件（不是 surface 事件，`deriveMessages()` 看不到），投影是唯一能恢复发现集的正当路径。
 
-列出的六版以外都不在当前发布准入范围内：精确集合同时写入 `engines.dsh` 与每个 DSH peer；`0.3.0-rc.3` 用户可继续用 npm 上的 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用户可继续用 `2.1.0`，`0.2.1` 及更早留在 `1.16.4`。
+三个实测版本之外的后续版本只要满足准入范围且运行时能力兼容即可使用：范围同时写入 `engines.dsh` 与每个 DSH peer；`0.3.0-rc.3`、`0.3.0-rc.4`、`0.2.2` 等旧宿主可继续用 npm 上的历史版本（`0.3.0-rc.3` 用 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
 
 ### 版本范围怎么定（以及它管不到什么）
 
 三条取舍规则，改动范围前先读这里：
 
-1. **准入逐版精确列出，不能写成连续范围**。DSH 自称「开发者预览…未来将出现破坏兼容性的变更」，所以 `0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1`、`0.4.0-rc.2` 必须逐个写 comparator；`0.4.0` tuple 里的其他预发布、正式版、后续补丁以及下一代预发布都不应自动进入。
+1. **实测逐版固定，安装准入前向开放**。DSH 自称「开发者预览…未来将出现破坏兼容性的变更」，所以发布矩阵仍逐版验证 `0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`；但版本范围只排除已知不兼容的 `0.3.0-rc.4` 与 `0.4.0` alpha/beta，`0.4.0-rc.3`、正式版及后续补丁/预发布不再被写死拒绝，避免明明能力兼容却阻塞安装。真正的兼容判断由宿主能力探测与漂移任务承担。
 
-   **宿主闸门与 npm/pnpm 是两套评估器**。`dsh-app-boot` 的 `evaluatePluginCompatibility` 在清单存在 `engines.dsh` 时只看它，并带 `includePrerelease: true`；不合规 bundle 会被跳过并打印 `skipping profile bundle …`。npm 的默认 peer 规则要求预发布显式出现在 comparator 中；逐版写 `=version` 同时让两个评估器只接受这六版。pnpm 按自身规则处理预发布，所以同一份声明在三个入口分别由 `test/package-contract.test.mjs` 的真实 DSH 判定、npm semver 与宿主矩阵验证。
-2. **预发布要显式处理，精确 comparator 不会“顺带”包含同 tuple**。`=0.4.0-alpha.2`、`=0.4.0-alpha.3`、`=0.4.0-rc.1` 与 `=0.4.0-rc.2` 分别列出，`0.4.0-alpha.1`、`0.4.0-beta.1`、`0.4.0-rc.3`、`0.4.0`、`0.4.1` 和 `0.5.0-*` 都被拒绝。新增支持版本必须同时修改预设、manifest、矩阵和豁免，不能把某个范围当成未来版本的静默兼容承诺。
+   **宿主闸门与 npm/pnpm 是两套评估器**。`dsh-app-boot` 的 `evaluatePluginCompatibility` 在清单存在 `engines.dsh` 时只看它，并带 `includePrerelease: true`；不合规 bundle 会被跳过并打印 `skipping profile bundle …`。npm 的默认 peer 规则不接受未显式列出的未来元组预发布（如 `0.4.1-alpha.1`）；因此未来稳定版在 DSH 与 npm 两侧都不会被版本闸门阻塞，未来预发布以 DSH 的 `engines.dsh` 闸门为准。同一份声明在三个入口分别由 `test/package-contract.test.mjs` 的真实 DSH 判定、npm semver 与宿主矩阵验证。
+2. **预发布仍明确处理**。范围里的 `<0.4.0-0` 与 `>=0.4.0-rc.1` 前缀排除 `0.4.0-alpha.*`、`beta.*` 和 `0.3.0-rc.4`；`0.4.0-rc.3`、`0.4.0`、`0.4.1` 及以后稳定版进入，`0.4.1-alpha.1` 等后续预发布在 DSH 闸门下也进入。新增实测腿必须同时修改预设、manifest、矩阵和豁免；范围放宽的是**安装准入**，不等于承诺每个未来版本都无需验证即可使用。
 
 3. **范围回答不了「装上还对不对」，而 CI 也只能盖住一半**。`0.1.6-alpha.2` 把 typert strict codec 从 `schema:`（zod v4 实例）换成 `create()`（进程内 realm 的懒工厂，registry 用 `record.value ??= record.create()` 物化）就是这么一次历史反例：它落在当时声明的范围内，兼容性声明天生拦不住，2026-09-21 的漂移任务因此变红。真正的保护分两层：**(a) 运行时契约**由 [`.github/workflows/upstream-drift.yml`](../.github/workflows/upstream-drift.yml) 每周把宿主整套换到 `latest` / `next` / `alpha` 三个渠道跑契约用例（`test/*.test.mjs` 去掉 `package-contract`，因为那份断言的是 pin 本身）；**(b) 宿主侧的加载期契约**（`lib/typert.js` 的形状由宿主 loader 校验，不由我们校验）由 `test/typert-manifest.test.mjs` 覆盖：它直接调宿主自己的 `validateTypertManifest` 验这份产物，形状一变就红；同一文件里还有一条**不依赖 loader 版本**的形状断言，钉住「strict codec 同时带 `schema` 与 `create()`」。`@deepseek-ai/dsh-typert-loader` 只进 `devDependencies`、不进 peer，因为校验发生在宿主进程里，插件运行时不 import 它。
 
-4. **当前发布支持面是六个指定预发布**。`0.2.0` / `0.2.1` / `0.2.2`、`0.3.0-rc.2` / `0.3.0-rc.3` 与 `0.4.0-alpha.1` 只作为**过去的窗口**留在历史记录里，不是发布准入；CI 矩阵逐版本列腿（`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1`、`0.4.0-rc.2`），每条腿按该版宿主自己声明的 Cordis/Loader/Include 组合在独立安装树上跑全量。下面这段是**历史**：换的那层不在 dsh-\* 的 API 面上——`@deepseek-ai/dsh@0.2.1-rc.2` 只是把依赖声明改成了 `cordis ~4.0.5` / `cordis-plugin-loader ~1.0.6`（0.2.0 是 `~4.0.2` / `^1.0.3`），破坏性全都在 `cordis-plugin-loader` 1.0.3 → 1.0.6 的重构里。实测两处差异，都在插件侧做了显式适配，各有一条**不依赖宿主版本**的常驻用例（`test/loader-compat.test.mjs`）：
+4. **当前实测矩阵是三条腿**。`0.2.0` / `0.2.1` / `0.2.2`、`0.3.0-rc.2` / `0.3.0-rc.3` / `0.3.0-rc.4` 与 `0.4.0-alpha.*` 只作为**过去的窗口**留在历史记录里，不是当前准入；CI 矩阵逐版本列腿（`0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`），每条腿按该版宿主自己声明的 Cordis/Loader/Include 组合在独立安装树上跑全量。下面这段是**历史**：换的那层不在 dsh-\* 的 API 面上——`@deepseek-ai/dsh@0.2.1-rc.2` 只是把依赖声明改成了 `cordis ~4.0.5` / `cordis-plugin-loader ~1.0.6`（0.2.0 是 `~4.0.2` / `^1.0.3`），破坏性全都在 `cordis-plugin-loader` 1.0.3 → 1.0.6 的重构里。实测两处差异，都在插件侧做了显式适配，各有一条**不依赖宿主版本**的常驻用例（`test/loader-compat.test.mjs`）：
 
    矩阵脚本不再删除固定的用户路径：不传 `--dir` 时由 `mkdtemp` 分配独占临时叶目录；显式 `--dir` 始终保留。脚本只清理本次创建、父目录和解析后路径仍一致、且归属标记令牌未变化的临时目录；失败和 `--keep` 都保留现场。`--no-install` 只复用带匹配宿主组合归属标记、已有真实 `node_modules` 且能取得独占锁的目录；缺少标记的既有目录直接拒绝接管，符号链接/junction 在接管或替换负载前即被拒绝。发布验证可传 `--artifact <tgz>`：脚本只记录并校验这一份文件的 SHA-256，把它解包到每腿并通过 `DSH_RELEASE_PLUGIN_ROOT` 交给制品入口和真实会话用例；不会按腿重写 manifest 后再打包。
 
@@ -202,7 +202,7 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `=0.3.0-rc.4 || =
 | **双写** | PASS | PASS | PASS |
 | `mode: 'src-json'` | 拒 | 拒 | 拒 |
 
-历史验证记录：`0.2.0-rc.2` 与 `0.2.1-rc.2` 的 loader 都与 `0.1.6-alpha.2` 同列，只有 `create()` 通过、只有 `schema` 被拒。双写两个 codec 键仍保留，因为历史宿主可能检查不同键；这不是当前发布准入集合的承诺。当前矩阵覆盖 `0.3.0-rc.4` / `0.3.0-rc.5`（Loader 1.2.1）、`0.4.0-alpha.2` / `0.4.0-alpha.3`（Loader 1.2.2-alpha.4）与 `0.4.0-rc.1` / `0.4.0-rc.2`（Loader 1.3.0），形状由 `test/typert-manifest.test.mjs` 与匹配宿主契约共同验证。
+历史验证记录：`0.2.0-rc.2` 与 `0.2.1-rc.2` 的 loader 都与 `0.1.6-alpha.2` 同列，只有 `create()` 通过、只有 `schema` 被拒。双写两个 codec 键仍保留，因为历史宿主可能检查不同键；这不是当前发布准入集合的承诺。当前矩阵覆盖 `0.3.0-rc.5`（Loader 1.2.1）与 `0.4.0-rc.1` / `0.4.0-rc.2`（Loader 1.3.0），形状由 `test/typert-manifest.test.mjs` 与匹配宿主契约共同验证。
 
 浏览器半（`@deepseek-ai/dsh-typert-registry` 的 `lib/client.js`）做同一份校验，所以 `lib/client.js` 里的 codec 必须同步改——只改 host 那份会变成「面板能加载，一调用就炸」。
 
@@ -215,7 +215,7 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `=0.3.0-rc.4 || =
 
   这一条**不会**由漂移任务报出来：它的 `files` 是 `grep -v 'package-contract'`，pin 断言按定义就不参与漂移判定。所以「漂移任务绿」不等于 pin 没过期——2026-09-10 到 09-24 之间 pin 停在 `0.1.5-rc.2`，而 `latest` 已经是 `0.1.5-rc.3`、`next` 是 `0.1.7-rc.1`，两周无人发现，就是这条缺口。同步 pin 只有两个触发源：人注意到新 RC，或本地跑完整套件。
 
-  改基线和准入集合时，以 `scripts/host-presets.mjs` 为唯一来源，保持 `engines.dsh`、peer、manifest、矩阵和文档同源；当前精确集合是 `=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2`。六版全部重新跑匹配宿主契约之后才能声明发布验证完成。
+  改基线、准入范围和实测矩阵时，以 `scripts/host-presets.mjs` 为唯一来源，保持 `engines.dsh`、peer、manifest、矩阵和文档同源；当前准入范围是 `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`，实测集合是 `0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`。三条实测腿全部重新跑匹配宿主契约之后才能声明发布验证完成。
 
 - **工具页已知工具名缺口** → `node scripts/update-host-tool-manifest.mjs --source <deepseek-harness> --check` 重新生成并与快照比对；把确认的新名字补进 `lib/client/60-tool-loading.js` 的用途表与三语词典，再跑 `test/builtin-tools-sync.test.mjs` 与 `npm run client:write`。
 
@@ -239,8 +239,8 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `=0.3.0-rc.4 || =
 
 两个不在 `@deepseek-ai/dsh-*` 契约面里、但在真实安装中位于宿主模块层的依赖，值得点名：
 
-- `@deepseek-ai/cordis-plugin-loader`（当前 peer `=1.2.1 || =1.2.2-alpha.4 || =1.3.0`，开发基线 1.3.0，六版由发布矩阵验证）：`reveal` 用它的 `interpolate` 求值 `!!js` 配置节点。它是 vendor 包，靠 profile 的模块回退解析得到（与 `@deepseek-ai/cordis` 同一条路径）。
-- `@deepseek-ai/cordis` 的私有字段：`LoggerService.exporter()` 的 disposer 删的是「当时的最大 ID」而不是注册时的 ID（`lib/index.js` 的 `return () => this.exporters.delete(this._snExporter)`），热重载会误删其他插件的 exporter。本插件因此直接读写 `logger.exporters` / `logger._snExporter` 这对私有字段，并把 peer 限定为 `=4.2.1 || =4.2.2-alpha.4 || =4.3.0`（开发基线 4.3.0，六版由发布矩阵验证）；字段形状一变就退回 `exporter()` 通道并明确告警。
+- `@deepseek-ai/cordis-plugin-loader`（当前 peer `>=1.2.1`，开发基线 1.3.0，三条实测腿由发布矩阵验证）：`reveal` 用它的 `interpolate` 求值 `!!js` 配置节点。它是 vendor 包，靠 profile 的模块回退解析得到（与 `@deepseek-ai/cordis` 同一条路径）。
+- `@deepseek-ai/cordis` 的私有字段：`LoggerService.exporter()` 的 disposer 删的是「当时的最大 ID」而不是注册时的 ID（`lib/index.js` 的 `return () => this.exporters.delete(this._snExporter)`），热重载会误删其他插件的 exporter。本插件因此直接读写 `logger.exporters` / `logger._snExporter` 这对私有字段，peer 范围前向开放为 `>=4.2.1`（开发基线 4.3.0，三条实测腿由发布矩阵验证）；字段形状一变就退回 `exporter()` 通道并明确告警。
 
 peer 怎么被解析到也很关键：官方 profile 的 `pnpm-workspace.yaml` 带 `nodeLinker: hoisted` + **`autoInstallPeers: false`**（`initProfile` 写入，注释写明理由：让缺失的 peer 走 `profiles/node_modules` 安装回退层，「so every plugin shares the installation's single cordis instance instead of a duplicate」）。因此本插件的 12 个 peer **不会**被 pnpm 装进 profile 的 `node_modules`，而是与宿主共用同一份包实例——这一点对 `@deepseek-ai/dsh-scope` 是硬要求：作用域标签是模块内的 `Symbol`，两份实例会让工具投射静默失效（见「连接状态语义」的作用域故障）。如果面板报「作用域隔离失败」，先确认这个配置没被改掉。
 

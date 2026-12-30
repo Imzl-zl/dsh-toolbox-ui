@@ -4,7 +4,22 @@
 - RPC 契约：编辑单一来源 `lib/rpc-contract.js`，运行 `npm run contract:write` 后执行 `npm run contract:check`。`lib/typert.js` 和 `lib/client.js` 的契约段是生成物，不得手改；`lib/index.js` 的宿主方法装配由同一检查校验。
 - 客户端产物：编辑 `lib/client/*.js` 分片，运行 `npm run client:write` 后执行 `npm run client:check`。`lib/client.js` 是拼装产物，不得直接手改。
 - 输出精简核心在 `crates/compactor-core/`。改 Rust 后使用带 `wasm32-unknown-unknown` 目标的 Rust 工具链运行 `npm run wasm:write`，再执行 `npm run wasm:check`。不要手改 `lib/compactor/core.wasm` 或 `core.wasm.json`。检查会比对清单与随包二进制、执行 ABI 自检，不会重编源码。
-- 宿主矩阵：在仓库根运行 `node scripts/host-matrix.mjs --host <版本>`，每腿使用独立安装树。可用版本与依赖面以 `scripts/host-presets.mjs` 为唯一清单，并同步 `.github/workflows/ci.yml`。候选验证需对每版传入同一个 `--artifact <tgz>`，确认实际加载路径；六版准入依据见 [ADR 0032](docs/adr/0032-admit-dsh-04-rc2.md)。
+- 宿主矩阵：在仓库根运行 `node scripts/host-matrix.mjs --host <版本>`，每腿使用独立安装树。可用版本与依赖面以 `scripts/host-presets.mjs` 为唯一清单，并同步 `.github/workflows/ci.yml`。候选验证需对每版传入同一个 `--artifact <tgz>`，确认实际加载路径；当前实测三版与前向开放准入见 [ADR 0037](docs/adr/0037-forward-open-dsh-admission.md)。
+
+## ToolSearch 定向验证与离线排序对照
+
+```sh
+node --test --test-timeout=60000 test/tool-search-runtime.test.mjs test/tool-search-presentation.test.mjs test/tool-search-state.test.mjs test/tool-search-index.test.mjs test/tool-search-index-generic.test.mjs test/tool-discovery-generic-hints.test.mjs test/tool-discovery-source-boundaries.test.mjs test/tool-search-browse.test.mjs test/tool-search-03-native-hide.test.mjs
+node test-support/tool-search-index-field-eval.mjs
+```
+
+第二轮新增的隔离/生命周期/身份/精确回执回归分布在这些文件中；一次完整定向可运行：
+
+```sh
+node --test --test-timeout=60000 test/tool-search-discovery.test.mjs test/tool-search-state.test.mjs test/tool-search-projections.test.mjs test/tool-search-runtime.test.mjs test/tool-search-presentation.test.mjs test/tool-search-sdk.test.mjs test/tool-search-index.test.mjs test/tool-search-index-generic.test.mjs test/tool-discovery-generic-hints.test.mjs test/tool-discovery-source-boundaries.test.mjs test/tool-search-browse.test.mjs test/context-report-host.test.mjs test/tool-search-03-native-hide.test.mjs test/tool-search-03-host.test.mjs test/tool-search-03-boundaries.test.mjs test/workspace-runtime.test.mjs
+```
+
+这些是本地确定性回归，包含真实 rc.1 宿主的默认/晚装/代次/运行中变化、两个 Cordis root、故障注入与真实工具调用；不会替代隔离宿主腿。`tool-search-index-field-eval.mjs` 只打印自造词面基准，不调用模型、不设生产阈值，也不能证明陌生真实库存或任务成本。rc.2 定向验证应在单独安装树中按 `scripts/host-presets.mjs` 的版本运行同一组 ToolSearch 宿主用例，不改开发锁文件或开发树 `node_modules`。
 
 ## 项目级配置定向验证
 
@@ -20,7 +35,7 @@ node --test --test-timeout=60000 --test-name-pattern="listWorkspaces enumerates|
 node --test --test-timeout=60000 test/workspace-registry-host.test.mjs
 ```
 
-该命令不读取真实 Desktop profile。两个 0.3 RC 的实体只有旧路径接口。当前这份 RC.1 测试还会直接访问环境接口，不能原样用作旧版通过证明。六个目标已写入[宿主预设](scripts/host-presets.mjs)，由 CI 的 `host-matrix` 作业在隔离安装树逐腿执行；初始五版的决策见 [ADR 0027](docs/adr/0027-pin-five-dsh-prereleases.md)。
+该命令不读取真实 Desktop profile。`0.3.0-rc.5` 的实体只有旧路径接口。当前这份 RC.1 测试还会直接访问环境接口，不能原样用作旧版通过证明。三个实测目标（`0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`）已写入[宿主预设](scripts/host-presets.mjs)，由 CI 的 `host-matrix` 作业在隔离安装树逐腿执行；准入范围的决策见 [ADR 0037](docs/adr/0037-forward-open-dsh-admission.md)。
 
 ## Skill、工作区界面与发版定向验证
 
@@ -32,7 +47,7 @@ node --test --test-timeout=60000 test/client-hooks.test.mjs test/skills-client.t
 node --test --test-timeout=60000 test/docs-parity.test.mjs test/package-contract.test.mjs test/package-artifact.test.mjs test/release-workflow.test.mjs test/whats-new.test.mjs test/host-matrix-workspace.test.mjs
 ```
 
-这些都是源码树内的定向回归。真正随包的入口、六版安装和原生 Shell 由 `.github/workflows/ci.yml` 的 `compactor-cli` 与 `host-matrix` 作业验证。
+这些都是源码树内的定向回归。真正随包的入口、三版安装和原生 Shell 由 `.github/workflows/ci.yml` 的 `compactor-cli` 与 `host-matrix` 作业验证。
 
 ## 输出精简定向验证
 

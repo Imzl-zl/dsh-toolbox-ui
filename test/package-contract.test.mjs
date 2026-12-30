@@ -35,11 +35,11 @@ const installationGuide = await readFile(new URL('../docs/installation.md', impo
 const installationGuideEn = await readFile(new URL('../docs/installation.en.md', import.meta.url), 'utf8')
 const lockfile = parse(await readFile(new URL('../pnpm-lock.yaml', import.meta.url), 'utf8'))
 const dshHostPackages = [...DSH_PEER_PACKAGES]
-const EXPECTED_SUPPORTED_HOSTS = ['0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1', '0.4.0-rc.2']
-const EXPECTED_DSH_PEER_RANGE = '=0.3.0-rc.4 || =0.3.0-rc.5 || =0.4.0-alpha.2 || =0.4.0-alpha.3 || =0.4.0-rc.1 || =0.4.0-rc.2'
-const EXPECTED_CORDIS_PEER_RANGE = '=4.2.1 || =4.2.2-alpha.4 || =4.3.0'
-const EXPECTED_LOADER_PEER_RANGE = '=1.2.1 || =1.2.2-alpha.4 || =1.3.0'
-// DSH 与 npm 的两种 semver 入口都必须拒绝所有未列出的版本。
+const EXPECTED_SUPPORTED_HOSTS = ['0.3.0-rc.5', '0.4.0-rc.1', '0.4.0-rc.2']
+const EXPECTED_DSH_PEER_RANGE = '>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1'
+const EXPECTED_CORDIS_PEER_RANGE = '>=4.2.1'
+const EXPECTED_LOADER_PEER_RANGE = '>=1.2.1'
+// 安装准入范围前向开放：实测版本与后续版本都进入；旧 alpha/beta/rc.4 被排除。
 const COMPAT_WINDOW = DSH_PEER_RANGE
 const DSH_ENGINE_WINDOW = DSH_PEER_RANGE
 const EXPECTED_DEV_BASELINE = '0.4.0-rc.1'
@@ -71,28 +71,10 @@ test('the explicit development baseline and host presets agree with the verified
     include: EXPECTED_CORDIS_INCLUDE_DEV_BASELINE,
     stepToolset: '1',
   }, '开发基线的 Cordis / Loader / Include 必须从同一预设读取并与已验证组合一致')
-  assert.deepEqual(HOSTS['0.3.0-rc.4'], {
-    cordis: '4.2.1',
-    loader: '1.2.1',
-    include: '1.2.1',
-    stepToolset: '1',
-  })
   assert.deepEqual(HOSTS['0.3.0-rc.5'], {
     cordis: '4.2.1',
     loader: '1.2.1',
     include: '1.2.1',
-    stepToolset: '1',
-  })
-  assert.deepEqual(HOSTS['0.4.0-alpha.2'], {
-    cordis: '4.2.2-alpha.4',
-    loader: '1.2.2-alpha.4',
-    include: '1.2.2-alpha.4',
-    stepToolset: '1',
-  })
-  assert.deepEqual(HOSTS['0.4.0-alpha.3'], {
-    cordis: '4.2.2-alpha.4',
-    loader: '1.2.2-alpha.4',
-    include: '1.2.2-alpha.4',
     stepToolset: '1',
   })
   for (const host of ['0.4.0-rc.1', '0.4.0-rc.2']) {
@@ -171,35 +153,40 @@ test('package declares the DSH compatibility window and pins development to the 
   }
 })
 
-test('DSH includePrerelease and npm default semver both accept every tested host endpoint', () => {
+test('DSH includePrerelease and npm default semver accept tested and forward host versions', () => {
   const manifest = { name: 'fixture', version: '1.0.0', engines: { dsh: DSH_ENGINE_WINDOW } }
-  const accepted = EXPECTED_SUPPORTED_HOSTS
-  for (const version of accepted) {
+  for (const version of EXPECTED_SUPPORTED_HOSTS) {
     assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined, `DSH 应接受 ${version}`)
     assert.equal(semver.satisfies(version, COMPAT_WINDOW), true, `npm 默认规则应接受 ${version}`)
   }
+  for (const version of ['0.3.0-rc.6', '0.3.0', '0.3.1', '0.4.0-rc.3', '0.4.0', '0.4.1', '0.5.0', '1.0.0']) {
+    assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined, `DSH 应接受后续稳定版 ${version}`)
+    assert.equal(semver.satisfies(version, COMPAT_WINDOW), true, `npm 默认规则应接受后续稳定版 ${version}`)
+  }
+  for (const version of ['0.4.1-alpha.1', '0.5.0-alpha.0']) {
+    assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined,
+      `DSH 的 engines.dsh 必须按 includePrerelease 接受后续预发布 ${version}`)
+  }
   for (const version of [
-    '0.3.0-rc.3', '0.3.0-rc.6', '0.3.0', '0.4.0-alpha.1', '0.4.0-beta.1',
-    '0.4.0-rc.3', '0.4.0', '0.4.1', '0.4.1-alpha.1', '0.5.0-alpha.0', '0.5.0',
+    '0.3.0-rc.3', '0.3.0-rc.4', '0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-beta.1',
   ]) {
     assert.notEqual(evaluatePluginCompatibility(manifest, {}, version), undefined, `DSH 应拒绝 ${version}`)
     assert.equal(semver.satisfies(version, COMPAT_WINDOW), false, `npm 默认规则应拒绝 ${version}`)
   }
-  for (const version of ['4.2.1', '4.2.2-alpha.4', '4.3.0']) assert.equal(semver.satisfies(version, CORDIS_PEER), true)
-  for (const version of ['4.2.0', '4.2.2-alpha.3', '4.2.2', '4.3.0-alpha.1', '4.3.1']) {
+  for (const version of ['4.2.1', '4.3.0', '4.3.1', '4.4.0', '5.0.0']) assert.equal(semver.satisfies(version, CORDIS_PEER), true)
+  for (const version of ['4.2.0', '4.2.1-alpha.1']) {
     assert.equal(semver.satisfies(version, CORDIS_PEER), false)
   }
-  for (const version of ['1.2.1', '1.2.2-alpha.4', '1.3.0']) {
+  for (const version of ['1.2.1', '1.3.0', '1.3.1', '1.4.0', '2.0.0']) {
     assert.equal(semver.satisfies(version, CORDIS_LOADER_PEER), true)
   }
-  for (const version of ['1.2.0', '1.2.2-alpha.3', '1.2.2', '1.3.0-alpha.1', '1.3.1']) {
+  for (const version of ['1.2.0', '1.2.1-alpha.1']) {
     assert.equal(semver.satisfies(version, CORDIS_LOADER_PEER), false)
   }
-  assert.equal(
-    CORDIS_LOADER_PEER,
-    [...new Set(Object.values(HOSTS).map((preset) => `=${preset.include}`))].join(' || '),
-    'Loader peer 与矩阵使用的 Include 版本集合必须保持一致',
-  )
+  for (const preset of Object.values(HOSTS)) {
+    assert.equal(semver.satisfies(preset.cordis, CORDIS_PEER), true, '矩阵腿的 Cordis 必须落在 peer 范围内')
+    assert.equal(semver.satisfies(preset.include, CORDIS_LOADER_PEER), true, '矩阵腿的 Include 必须落在 Loader peer 范围内')
+  }
 })
 
 test('every host contract this plugin actually depends on is declared as a peer', () => {
@@ -222,9 +209,9 @@ test('every host contract this plugin actually depends on is declared as a peer'
   for (const name of dshHostPackages) {
     assert.equal(packageJson.peerDependencies?.[name], COMPAT_WINDOW, name + ' 必须声明为 peer')
   }
-  // cordis 只到 minor 上界（不是 caret）：ensureLogCapture 为了绕过 LoggerService.exporter()
-  // 删错 ID 的 bug，直接读写了 logger.exporters / logger._snExporter 两个私有字段。这是唯一
-  // 可订阅的诊断面，但它不是公开契约，所以范围必须窄到"两端都实测过"的那一段。
+  // cordis peer 前向开放 >=4.2.1：ensureLogCapture 为绕过 LoggerService.exporter() 删错 ID 的
+  // bug 直接读写 logger.exporters / logger._snExporter；字段失配时必须退回公开 exporter() 并告警，
+  // 不能因私有字段变化让插件静默失败（版本范围不再把后续版本写死为不兼容）。
   assert.equal(packageJson.peerDependencies?.['@deepseek-ai/cordis'], CORDIS_PEER)
   // 官方 scope 包名是 @deepseek-ai/cordis；无 scope 的 `cordis` 是另一个包，写错就是假兼容声明。
   assert.equal(packageJson.peerDependencies?.cordis, undefined)
@@ -288,12 +275,12 @@ test('pnpm release-age exemptions name all supported host versions exactly', asy
     )
   }
   for (const expected of [
-    '@deepseek-ai/cordis@4.2.1 || 4.2.2-alpha.4 || 4.3.0',
-    '@deepseek-ai/cordis-plugin-group@1.2.1 || 1.2.2-alpha.4 || 1.3.0',
-    '@deepseek-ai/cordis-plugin-include@1.2.1 || 1.2.2-alpha.4 || 1.3.0',
-    '@deepseek-ai/cordis-plugin-loader@1.2.1 || 1.2.2-alpha.4 || 1.3.0',
-    '@deepseek-ai/cosmokit@1.10.1 || 1.10.2-alpha.4 || 1.11.0',
-    '@deepseek-ai/schemastery@3.20.1 || 3.20.2-alpha.4 || 3.21.0',
+    '@deepseek-ai/cordis@4.2.1 || 4.3.0',
+    '@deepseek-ai/cordis-plugin-group@1.2.1 || 1.3.0',
+    '@deepseek-ai/cordis-plugin-include@1.2.1 || 1.3.0',
+    '@deepseek-ai/cordis-plugin-loader@1.2.1 || 1.3.0',
+    '@deepseek-ai/cosmokit@1.10.1 || 1.11.0',
+    '@deepseek-ai/schemastery@3.20.1 || 3.21.0',
   ]) {
     assert.ok(exclusions.includes(expected), `缺少配套依赖豁免：${expected}`)
   }
@@ -390,7 +377,7 @@ test('every host leg pins its whole dsh-* surface to its own version', () => {
     const once = matrixDevDependencies(packageJson.devDependencies, host)
     assert.deepEqual(matrixDevDependencies(once, host), once, `${host} 腿的依赖面必须幂等`)
   }
-  assert.deepEqual(Object.keys(legs['0.3.0-rc.4']), [...Object.keys(legs['0.3.0-rc.4'])].sort(), '依赖面按字母序写回，diff 才稳定')
+  assert.deepEqual(Object.keys(legs[hosts[0]]), [...Object.keys(legs[hosts[0]])].sort(), '依赖面按字母序写回，diff 才稳定')
 })
 
 test('upstream drift probes each host package for the target version instead of inheriting 0.3-only devDependencies', async () => {
@@ -594,7 +581,8 @@ test('agent mount takes the agent from the official agent/created payload, never
   // 而宿主把 reject 当作「否决这次会话创建」—— 取值必须留在 try 里面。
   assert.match(runtime, /ctx\.on\("agent\/created", async \(payload\) =>/)
   assert.match(runtime, /const payloadAgent = payload\?\.agent;/)
-  assert.match(runtime, /mountProjectMcpForAgent\(ctx, payloadAgent, \{ signal: payload\?\.signal \}\)/)
+  assert.match(runtime, /await adoptAgentForGeneration\(ctx, generation, payloadAgent, \{ signal: payload\?\.signal, surface: "agent\/created" \}\)/)
+  assert.match(runtime, /await mountProjectMcpForAgent\(ctx, agent, options\)/)
   assert.match(runtime, /reconcileWorkspaceConnections\(ctx, wsPath, \{ creatingAgent: agent, signal: options\.signal \}\)/)
   assert.doesNotMatch(runtime, /ctx\.on\("agent\/created", async \(\{ agent \}\)/)
   assert.match(runtime, /const agentCtx = agent\?\.ctx;/)

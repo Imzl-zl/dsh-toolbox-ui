@@ -515,7 +515,9 @@ test('real host: project connections with resources project only their own serve
     assert.deepEqual(workspaceToolSchemas(host.ctx, 'beta', wsRoot).map((schema) => schema.name), ['mcp__beta__echo'])
     // 候选集是 ToolSearch 的输入，必须与面板/投射同一口径（issue #38）：少了这一条，
     // 面板干净但目录/守卫仍可能把宿主共享工具当成某台项目服务器的工具。
-    const candidates = workspaceConnectionDefinitions(host.ctx, wsRoot).map((definition) => definition.name)
+    const candidateRead = workspaceConnectionDefinitions(host.ctx, wsRoot)
+    assert.equal(candidateRead.status, 'ready')
+    const candidates = candidateRead.definitions.map((definition) => definition.name)
     assert.deepEqual(candidates.filter((name) => name.startsWith('mcp__')).sort(), ['mcp__alpha__echo', 'mcp__beta__echo'])
     for (const shared of ['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']) {
       assert.equal(candidates.includes(shared), false, `${shared} 不得作为项目服务器候选工具`)

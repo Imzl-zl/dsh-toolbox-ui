@@ -15,6 +15,10 @@ const MCP_TOOLS = Array.from({ length: 16 }, (_, index) => ({
   name: `mcp__deferme__tool_${index}`,
   description: `deferred tool number ${index}`,
   parameters: { type: 'object', properties: {} },
+  output: {
+    schema: { type: 'object', properties: {} },
+    render: () => [],
+  },
 }))
 
 function createAgent() {
@@ -35,6 +39,7 @@ async function mountPlugin(deferEntries, { toolsMode, patchBody = '[]\n', occupi
   await writeFile(patch, patchBody)
   const registered = []
   const registeredDefinitions = new Map()
+  const catalogRegistries = new Set()
   const guards = []
   const sections = []
   // 稳定引用的 entry 对象：真实 loader 的 entries 是持久对象，每次调用返回同一批引用。
@@ -68,6 +73,12 @@ async function mountPlugin(deferEntries, { toolsMode, patchBody = '[]\n', occupi
     apply(inner) {
       inner.provide('loader', {
         entries: () => loaderEntries,
+        import: async (specifier) => {
+          if (specifier === '@deepseek-ai/dsh-scope') return await import('@deepseek-ai/dsh-scope')
+          if (specifier === '@deepseek-ai/dsh-tools') return await import('@deepseek-ai/dsh-tools')
+          if (specifier === '@deepseek-ai/dsh-tools/pipeline') return await import('@deepseek-ai/dsh-tools/pipeline')
+          throw new Error(`wiring fixture: unexpected host module import ${specifier}`)
+        },
         create: async (options) => {
           const entry = { options: { ...options }, parent: group }
           loaderEntries.push(entry)
@@ -91,10 +102,28 @@ async function mountPlugin(deferEntries, { toolsMode, patchBody = '[]\n', occupi
           if (agentView && toolsMode === 'ptc') return [{ name: 'run_code' }]
           return MCP_TOOLS
         },
+        // 工具目录经公开 setRoot 读取同一份注册集合；替身把当前定义同步进去，
+        // 让装配用例走真实目录初始化而不是永远停在 degraded/等待。
+        setRoot: (registry) => {
+          const disposers = []
+          for (const definition of [...MCP_TOOLS, ...registeredDefinitions.values()]) {
+            disposers.push(registry.register(definition))
+          }
+          catalogRegistries.add(registry)
+          return () => {
+            catalogRegistries.delete(registry)
+            for (const dispose of disposers.reverse()) dispose()
+          }
+        },
         register: (definition) => {
           registered.push(definition.name)
           registeredDefinitions.set(definition.name, definition)
-          return () => { registeredDefinitions.delete(definition.name) }
+          const catalogDisposers = []
+          for (const registry of catalogRegistries) catalogDisposers.push(registry.register(definition))
+          return () => {
+            registeredDefinitions.delete(definition.name)
+            for (const dispose of catalogDisposers) dispose()
+          }
         },
         registered: (name) => registeredDefinitions.get(name),
         names: () => [...registeredDefinitions.keys()],

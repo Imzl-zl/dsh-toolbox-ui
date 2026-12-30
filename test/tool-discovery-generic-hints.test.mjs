@@ -1,5 +1,5 @@
 // User's generic contract: only current source text decides a purpose, never names, owners or reviewed hashes.
-// Sentence fixtures below are externally given complete source sentences, not implementation-produced summaries.
+// Paragraph fixtures below are externally given complete source text, not implementation-produced summaries.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { capabilityCues } from '../lib/tool-discovery-cues.js'
@@ -41,7 +41,7 @@ function render(rows, instructionsOf = () => '') {
   return { cues, shown, catalog }
 }
 
-const SENTENCES = [
+const PARAGRAPHS = [
   { label: 'English period', first: 'Inspect the current ledger.' },
   { label: 'English question', first: 'Can the source return the current receipt?' },
   { label: 'English exclamation', first: 'Read the current ledger!' },
@@ -54,29 +54,36 @@ const SENTENCES = [
   { label: 'closing Japanese quote', first: '「現在の台帳を読み取ります。」' },
   { label: 'full-width terminal mark', first: '現在の明細を確認します！' },
 ]
-for (const [index, fixture] of SENTENCES.entries()) {
-  test(`generic long source ${fixture.label}: quote the complete first sentence for an unseen name`, OPTIONS, () => {
+for (const [index, fixture] of PARAGRAPHS.entries()) {
+  test(`generic long source ${fixture.label}: never quote a partial sentence for an unseen name`, OPTIONS, () => {
     const description = longDescription(fixture.first)
     assert.ok(description.split('\n\n')[0].length > 160)
-    assert.ok(fixture.first.length <= 240)
-    // Standard-library fixture grammar check only; the oracle remains the explicit literal above.
-    assert.equal([...new Intl.Segmenter('und', { granularity: 'sentence' }).segment(description)][0].segment.trim(), fixture.first)
     const { shown, catalog } = render([row(`unseen_literal_${index}`, description)])
-    assert.deepEqual(shown, [{ name: `unseen_literal_${index}`, purpose: fixture.first }])
+    assert.deepEqual(shown, [])
     assert.equal(catalog.get(`unseen_literal_${index}`).description, description)
+    assert.ok(searchCatalog(catalog, 'genericsecondparagraph', 10, true).some(match => match.name === `unseen_literal_${index}`))
   })
 }
+
+test('short complete paragraphs work across languages, abbreviations, quotes and terminal marks', OPTIONS, () => {
+  for (const [index, fixture] of PARAGRAPHS.entries()) {
+    assert.ok(fixture.first.length <= 160)
+    const description = fixture.first + '\n\n' + TAIL.repeat(8)
+    const { shown } = render([row(`unseen_short_${index}`, description)])
+    assert.deepEqual(shown, [{ name: `unseen_short_${index}`, purpose: fixture.first }])
+  }
+})
 
 test('short first paragraphs are quoted whole even when they contain several complete sentences', OPTIONS, () => {
   const first = 'Inspect the ledger. Return the current receipt.'
   const { shown } = render([row('opaque_multiple_short_sentences', first + '\n\n' + TAIL.repeat(8))])
   assert.ok(first.length <= 160)
-  assert.deepEqual(shown.map(entry => entry.purpose), [first], 'the short-paragraph rule precedes sentence fallback')
+  assert.deepEqual(shown.map(entry => entry.purpose), [first], 'the whole short paragraph is one atomic quotation')
 })
 
-test('an arbitrary tool rename with the same long description retains the same actual purpose in a small inventory', OPTIONS, () => {
+test('an arbitrary tool rename with the same short first paragraph retains the same actual purpose', OPTIONS, () => {
   const first = 'Inspect the current external receipt.'
-  const description = longDescription(first)
+  const description = first + '\n\n' + TAIL.repeat(8)
   for (const name of ['read', 'subagent', 'edit', 'opaque_task', 'prefix__unknown__op', '任意工具']) {
     const { shown } = render([row(name, description)])
     assert.deepEqual(shown, [{ name, purpose: first }], 'neither a familiar name nor an unknown alias changes source quotation')
@@ -85,7 +92,7 @@ test('an arbitrary tool rename with the same long description retains the same a
 
 test('whole owner and tool renaming preserves the source purposes without binding a service inventory', OPTIONS, () => {
   const first = 'Read the current external receipt.'
-  const description = longDescription(first)
+  const description = first + '\n\n' + TAIL.repeat(8)
   const old = ['opaque_ax', 'source_by'].map(owner => row(`mcp__${owner}__packet`, description, owner))
   const renamed = ['tenant_z0', 'tenant_z1'].map(owner => row(`mcp__${owner}__action`, description, owner))
   const before = render(old).shown
@@ -98,7 +105,7 @@ test('whole owner and tool renaming preserves the source purposes without bindin
 })
 
 test('a different inventory order does not change any literal purpose when all small entries fit', OPTIONS, () => {
-  const rows = ['gamma', 'alpha', 'beta'].map((name, index) => row(name, longDescription(`Inspect external source number ${index}.`)))
+  const rows = ['gamma', 'alpha', 'beta'].map((name, index) => row(name, `Inspect external source number ${index}.\n\n${TAIL.repeat(8)}`))
   const before = render(rows).shown
   const after = render([...rows].reverse()).shown
   assert.equal(before.length, rows.length)
@@ -106,9 +113,9 @@ test('a different inventory order does not change any literal purpose when all s
   assert.deepEqual(new Map(before.map(entry => [entry.name, entry.purpose])), new Map(after.map(entry => [entry.name, entry.purpose])))
 })
 
-test('appending or rewriting an unrelated later paragraph does not withdraw the unchanged source sentence', OPTIONS, () => {
+test('appending or rewriting an unrelated later paragraph does not withdraw the unchanged source paragraph', OPTIONS, () => {
   const first = 'Inspect current source metadata.'
-  const actual = row('opaque_later_update', longDescription(first))
+  const actual = row('opaque_later_update', first + '\n\n' + TAIL.repeat(8))
   const changed = { ...actual, description: actual.description + '\n\nCompletely new indexed capability changedparagraphword.' }
   const before = render([actual]).shown
   const after = render([changed]).shown
@@ -117,24 +124,23 @@ test('appending or rewriting an unrelated later paragraph does not withdraw the 
   assert.equal(searchCatalog(buildCatalog([changed], true), 'changedparagraphword', 10, true)[0].description, changed.description)
 })
 
-test('changing the current first sentence updates the actual purpose rather than preserving an old meaning', OPTIONS, () => {
+test('changing the current first paragraph updates the actual purpose rather than preserving an old meaning', OPTIONS, () => {
   const beforeFirst = 'Read the current external receipt.'
   const afterFirst = 'Send the current external receipt.'
   const name = 'same_actual_name'
-  const before = render([row(name, longDescription(beforeFirst))]).shown
-  const after = render([row(name, longDescription(afterFirst))]).shown
+  const before = render([row(name, beforeFirst + '\n\n' + TAIL.repeat(8))]).shown
+  const after = render([row(name, afterFirst + '\n\n' + TAIL.repeat(8))]).shown
   assert.deepEqual(before, [{ name, purpose: beforeFirst }])
   assert.deepEqual(after, [{ name, purpose: afterFirst }])
   assert.equal(beforeFirst.length, afterFirst.length, 'equal-length meaning changes must still take effect')
 })
 
 for (const length of [161, 240, 241]) {
-  test(`first complete sentence of ${length} characters: the 240 limit selects or omits the entire sentence`, OPTIONS, () => {
-    const first = 'S'.repeat(length - 1) + '.'
-    const description = longDescription(first)
+  test(`a ${length}-character paragraph is omitted without falling back to a shorter piece`, OPTIONS, () => {
+    const description = 'S'.repeat(length) + '\n\nLater metadata genericsecondparagraph.'
     const actual = row(`opaque_sentence_${length}`, description)
     const { shown, catalog } = render([actual])
-    assert.deepEqual(shown, length <= 240 ? [{ name: actual.name, purpose: first }] : [])
+    assert.deepEqual(shown, [])
     assert.equal(catalog.get(actual.name).description, description)
     assert.ok(searchCatalog(catalog, 'genericsecondparagraph', 10, true).some(match => match.name === actual.name))
   })
@@ -146,14 +152,14 @@ test('a 160-character short paragraph needs no sentence marker and is never shor
   assert.deepEqual(shown, [{ name: 'opaque_short_160', purpose: first }])
 })
 
-test('a long unfinished first paragraph is not promoted to a complete sentence just because input ended', OPTIONS, () => {
+test('a long unfinished first paragraph is omitted just like any other over-budget paragraph', OPTIONS, () => {
   const unfinished = 'Read current metadata ' + 'detail '.repeat(24) + 'without a terminator'
   assert.ok(unfinished.length > 160 && unfinished.length <= 240)
   const { shown } = render([row('opaque_incomplete', unfinished)])
-  assert.deepEqual(shown, [], 'Intl end-of-input alone is not a real sentence terminator')
+  assert.deepEqual(shown, [])
 })
 
-test('an overlong first sentence cannot be replaced by a later short sentence or a character prefix', OPTIONS, () => {
+test('an overlong paragraph cannot be replaced by a later short paragraph or a character prefix', OPTIONS, () => {
   const first = 'Inspect ' + 'complete-details '.repeat(20) + 'before proceeding.'
   assert.ok(first.length > 240)
   const actual = row('opaque_no_later_pick', first + ' Read a concise second sentence.\n\nFull indexed capability nofirstsentenceword.')
@@ -176,10 +182,11 @@ test('the first nonempty paragraph is selected before CRLF and display-whitespac
   assert.deepEqual(render([row('opaque_leading_blank', description)]).shown, [{ name: 'opaque_leading_blank', purpose: normalize(rawFirst) }])
 })
 
-test('arbitrary MCP owners retain presence-based instruction deduplication and owner/global example limits for long sources', OPTIONS, () => {
+test('arbitrary MCP owners retain fitting-summary deduplication and owner/global example limits', OPTIONS, () => {
   const first = 'Read current external metadata.'
   const owners = ['publisher_0', 'publisher_1', 'publisher_2', 'publisher_3']
-  const rows = owners.flatMap(owner => Array.from({ length: 4 }, (_, index) => row(`mcp__${owner}__p${index}`, longDescription(first), owner)))
+  const description = first + '\n\n' + TAIL.repeat(8)
+  const rows = owners.flatMap(owner => Array.from({ length: 4 }, (_, index) => row(`mcp__${owner}__p${index}`, description, owner)))
   const seen = []
   const { shown, catalog } = render(rows, owner => {
     seen.push(owner)
@@ -199,7 +206,7 @@ for (const size of [1, 30, 300]) {
     const rows = Array.from({ length: size }, (_, index) => {
       const name = `opaque_resource_${String(index).padStart(3, '0')}`
       const word = `indexedcapability${String(index).padStart(6, '0')}`
-      return { ...row(name, first + TAIL.repeat(8) + `\n\nFull private indexed capability ${word}.`), word }
+      return { ...row(name, `${first}\n\n${TAIL.repeat(8)}Full private indexed capability ${word}.`), word }
     })
     const { shown, catalog } = render(rows)
     assert.equal(catalog.size, size)
@@ -219,9 +226,9 @@ for (const size of [1, 30, 300]) {
   })
 }
 
-test('a same-name image override and an unknown alias both quote the actual current long image description', OPTIONS, () => {
+test('a same-name image override and an unknown alias both quote the actual current short image description', OPTIONS, () => {
   const first = 'Replace one pixel in the current demonstration image.'
-  const description = longDescription(first)
+  const description = first + '\n\n' + TAIL.repeat(8)
   for (const name of ['edit', 'unknown_image_action']) {
     const { cues, shown } = render([row(name, description)])
     assert.deepEqual(shown, [{ name, purpose: first }])
@@ -229,9 +236,9 @@ test('a same-name image override and an unknown alias both quote the actual curr
   }
 })
 
-test('whole-entry budget counts escaped long-sentence output while preserving all literal source characters', OPTIONS, () => {
+test('whole-entry budget counts escaped paragraph output while preserving all literal source characters', OPTIONS, () => {
   const first = 'Inspect a \\ "quoted" record with {{unbound}} ${USD} $$ 中文🚀.'
-  const rows = Array.from({ length: 30 }, (_, index) => row(`opaque_literal_${index}`, longDescription(first)))
+  const rows = Array.from({ length: 30 }, (_, index) => row(`opaque_literal_${index}`, first + '\n\n' + TAIL.repeat(8)))
   const { shown, catalog } = render(rows)
   assert.ok(shown.length > 0 && shown.length < rows.length)
   assert.ok(shown.every(entry => entry.purpose === first))

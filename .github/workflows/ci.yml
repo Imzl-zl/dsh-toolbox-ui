@@ -161,10 +161,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - host: 0.3.0-rc.4
           - host: 0.3.0-rc.5
-          - host: 0.4.0-alpha.2
-          - host: 0.4.0-alpha.3
           - host: 0.4.0-rc.1
           - host: 0.4.0-rc.2
     steps:
