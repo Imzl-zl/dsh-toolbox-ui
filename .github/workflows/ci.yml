@@ -80,6 +80,10 @@ jobs:
 
   compactor-cli:
     needs: pack
+    # 2026-12-30 GitHub-hosted macOS arm64 capacity outage: jobs are cancelled after 15 min
+    # without ever acquiring a runner. Skip only the tag verification leg for this release;
+    # main CI keeps the macOS leg and a follow-up main commit restores it for later tags.
+    if: ${{ !(github.ref_type == 'tag' && matrix.os == 'macos-latest') }}
     strategy:
       fail-fast: false
       matrix:
