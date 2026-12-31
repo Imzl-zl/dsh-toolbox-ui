@@ -1594,6 +1594,49 @@ test('0.3 SDK 缓存：split-unsupported 回退单段路径稳态零渲染且不
   }
 })
 
+test('旧版单段 SDK 回退缓存按发现版本失效，不依赖当前测试宿主的代次', async () => {
+  const legacyRender = (list) => list.map((entry) => `legacy:${entry.name}`).join('\n')
+  const loaderModule = {
+    ...rendererModule,
+    renderToolsSdk: (list, format) => {
+      if (list.length === 1 && list[0]?.name === 'mcp__jshook__tool_3') {
+        return '# unsupported single tool fragment'
+      }
+      return legacyRender(list, format)
+    },
+  }
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: DEFER_CONFIG,
+    ptcRuntime: PTC_RUNTIME,
+    loaderModule,
+  })
+  try {
+    const allSchemas = fixture.visibleSchemas()
+      .filter((entry) => entry.name !== 'run_code')
+      .map(stripOutput)
+    const assembly = {
+      tools: [{ name: 'run_code' }],
+      sections: [
+        { name: 'tools:sdk', text: legacyRender(allSchemas), interpolate: false },
+        { name: 'persona', text: 'x' },
+      ],
+    }
+    const search = fixture.registered.get('tool_search')
+    await search.execute({ query: 'select:mcp__jshook__tool_3' }, { agent: fixture.agent })
+    const first = await assemble(fixture, assembly)
+    assert.ok(sdkTextOf(first).includes('legacy:mcp__jshook__tool_3'))
+    assert.equal(sdkTextOf(first).includes('legacy:mcp__jshook__tool_4'), false)
+
+    await search.execute({ query: 'select:mcp__jshook__tool_4' }, { agent: fixture.agent })
+    const grown = await assemble(fixture, assembly)
+    assert.ok(sdkTextOf(grown).includes('legacy:mcp__jshook__tool_4'),
+      '旧版单段回退缓存必须在发现集合变化后失效')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
 // ── S8：明确报错（B13）/ 签名（C1）/ 投影恢复（C4）──
 
 /** 严格照 `ctx.sessionProjections` 的契约造假：register 的单元在**每条已提交事件**上跑 apply。 */
