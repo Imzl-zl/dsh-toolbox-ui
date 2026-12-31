@@ -1,5 +1,18 @@
 # 当前交接
 
+## v2.5.0 已发布（2026-12-31）
+
+**v2.5.0 已发布**到 npm（`latest`，带 provenance）与 [GitHub Releases](https://github.com/Imzl-zl/dsh-toolbox-ui/releases/tag/v2.5.0)。本版为 ToolSearch 加入按需弹性保护与按需别名索引，并把发现状态、调用放行、成功使用证据和分步承诺拆成明确事件。
+
+- 发布 tag `v2.5.0` 指向提交 `25446b8`（tag 对象 `7316d73`）；release 流水线 [52892251228](https://github.com/Imzl-zl/dsh-toolbox-ui/actions/runs/52892251228) 第 3 次尝试成功。第 1 次已完成 npm 发布但 GitHub Release API 返回瞬时 `HTTP 500`；第 2 次在 npm 仍显示 staged 时返回 `E409`；待 `2.5.0` 可查询后第 3 次核对 SRI、跳过重复发布并成功创建 GitHub Release。npm 版本 integrity 为 `sha512-8gpkOt0zZNrJzmQM6GRzkkRXB8eq6WjP0xhGOXPRH+sy0FDy6hgJ0Ulm/C0IT/cqxKWaSlkQh/u447TK5hC3MA==`。
+- 本地全量 `npm test`：**1829/1829**。同一本地候选 `dsh-toolbox-ui-2.5.0.tgz`（SHA-256 `32633c7d417d66febb843a96a4739226affe877551211013f9b4b854338d9e06`）完成三版隔离宿主矩阵：`0.3.0-rc.5` **1828 pass + 1 宿主能力 skip**，`0.4.0-rc.1` / `0.4.0-rc.2` 各 **1829/1829**，全部 0 fail。
+- Tag CI 只打包一次并使用 Linux 制品（SHA-256 `a93ed4fa8d9ff114d47f4037a83401c2a88acb45ab5080baec0ceb166c05818c`）完成全量测试、三版宿主矩阵和 Ubuntu/macOS/Windows 真实 CLI；`contract:check`、`client:check`、`wasm:check` 与 `git diff --check` 通过。
+- 发现状态：基础 LRU、守卫放行、成功使用证据、搜索承诺、额外保护分别建模；保护项重入基础集合以 `activeChanged` 触发声明同步；同一步并行搜索按承诺并集保留；保护候选先核验当前受管身份再按最近成功使用排序；完整目录不可读时统一查询基础/保护活跃身份。
+- 恢复了一个在 `0.3.0-rc.5` 矩阵才暴露的代码层接口缺口：呈现快照收窄时漏掉 `version`，导致旧宿主单段 SDK 回退缓存不失效。修复由发现模块提供完整 `{discovered, version}` 呈现快照，并新增不依赖测试宿主代次的回归；不是旧宿主补丁或缓存兜底。
+- 设置与界面：预览和保存共用解析；空值按宿主默认预览但不落盘，显式 `0` 与非法值一致；范围由宿主 RPC 元数据提供；问号不再进入 `label`，输入通过显式 `for/id` 关联，提示框避让视口底部并跟随滚动/缩放。
+- 索引性能：768 工具、935 查询、6 轮基线与候选交错测量中，逐字公开名中位/P95 为 `0.854/1.972ms → 0.00081/0.00386ms`；别名 P95 `2.618 → 2.145ms`；关键词中位 `1.362 → 1.366ms`（约 `+0.33%`），未见稳定回退。
+- 验证边界：真实 Native/PTC 调用链覆盖直接复用、并行搜索、保护项重入、目录资格变化和设置读写；未执行付费模型独立任务对照，因此发布说明只承诺行为与确定性调用结果，不承诺账单或总任务成本下降。
+
 ## v2.4.3 已发布（2026-12-30）
 
 **v2.4.3 已发布**到 npm（`latest`，带 provenance）与 GitHub Releases；现行契约见[设计](docs/mcp-tool-search-design.md)，本轮细节见[修复记录](docs/agents/toolsearch-plan.md)。
