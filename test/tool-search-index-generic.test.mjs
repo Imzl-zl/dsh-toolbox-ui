@@ -297,6 +297,22 @@ const syntheticInventory = (size) => Array.from({ length: size }, (_, index) => 
   parameters: { properties: { portId: { title: 'ordinal', enum: [`state${index % 3}`] } } },
 }))
 
+test('select: literal public names skip alias scans and a mixed batch builds the index once', () => {
+  const tools = [{ name: 'mcp__alpha__read' }, { name: 'mcp__beta__read' }]
+  const catalog = buildCatalog(tools)
+  const ownerOf = new Map([[tools[0].name, 'alpha'], [tools[1].name, 'beta']])
+  const values = catalog.values.bind(catalog)
+  let scans = 0
+  catalog.values = () => { scans += 1; return values() }
+  const search = (query) => searchCatalog(catalog, query, 1, false, { ownerOf })
+  assert.deepEqual(names(search('select:mcp__beta__read,mcp__alpha__read')), [tools[1].name, tools[0].name])
+  assert.equal(scans, 0)
+  const mixed = search('select:mcp__beta__read,read,alpha.read,missing')
+  assert.deepEqual(names(mixed), [tools[1].name, tools[0].name, 'missing'])
+  assert.equal(mixed[2].found, false)
+  assert.equal(scans, 1)
+})
+
 test('generic lifecycle: repeated queries never reread document token streams', { timeout: 60000 }, () => {
   const catalog = buildCatalog(syntheticInventory(20))
   let tokenReads = 0
