@@ -2297,6 +2297,139 @@ test('弹性保护：重装只恢复基础集合，额外保护不借恢复延�
   }
 })
 
+test('弹性保护：保护项重新进入基础集合且换出其他工具时，必须通知重新同步', async () => {
+  let commits = 0
+  const fixture = createFixture({
+    schemas: RETENTION_SCHEMAS,
+    config: {
+      ...RETENTION_CONFIG,
+      maxResults: 1,
+      maxDiscovered: 2,
+      onDiscoveryCommitted: () => { commits += 1 },
+    },
+  })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const [a1, a2, b1] = [
+      retentionNames('a', 2)[0],
+      retentionNames('a', 2)[1],
+      retentionNames('b', 1)[0],
+    ]
+    await search.execute({ query: `select:${a1},${a2}` }, { agent: fixture.agent })
+    successfulUse(fixture, a1)
+    await search.execute({ query: `select:${b1}` }, { agent: fixture.agent })
+    assert.equal(fixture.guards[0]({ name: a1, agent: fixture.agent }), undefined)
+
+    commits = 0
+    const reentered = await search.execute({ query: `select:${a1}` }, { agent: fixture.agent })
+    assert.deepEqual(reentered.discoveredTools, [], '保护项重入基础集合不算新发现')
+    assert.equal(commits, 1, '活跃集合变化必须触发重新同步，不能只看新增名单')
+    assert.equal(fixture.visible(a1), true)
+    assert.equal(fixture.visible(a2), false, '被换出基础集合的 a2 不能继续声明为可用')
+    assert.equal(fixture.visible(b1), true)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('额外保护关闭：失败调用仍按守卫放行刷新基础 LRU，与 v2.4.3 淘汰顺序一致', async () => {
+  const fixture = createFixture({
+    schemas: RETENTION_SCHEMAS,
+    config: { ...RETENTION_CONFIG, maxResults: 1, maxDiscovered: 2, extraProtection: 0 },
+  })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const a1 = retentionNames('a', 2)[0]
+    const a2 = retentionNames('a', 2)[1]
+    const b1 = retentionNames('b', 1)[0]
+    await search.execute({ query: `select:${a1},${a2}` }, { agent: fixture.agent })
+    const failed = { name: a2, agent: fixture.agent }
+    assert.equal(fixture.guards[0](failed), undefined)
+    fixture.emit('tools/result', failed, { isError: true, content: [], meta: {} })
+    await search.execute({ query: `select:${b1}` }, { agent: fixture.agent })
+
+    assert.match(fixture.guards[0]({ name: a2, agent: fixture.agent }) ?? '', /is deferred/)
+    assert.equal(fixture.guards[0]({ name: a1, agent: fixture.agent }), undefined)
+    assert.equal(fixture.guards[0]({ name: b1, agent: fixture.agent }), undefined)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('同一步并行搜索各自交付的工具在下一步执行前全部可用', async () => {
+  const fixture = createFixture({
+    schemas: RETENTION_SCHEMAS,
+    config: { ...RETENTION_CONFIG, maxResults: 1, maxDiscovered: 2, extraProtection: 0 },
+  })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const step = { declarations: [fixture.registered.get('tool_search')] }
+    const a1 = retentionNames('a', 2)[0]
+    const a2 = retentionNames('a', 2)[1]
+    const b1 = retentionNames('b', 1)[0]
+    await search.execute({ query: `select:${a1},${a2}` }, { agent: fixture.agent, toolStep: step })
+    await search.execute({ query: `select:${b1}` }, { agent: fixture.agent, toolStep: step })
+
+    for (const name of [a1, a2, b1]) {
+      assert.equal(fixture.guards[0]({ name, agent: fixture.agent }), undefined,
+        `${name} 已在同一步交付，执行前不得被另一次并行搜索淘汰`)
+    }
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('完整视图暂时不可读时，可证明身份的额外保护项仍由同一守卫规则放行', async () => {
+  const fixture = createFixture({
+    schemas: RETENTION_SCHEMAS,
+    config: { ...RETENTION_CONFIG, maxResults: 1, maxDiscovered: 2, extraProtection: 1 },
+  })
+  const disposeProtectedDefinition = fixture.ctx.tools.register(toDefinition(RETENTION_SCHEMAS[0]))
+  try {
+    const search = fixture.registered.get('tool_search')
+    const a = retentionNames('a', 2)
+    const b1 = retentionNames('b', 1)[0]
+    await search.execute({ query: `select:${a.join(',')}` }, { agent: fixture.agent })
+    successfulUse(fixture, a[0])
+    await search.execute({ query: `select:${b1}` }, { agent: fixture.agent })
+    assert.equal(fixture.guards[0]({ name: a[0], agent: fixture.agent }), undefined)
+
+    fixture.setFailSchemas(true)
+    assert.equal(fixture.guards[0]({ name: a[0], agent: fixture.agent }), undefined,
+      '完整目录不可读但按名字读取仍能证明身份时，保护项不能被降级守卫误拒')
+  } finally {
+    disposeProtectedDefinition()
+    fixture.cleanup()
+  }
+})
+
+test('弹性保护：失去当前目录资格的较新使用项不得挤掉仍然有效的保护项', async () => {
+  const fixture = createFixture({
+    schemas: RETENTION_SCHEMAS,
+    config: { ...RETENTION_CONFIG, maxResults: 1, maxDiscovered: 2, extraProtection: 1 },
+  })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const [a1, a2] = retentionNames('a', 2)
+    const b1 = retentionNames('b', 1)[0]
+    const c1 = retentionNames('c', 1)[0]
+    await search.execute({ query: `select:${a1},${a2}` }, { agent: fixture.agent })
+    successfulUse(fixture, a1)
+    await search.execute({ query: `select:${c1}` }, { agent: fixture.agent })
+    successfulUse(fixture, a2)
+    assert.equal(fixture.guards[0]({ name: a1, agent: fixture.agent }), undefined)
+
+    fixture.setSchemas(RETENTION_SCHEMAS.filter((schema) => schema.name !== a2))
+    fixture.handlers.get('tools/change')()
+    await search.execute({ query: `select:${b1}` }, { agent: fixture.agent })
+
+    assert.equal(fixture.guards[0]({ name: a1, agent: fixture.agent }), undefined,
+      'a2 已失去当前资格，较新的使用时间不能让它占据唯一的保护名额')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
 test('混合批次：本批返回的已发现工具不得被本次淘汰（守卫不得反口）', async () => {
   // 复现过的缺陷：cap=2，先加载 tool_0、tool_1；再 select:tool_0,tool_2 → tool_2 是新发现，
   // 触发淘汰，而旧实现只把「本批新增数」当保护下限，于是最旧的 tool_0 被当场淘汰。

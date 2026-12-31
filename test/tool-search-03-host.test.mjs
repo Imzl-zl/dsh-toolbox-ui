@@ -1303,6 +1303,174 @@ test('0.3 Native：成功调用后的弹性保护跨容量淘汰保留，并行�
   )
 })
 
+test('0.3 Native：同一步并行搜索交付的工具在下一请求全部声明且可直接调用', { skip: legSkipReason('0.3', SKIP_03_PRESENTATION) }, async (t) => {
+  const ctx = await compose()
+  const scopes = []
+  const connection = await connectFixture(ctx, scopes, 'parallel-search-native', { multi: true })
+  const adapter = new MockAdapter([
+    multiToolCallResponse([
+      { id: 'search-two', name: 'tool_search', args: { query: 'select:mcp__catalog__echo,mcp__catalog__alpha' } },
+      { id: 'search-third', name: 'tool_search', args: { query: 'select:mcp__catalog__beta' } },
+    ]),
+    multiToolCallResponse([
+      { id: 'call-echo', name: 'mcp__catalog__echo', args: { text: 'e-1' } },
+      { id: 'call-alpha', name: 'mcp__catalog__alpha', args: { text: 'a-1' } },
+      { id: 'call-beta', name: 'mcp__catalog__beta', args: { text: 'b-1' } },
+    ]),
+    textResponse('done'),
+  ])
+  const agent = await makeAgent(ctx, 'parallel-search-native', adapter)
+  const projected = new Map()
+  const project = () => {
+    for (const definition of connection.definitions()) {
+      const name = definition.name
+      const visible = runtime.isVisibleFor(agent, name)
+      const existing = projected.get(name)
+      if (visible && existing === undefined) projected.set(name, agent.ctx.tools.register(definition))
+      if (!visible && existing !== undefined) { existing(); projected.delete(name) }
+    }
+  }
+  const runtime = installToolSearchRuntime(ctx, {
+    deferServers: () => ['catalog'],
+    serverNames: () => ['catalog'],
+    candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
+    onDiscoveryCommitted: () => project(),
+    maxResults: 1,
+    maxDiscovered: 2,
+  })
+  t.after(async () => {
+    await runtime()
+    await connection.fiber.dispose()
+    for (const scope of scopes) await scope.dispose()
+    await disposeHost(ctx)
+    await rm(connection.dir, { recursive: true, force: true })
+  })
+  await runtime.ready
+  project()
+
+  await send(agent, 'search two batches in parallel and then call all tools')
+  const events = await readSessionEvents(agent)
+  const results = events.filter((event) => event.type === 'tool/result').map((event) => event.data)
+  for (const callId of ['call-echo', 'call-alpha', 'call-beta']) {
+    const result = results.find((entry) => entry.message?.toolCallId === callId)
+    assert.notEqual(result?.message?.isError, true, `${callId} 必须真实调用成功：${JSON.stringify(result)}`)
+  }
+  const nextTools = adapter.requests[1]?.tools.map((tool) => tool.name) ?? []
+  for (const name of ['mcp__catalog__echo', 'mcp__catalog__alpha', 'mcp__catalog__beta']) {
+    assert.ok(nextTools.includes(name), `${name} 在同一步搜索中已交付，下一请求必须声明`)
+  }
+})
+
+test('0.3 Native：保护项重新进入基础集合后，下一请求声明与守卫保持同步', { skip: legSkipReason('0.3', SKIP_03_PRESENTATION) }, async (t) => {
+  const ctx = await compose()
+  const scopes = []
+  const connection = await connectFixture(ctx, scopes, 'reenter-native', { multi: true })
+  const adapter = new MockAdapter([
+    toolCallResponse('search-echo', 'tool_search', { query: 'select:mcp__catalog__echo' }),
+    toolCallResponse('call-echo', 'mcp__catalog__echo', { text: 'e-1' }),
+    toolCallResponse('search-alpha', 'tool_search', { query: 'select:mcp__catalog__alpha' }),
+    toolCallResponse('search-beta', 'tool_search', { query: 'select:mcp__catalog__beta' }),
+    toolCallResponse('search-echo-again', 'tool_search', { query: 'select:mcp__catalog__echo' }),
+    textResponse('done'),
+  ])
+  const agent = await makeAgent(ctx, 'reenter-native', adapter)
+  const projected = new Map()
+  const project = () => {
+    for (const definition of connection.definitions()) {
+      const name = definition.name
+      const visible = runtime.isVisibleFor(agent, name)
+      const existing = projected.get(name)
+      if (visible && existing === undefined) projected.set(name, agent.ctx.tools.register(definition))
+      if (!visible && existing !== undefined) { existing(); projected.delete(name) }
+    }
+  }
+  const runtime = installToolSearchRuntime(ctx, {
+    deferServers: () => ['catalog'],
+    serverNames: () => ['catalog'],
+    candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
+    onDiscoveryCommitted: () => project(),
+    maxResults: 1,
+    maxDiscovered: 2,
+    extraProtection: 1,
+  })
+  t.after(async () => {
+    await runtime()
+    await connection.fiber.dispose()
+    for (const scope of scopes) await scope.dispose()
+    await disposeHost(ctx)
+    await rm(connection.dir, { recursive: true, force: true })
+  })
+  await runtime.ready
+  project()
+
+  await send(agent, 'reuse a protected tool after capacity pressure')
+  const nextTools = adapter.requests.at(-1)?.tools.map((tool) => tool.name) ?? []
+  assert.ok(nextTools.includes('mcp__catalog__echo'))
+  assert.ok(nextTools.includes('mcp__catalog__beta'))
+  assert.equal(nextTools.includes('mcp__catalog__alpha'), false,
+    '保护项重入换出的 alpha 必须从下一请求声明中移除，不能留给模型一个会被守卫拒绝的工具')
+})
+
+test('0.3 PTC：同程序并行搜索交付的工具在后续程序中全部可调用', { skip: legSkipReason('0.3', SKIP_03_PRESENTATION) }, async (t) => {
+  const ctx = await compose({ ptc: true })
+  const scopes = []
+  const connection = await connectFixture(ctx, scopes, 'parallel-search-ptc', { multi: true })
+  const parallelSearch = [
+    'const searches = await Promise.all([',
+    "  tools.tool_search({ query: 'select:mcp__catalog__echo,mcp__catalog__alpha' }),",
+    "  tools.tool_search({ query: 'select:mcp__catalog__beta' }),",
+    '])',
+    'return searches',
+  ].join('\n')
+  const callAll = [
+    'const results = await Promise.all([',
+    "  tools.mcp__catalog__echo({ text: 'e-1' }),",
+    "  tools.mcp__catalog__alpha({ text: 'a-1' }),",
+    "  tools.mcp__catalog__beta({ text: 'b-1' }),",
+    '])',
+    'return results',
+  ].join('\n')
+  const adapter = new MockAdapter([
+    toolCallResponse('search-parallel', 'run_code', { code: parallelSearch, description: 'Search two batches in parallel' }),
+    toolCallResponse('call-all', 'run_code', { code: callAll, description: 'Call every delivered tool' }),
+    textResponse('done'),
+  ])
+  const agent = await makeAgent(ctx, 'parallel-search-ptc', adapter)
+  const unbindConnectionTools = bindConnectionTools(agent, connection)
+  const runtime = installToolSearchRuntime(ctx, {
+    deferServers: () => ['catalog'],
+    serverNames: () => ['catalog'],
+    candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
+    maxResults: 1,
+    maxDiscovered: 2,
+    extraProtection: 0,
+  })
+  t.after(async () => {
+    await runtime()
+    unbindConnectionTools()
+    await connection.fiber.dispose()
+    for (const scope of scopes) await scope.dispose()
+    await disposeHost(ctx)
+    await rm(connection.dir, { recursive: true, force: true })
+  })
+  await runtime.ready
+
+  await send(agent, 'search in parallel then call all tools')
+  const events = await readSessionEvents(agent)
+  const dispatches = events.filter((event) => event.type === 'tool/ptc-dispatch')
+  assert.equal(dispatches.filter((event) => event.data?.name === 'tool_search').length, 2)
+  for (const [name, marker] of [
+    ['mcp__catalog__echo', 'e-1'],
+    ['mcp__catalog__alpha', 'a-1'],
+    ['mcp__catalog__beta', 'b-1'],
+  ]) {
+    const call = dispatches.find((event) => event.data?.name === name)
+    assert.ok(call, `${name} 必须经真实 PTC 嵌套派发`)
+    assert.notEqual(call.data.isError, true, `${name} 已在并行搜索中交付，不得在执行前失效`)
+    assert.ok(JSON.stringify(call.data.content).includes(`parallel-search-ptc:${marker}`))
+  }
+})
+
 test('0.3 PTC：同程序并行复用受弹性保护，嵌套成功结果留下使用证据', { skip: legSkipReason('0.3', SKIP_03_PRESENTATION) }, async (t) => {
   const ctx = await compose({ ptc: true })
   const scopes = []

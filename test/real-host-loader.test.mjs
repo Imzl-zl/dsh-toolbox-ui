@@ -431,6 +431,12 @@ test('real loader host: 面板改延迟参数 → 写进 plugin patch 并当场�
     const initial = await host.manager.toolSearchSettings()
     assert.deepEqual(initial.settings, DEFAULT_SETTINGS)
     assert.deepEqual(initial.defaults, DEFAULT_SETTINGS)
+    assert.deepEqual(initial.limits, {
+      maxResults: { min: 1 },
+      maxCatalogChars: { min: 1 },
+      maxDiscovered: { min: 1 },
+      extraProtection: { min: 0, max: 4 },
+    }, '面板的输入范围必须随设置一起由宿主元数据提供')
     assert.match(registered().parameters.properties.max_results.description, new RegExp(`\\(1-${DEFAULTS.maxResults}\\)`))
 
     // 2) 写：三个都改，落盘是稀疏的（都≠默认，所以三个都写）。

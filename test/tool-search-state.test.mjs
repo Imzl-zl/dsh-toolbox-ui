@@ -4,6 +4,7 @@ import { z } from 'zod'
 import {
   PROJECTION_KEY,
   activeEntries,
+  admitCall,
   createState,
   discover,
   discoveryProjection,
@@ -11,9 +12,9 @@ import {
   foldEvent,
   projectionBound,
   promise,
+  recordSuccessfulUse,
   seed,
   sizeOf,
-  touch,
   versionOf,
 } from '../lib/tool-search-state.js'
 import * as stateModule from '../lib/tool-search-state.js'
@@ -23,6 +24,10 @@ import * as stateModule from '../lib/tool-search-state.js'
 // 是"最多踢一半"这条上限唯一真正生效的场景，所以它必须被钉住。
 
 const names = (prefix, count) => Array.from({ length: count }, (_, index) => `${prefix}${index}`)
+const used = (state, name, identity) => {
+  assert.equal(admitCall(state, name, identity), true)
+  assert.equal(recordSuccessfulUse(state, name, identity), true)
+}
 
 test('discover: 新名字按顺序播种 tick，重复发现不改 tick', () => {
   const state = createState()
@@ -36,16 +41,16 @@ test('discover: 新名字按顺序播种 tick，重复发现不改 tick', () => 
   assert.equal(sizeOf(state), 4)
 })
 
-test('touch: 只刷新已发现的，未发现的不被顺手加进去', () => {
+test('admitCall: 只刷新已发现的，未发现的不被顺手加进去', () => {
   const state = createState()
   discover(state, ['a', 'b', 'c'])
   const before = versionOf(state)
-  touch(state, 'a')
-  touch(state, 'ghost')
-  assert.equal(sizeOf(state), 3, 'touch 不得扩大发现集')
-  assert.equal(versionOf(state), before, 'touch 不改成员，目录文本缓存键不该失效')
-  // a 原本最旧；被 touch 之后 evict(2) 必须踢 b 而不是 a。
-  assert.deepEqual(evict(state, 2), ['b'], '被 touch 过的名字必须活过淘汰')
+  admitCall(state, 'a')
+  admitCall(state, 'ghost')
+  assert.equal(sizeOf(state), 3, 'admitCall 不得扩大发现集')
+  assert.equal(versionOf(state), before, 'admitCall 不改成员，目录文本缓存键不该失效')
+  // a 原本最旧；被守卫放行之后 evict(2) 必须踢 b 而不是 a。
+  assert.deepEqual(evict(state, 2), ['b'], '被 admitCall 过的名字必须活过淘汰')
   assert.deepEqual([...state.discovered.keys()].sort(), ['a', 'c'])
 })
 
@@ -81,8 +86,8 @@ test('evict: 刚发现的一批永远排在最新端（B8 播种的验收）', (
   // 过去用过几次的旧工具还新（这才是"发现即播种"与"按插入序排队"的区别）。
   const state = createState()
   discover(state, names('old', 12))
-  touch(state, 'old0')
-  touch(state, 'old1')
+  admitCall(state, 'old0')
+  admitCall(state, 'old1')
   const batch = names('batch', 8)
   discover(state, batch)
   assert.equal(sizeOf(state), 20, '正好等于上限，不该淘汰')
@@ -109,8 +114,8 @@ test('弹性保护：只为因容量淘汰的已用项占用额外名额，无�
   const state = createState()
   discover(state, ['a', 'b', 'c'])
   assert.equal(sizeOf(state), 3, '没有容量压力时不得预占额外名额')
-  touch(state, 'a')
-  touch(state, 'b')
+  used(state, 'a')
+  used(state, 'b')
   discover(state, ['d'])
   assert.deepEqual(evict(state, 2, 2), ['c', 'a'])
   assert.deepEqual([...state.discovered.keys()].sort(), ['b', 'd'])
@@ -122,8 +127,8 @@ test('弹性保护：只为因容量淘汰的已用项占用额外名额，无�
 test('弹性保护：名额满时按最近成功使用替换，未用项和更早保护项退出', () => {
   const state = createState()
   discover(state, ['a', 'b', 'c'])
-  touch(state, 'a')
-  touch(state, 'b')
+  used(state, 'a')
+  used(state, 'b')
   discover(state, ['d'])
   assert.deepEqual(evict(state, 2, 1), ['c', 'a'])
   assert.deepEqual([...state.protected.keys()], ['a'])
@@ -137,9 +142,9 @@ test('弹性保护：名额满时按最近成功使用替换，未用项和更�
 test('弹性保护：0 关闭，重搜回到基础集合会释放名额，换身份不继承使用证据', () => {
   const off = createState()
   discover(off, ['a', 'b', 'c'])
-  touch(off, 'a')
-  touch(off, 'b')
-  touch(off, 'c')
+  used(off, 'a')
+  used(off, 'b')
+  used(off, 'c')
   discover(off, ['d'])
   evict(off, 2, 0)
   assert.equal(activeEntries(off).some((entry) => entry.name === 'a'), false)
@@ -147,7 +152,7 @@ test('弹性保护：0 关闭，重搜回到基础集合会释放名额，换身
   const state = createState()
   const identityEntries = (names) => names.map((name) => ({ name, identity: `identity:${name}` }))
   discover(state, identityEntries(['a', 'b', 'c']))
-  touch(state, 'a')
+  used(state, 'a', 'identity:a')
   discover(state, identityEntries(['d']))
   evict(state, 2, 1)
   assert.deepEqual(discover(state, identityEntries(['a'])), [], '回到基础不算新发现')
@@ -156,12 +161,79 @@ test('弹性保护：0 关闭，重搜回到基础集合会释放名额，换身
 
   const replaced = createState()
   discover(replaced, identityEntries(['a', 'b', 'c']))
-  touch(replaced, 'a')
+  used(replaced, 'a', 'identity:a')
   discover(replaced, identityEntries(['d']))
   evict(replaced, 2, 1)
   discover(replaced, [{ name: 'a', identity: 'identity:new' }])
   assert.equal(replaced.protected.has('a'), false)
   assert.equal(replaced.discovered.get('a').lastUsed, undefined, '同名新契约不得继承旧调用证据')
+})
+
+test('守卫放行刷新基础 LRU 并兑现承诺；成功结果只记录使用证据，不清除后续新承诺', () => {
+  const state = createState()
+  const entries = [
+    { name: 'a', identity: 'identity:a' },
+    { name: 'b', identity: 'identity:b' },
+  ]
+  discover(state, entries)
+  promise(state, entries, 20)
+
+  assert.equal(admitCall(state, 'a', 'identity:a'), true)
+  assert.equal(state.promised.has('a'), false, '守卫放行兑现第一次搜索承诺')
+  promise(state, [{ name: 'a', identity: 'identity:a' }], 20)
+  const baseTick = state.discovered.get('a').tick
+  assert.equal(state.promised.has('a'), true, '再次搜索建立新承诺')
+
+  assert.equal(recordSuccessfulUse(state, 'a', 'identity:a'), true)
+  assert.equal(state.promised.has('a'), true, '旧调用成功不得清掉后来建立的新承诺')
+  assert.equal(state.discovered.get('a').tick, baseTick, '成功结果不得再次刷新基础 LRU')
+  assert.ok(state.discovered.get('a').lastUsed > baseTick, '成功结果留下近期使用证据')
+})
+
+test('额外保护关闭时，失败调用仍按守卫放行刷新基础 LRU，保持原淘汰顺序', () => {
+  const state = createState()
+  discover(state, ['a', 'b'])
+  promise(state, ['a', 'b'], 2)
+  admitCall(state, 'b')
+  discover(state, ['c'])
+  promise(state, ['c'], 2)
+
+  assert.deepEqual(evict(state, 2, 0), ['b'])
+  assert.deepEqual([...state.discovered.keys()].sort(), ['a', 'c'])
+})
+
+test('额外保护先核验当前受管身份，再按最近成功使用排序', () => {
+  const state = createState()
+  const entries = (names) => names.map((name) => ({ name, identity: `identity:${name}` }))
+  discover(state, entries(['a', 'b']))
+  promise(state, entries(['a', 'b']), 2)
+  used(state, 'a', 'identity:a')
+  discover(state, entries(['c']))
+  promise(state, entries(['c']), 2)
+  assert.deepEqual(evict(state, 2, 1, new Map(entries(['a', 'b', 'c']).map((entry) => [entry.name, entry.identity]))), ['a'])
+
+  used(state, 'b', 'identity:b')
+  discover(state, entries(['d']))
+  promise(state, entries(['d']), 2)
+  const admitted = new Map(entries(['a', 'c', 'd']).map((entry) => [entry.name, entry.identity]))
+  evict(state, 2, 1, admitted)
+
+  assert.deepEqual([...state.protected.keys()], ['a'], '已失去资格的较新 b 不得挤掉仍有效的 a')
+  assert.equal(stateModule.hasActiveIdentity(state, 'a', 'identity:a'), true)
+  assert.equal(stateModule.hasActiveIdentity(state, 'a', 'identity:wrong'), false)
+})
+
+test('同一步内多次搜索的承诺取并集，不因单批上限互相淘汰', () => {
+  const state = createState()
+  const step = { declarations: [] }
+  discover(state, ['a', 'b'])
+  promise(state, ['a', 'b'], 2, step)
+  discover(state, ['c'])
+  promise(state, ['c'], 2, step)
+  evict(state, 2, 0)
+
+  assert.deepEqual([...state.promised.keys()].sort(), ['a', 'b', 'c'])
+  assert.deepEqual([...state.discovered.keys()].sort(), ['a', 'b', 'c'])
 })
 
 test('seed: 按发现顺序播种，最旧的先被淘汰', () => {
@@ -176,7 +248,7 @@ test('seed: 按发现顺序播种，最旧的先被淘汰', () => {
   assert.deepEqual([...state.discovered.keys()].sort(), ['new', 'z'])
 })
 
-test('versionOf: 只有成员变化才前进（touch 不算）', () => {
+test('versionOf: 只有成员变化才前进（守卫放行不算）', () => {
   const state = createState()
   const v0 = versionOf(state)
   discover(state, ['a'])
@@ -184,8 +256,8 @@ test('versionOf: 只有成员变化才前进（touch 不算）', () => {
   assert.notEqual(v1, v0)
   discover(state, ['a'])
   assert.equal(versionOf(state), v1, '没有新名字就不算变化')
-  touch(state, 'a')
-  assert.equal(versionOf(state), v1, 'touch 不算成员变化')
+  admitCall(state, 'a')
+  assert.equal(versionOf(state), v1, '守卫放行不算成员变化')
 })
 
 // ── 投影 fold（C4 / v2 协议 / F18–F20）──
@@ -637,7 +709,7 @@ test('promise: 已返回给模型的工具在未被使用前不进淘汰候选',
   discover(state, ['a', 'b', 'c'])
   promise(state, ['a', 'b', 'c'], 20)
   // 模型真的调用了 b：它离开"已承诺未使用"集合，只剩 LRU 冷热。
-  touch(state, 'b')
+  admitCall(state, 'b')
   // 上限压到 2：唯一可淘汰的是刚被用过的 b（a/c 仍被保护）。
   assert.deepEqual(evict(state, 2), ['b'])
   assert.deepEqual([...state.discovered.keys()].sort(), ['a', 'c'])
@@ -653,8 +725,8 @@ test('promise: 本批返回的旧工具也必须被保护（混合批次自洽�
   const state = createState()
   discover(state, ['a', 'b'])
   promise(state, ['a', 'b'], 2)
-  touch(state, 'a')
-  touch(state, 'b')
+  admitCall(state, 'a')
+  admitCall(state, 'b')
   const fresh = discover(state, ['c'])
   assert.deepEqual(fresh, ['c'])
   promise(state, ['a', 'c'], 2)

@@ -17,6 +17,7 @@ assert.notEqual(instrumentedClient, clientSource, 'client test export marker mus
 
 function loadInternals() {
   const stores = new Map()
+  const listeners = new Map()
   let current = null
   const react = {
     Fragment: Symbol('Fragment'),
@@ -65,6 +66,23 @@ function loadInternals() {
     },
   }
   let client
+  const window = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    addEventListener(name, listener) {
+      const entries = listeners.get(name) ?? []
+      entries.push(listener)
+      listeners.set(name, entries)
+    },
+    removeEventListener(name, listener) {
+      listeners.set(name, (listeners.get(name) ?? []).filter((entry) => entry !== listener))
+    },
+    dispatch(name) {
+      for (const listener of listeners.get(name) ?? []) listener({ type: name })
+    },
+    listenerCount(name) { return (listeners.get(name) ?? []).length },
+    __ModuleLoader__: { load(definition) { client = definition.factory(() => react) } },
+  }
   vm.runInNewContext(instrumentedClient, {
     console,
     document: { querySelector: () => null, createElement: () => ({ dataset: {} }) },
@@ -74,10 +92,11 @@ function loadInternals() {
     setTimeout,
     clearInterval,
     clearTimeout,
-    window: { __ModuleLoader__: { load(definition) { client = definition.factory(() => react) } } },
+    window,
   })
   return {
     ...client.__settingsPanel,
+    window,
     __render: react.__render,
     __drainEffects() { for (const effect of react.__effects.splice(0)) effect() },
   }
@@ -105,6 +124,11 @@ const primaryButton = (tree, internals) => buttons(tree, internals).find((node) 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const DEFAULTS = { maxResults: 10, maxDiscovered: 20, extraProtection: 4 }
+const LIMITS = {
+  maxResults: { min: 1 },
+  maxDiscovered: { min: 1 },
+  extraProtection: { min: 0, max: 4 },
+}
 const TOOLS = [
   { name: 'working_directory', owner: null, kind: 'builtin', description: 'Read the current working directory', protected: false, policy: 'resident', reason: 'default-resident' },
 ]
@@ -116,11 +140,13 @@ function fakeCall({ settings = DEFAULTS, failFor = null, tools = [], policy = { 
     calls.push({ method, payload })
     if (failFor === method) return { ok: false, error: 'host rejected: maxResults 必须是安全整数' }
     if (method === 'toolLoadingSettings') return { ok: true, policy, tools, configKey: 'toolLoading' }
-    if (method === 'toolSearchSettings') return { ok: true, settings: { ...currentSettings }, defaults: DEFAULTS, configKey: 'toolSearch' }
+    if (method === 'toolSearchSettings') {
+      return { ok: true, settings: { ...currentSettings }, defaults: DEFAULTS, limits: LIMITS, configKey: 'toolSearch' }
+    }
     if (method === 'updateToolLoadingSettings') return { ok: true, policy: payload.policy, configKey: 'toolLoading' }
     if (method === 'updateToolSearchSettings') {
       currentSettings = { ...payload.settings }
-      return { ok: true, settings: { ...currentSettings }, defaults: DEFAULTS, configKey: 'toolSearch', changed: true }
+      return { ok: true, settings: { ...currentSettings }, defaults: DEFAULTS, limits: LIMITS, configKey: 'toolSearch', changed: true }
     }
     return { ok: true }
   }
@@ -197,7 +223,13 @@ test('搜索参数说明使用可访问的 HintMarker，且目录限制也有自
   const { call } = fakeCall()
   const { tree } = await openPanel(internals, call)
   const labels = collectAll(tree, (node) => node?.type === 'label')
-  assert.equal(labels.length, 3, '三个普通搜索参数各有一个 label')
+  assert.equal(labels.length, 4, '三个普通搜索参数和目录上限各有一个独立 label')
+  const numericInputIds = new Set(numericInputs(tree).map((node) => node.props.id))
+  for (const label of labels) {
+    assert.ok(numericInputIds.has(label.props.htmlFor), '每个 label 必须通过 htmlFor 指向真实输入框')
+    assert.equal(collectAll(label, (node) => node?.type === internals.HintMarker).length, 0,
+      '问号按钮必须在 label 外，避免抢占隐式标签关联')
+  }
   const markers = collectAll(tree, (node) => node?.type === internals.HintMarker)
   assert.equal(markers.length, 4, '三个数字参数加目录限制各有一个说明标记')
   const markerTexts = markers.map((node) => node.props.text)
@@ -234,10 +266,36 @@ test('额外保护允许 0 到 4，问号按实际基础数生成合计并在关
 
   numericInputs(changed)[2].props.onChange({ target: { value: '5' } })
   const invalid = internals.__render(internals.ToolLoadingModal, base)
+  assert.equal(
+    collectAll(invalid, (node) => node?.type === internals.HintMarker).some((node) => node.props.text.includes('最多保留')),
+    false,
+    '非法输入不得继续展示看似有效的合计',
+  )
   await primaryButton(invalid, internals).props.onClick()
   await flush()
   assert.equal(calls.some((entry) => entry.method === 'updateToolSearchSettings'), false)
   assert.match(allText(internals.__render(internals.ToolLoadingModal, base)), /额外保护需要 0 到 4 的整数/)
+})
+
+test('额外保护留空时按宿主默认值预览，但保存继续保持稀疏语义', async () => {
+  const internals = loadInternals()
+  const { calls, call } = fakeCall({
+    settings: { maxResults: 25, maxDiscovered: 30, extraProtection: 0 },
+  })
+  const { base, tree } = await openPanel(internals, call)
+  numericInputs(tree)[2].props.onChange({ target: { value: '' } })
+  const changed = internals.__render(internals.ToolLoadingModal, base)
+  const hint = collectAll(changed, (node) => node?.type === internals.HintMarker)
+    .map((node) => node.props.text)
+    .find((text) => text.includes('最多保留'))
+  assert.match(hint, /最多保留 34 个工具/, '空值预览使用 RPC 返回的默认额外保护 4')
+
+  await primaryButton(changed, internals).props.onClick()
+  await flush()
+  const update = calls.find((entry) => entry.method === 'updateToolSearchSettings')
+  assert.ok(update)
+  assert.equal('extraProtection' in JSON.parse(JSON.stringify(update.payload)).settings, false,
+    '清空字段表示跟随默认值，不得写回显式 0 或其他数字')
 })
 
 test('HintMarker 支持悬停、键盘、触屏开合，收起且不抢输入焦点或冒泡保存', () => {
@@ -279,6 +337,30 @@ test('HintMarker 支持悬停、键盘、触屏开合，收起且不抢输入焦
   assert.equal(allText(tipOf(tree)), '这段说明')
   buttonOf(tree).props.onClick({ preventDefault() {}, stopPropagation() {} })
   assert.equal(tipOf(render()), undefined, '再次点按可收起')
+})
+
+test('HintMarker 在视口底部向上展开，并在滚动后重新定位', () => {
+  const internals = loadInternals()
+  internals.window.innerWidth = 320
+  internals.window.innerHeight = 200
+  const render = () => internals.__render(internals.HintMarker, { text: '说明' })
+  const buttonOf = (tree) => collectAll(tree, (node) => node?.props?.className === 'dsh-mcp-hint')[0]
+  const tipOf = (tree) => collectAll(tree, (node) => node?.props?.role === 'tooltip')[0]
+  let rect = { left: 20, top: 170, bottom: 190, right: 32 }
+
+  let tree = render()
+  buttonOf(tree).props.ref.current = { getBoundingClientRect: () => rect }
+  buttonOf(tree).props.onMouseEnter()
+  tree = render()
+  buttonOf(tree).props.ref.current = { getBoundingClientRect: () => rect }
+  internals.__drainEffects()
+  assert.ok(internals.window.listenerCount('scroll') > 0)
+  assert.equal(tipOf(tree).props.style.top, '92px', '底部空间不足时必须放到按钮上方')
+
+  rect = { left: 20, top: 80, bottom: 100, right: 32 }
+  internals.window.dispatch('scroll')
+  tree = render()
+  assert.equal(tipOf(tree).props.style.top, '106px', '滚动后按新位置重算，不留在旧坐标')
 })
 
 test('读取搜索参数失败时显示宿主原话，数字控件保持禁用而不崩溃', async () => {
