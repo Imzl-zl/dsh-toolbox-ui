@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyStem, buildCatalog, findNearToolNames, parseQuery, searchCatalog, tokenize, toolNameVariants } from '../lib/tool-search-index.js'
+import { applyStem, buildCatalog, contentTerms, findNearToolNames, parseQuery, searchCatalog, schemaText, tokenize, toolNameVariants } from '../lib/tool-search-index.js'
 
 const names = (matches) => matches.map(({ name }) => name)
 
@@ -238,16 +238,17 @@ test('generic empty/error: select misses are explicit even when the inventory is
   ])
 })
 
-// Independent, uncached copy of the pre-optimization BM25 contract. It consumes the
-// production token stream, so these tests compare optimization only, not token policy.
+// Recompute field lengths and document frequency directly, without cached statistics.
 function referenceRanking(catalog, query, stem = false, ownerOf) {
   const parsed = parseQuery(query)
   const documents = [...catalog.values()]
-  const averageLength = documents.reduce((sum, doc) => sum + doc.documentTokens.length, 0) / documents.length
+  const fieldSets = documents.map(doc => [doc.name, doc.description, schemaText(doc.parameters)]
+    .map(value => new Set(applyStem(tokenize(value), stem))))
+  const averages = [0, 1, 2].map(i => fieldSets.reduce((sum, groups) => sum + groups[i].size, 0) / documents.length)
   const df = new Map()
   for (const doc of documents) for (const term of new Set(doc.documentTokens)) df.set(term, (df.get(term) ?? 0) + 1)
   const scores = []
-  for (const doc of documents) {
+  for (const [index, doc] of documents.entries()) {
     if (parsed.kind === 'filter') {
       if (ownerOf !== undefined ? ownerOf.get(doc.name) !== parsed.requiredServer
         : !applyStem(parsed.requiredTokens, stem).every((term) => doc.nameTokens.has(term))) continue
@@ -265,25 +266,28 @@ function referenceRanking(catalog, query, stem = false, ownerOf) {
       scores.push({ name: doc.name, exact })
       continue
     }
-    const terms = applyStem(parsed.terms, stem)
+    const terms = [...new Set(applyStem(contentTerms(parsed.terms), stem))]
     if (terms.length === 0) {
       scores.push({ name: doc.name, score: 0 })
       continue
     }
-    const tf = new Map()
-    for (const term of doc.documentTokens) tf.set(term, (tf.get(term) ?? 0) + 1)
+    const groups = fieldSets[index]
     let score = 0
-    let nameHit = false
+    let hits = 0
     for (const term of terms) {
-      const count = tf.get(term) ?? 0
+      const count = groups.reduce((sum, group, i) => group.has(term)
+        ? sum + (i === 0 ? 2 : 1) / (0.25 + 0.75 * group.size / averages[i]) : sum, 0)
       if (count === 0) continue
-      const frequency = df.get(term) ?? 0
+      hits++
+      const frequency = df.get(term)
       const idf = Math.log(1 + (documents.length - frequency + 0.5) / (frequency + 0.5))
-      const norm = count * 2.2 / (count + 1.2 * (0.25 + 0.75 * doc.documentTokens.length / averageLength))
-      score += idf * norm
-      if (doc.nameTokens.has(term)) nameHit = true
+      score += idf * (count * 2.2 / (count + 1.2))
     }
-    if (nameHit) score += 12
+    score *= hits / terms.length
+    if (terms.length > 1 && [doc.name, doc.description].some(value => {
+      const tokens = applyStem(tokenize(value), stem)
+      return tokens.some((_, i) => terms.every((term, offset) => term === tokens[i + offset]))
+    })) score *= 1.25
     if (score > 0) scores.push({ name: doc.name, score })
   }
   return scores.sort((a, b) => Number(a.exact === undefined) - Number(b.exact === undefined)
@@ -318,6 +322,8 @@ test('generic lifecycle: repeated queries never reread document token streams', 
   let tokenReads = 0
   for (const doc of catalog.values()) {
     const tokens = doc.documentTokens
+    const fields = doc.fields
+    Object.defineProperty(doc, 'fields', { get() { tokenReads++; return fields } })
     Object.defineProperty(doc, 'documentTokens', { get() { tokenReads++; return tokens } })
   }
   for (const query of ['relay signal', 'phase phase', '+vex2 fluxes', '+vex1', '查询']) {
@@ -365,4 +371,17 @@ test('generic ranking: equal descriptions retain code-unit tie-breaking', { time
   const matches = searchCatalog(catalog, 'signal')
   assert.deepEqual(names(matches), ['mcp__tovex__A', 'mcp__tovex__b'])
   assert.equal(matches[0].score, matches[1].score)
+})
+
+test('coverage and phrase order beat partial names, repeated text and duplicate query terms', () => {
+  for (const [left, right] of [['archive', 'invoice'], ['冻结', '账户'], ['cargar', 'fotografía']]) {
+    const query = left + ' ' + right
+    const catalog = buildCatalog([
+      {name: 'a_' + left, description: (left + ' ').repeat(30)},
+      {name: 'b', description: right + ' ' + left},
+      {name: 'c', description: query},
+    ])
+    assert.deepEqual(names(searchCatalog(catalog, query)), ['c', 'b', 'a_' + left])
+    assert.equal(searchCatalog(catalog, left + ' ' + query)[0].name, 'c')
+  }
 })

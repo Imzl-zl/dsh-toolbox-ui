@@ -84,6 +84,31 @@ test('navigation filters are byte-reversible through the WASM host for search, c
   }
 })
 
+test('numbered grep preserves binary match notices verbatim outside path groups', () => {
+  const wasm = createWasmCompactor()
+  try {
+    const transform = (stdout, variant) => wasm.transform({
+      filter: 'search-paths-v1', tool: 'bash', stdout, stderr: '', exitCode: 0, variant,
+    })
+    for (const [variant, eol] of [[undefined, '\n'], ['column', '\r\n']]) {
+      const rows = Array.from({ length: 12 }, (_, i) =>
+        `packages/shared/widgets/index.ts:${i + 1}:${variant ? '7:' : ''}needle`).join(eol)
+      const notice = 'Binary file packages/shared/widgets/图 标.bin matches'
+      const stdout = [rows, notice, rows, notice].join(eol)
+      const result = transform(stdout, variant)
+      assert.equal(result.decision, 'replace', result.diagnostics?.[0])
+      assert.equal(decodeNavigationDisplay(result.streams.stdout), stdout)
+      assert.ok(result.streams.stdout.includes(`@end${eol}${notice}${eol}@file `))
+      for (const invalid of ['Binary file  matches', 'Binary file a\0b matches',
+        'Binary file bad:path matches', 'unknown diagnostic']) {
+        assert.equal(transform(stdout.replace(notice, invalid), variant).decision, 'keep')
+      }
+    }
+  } finally {
+    wasm.dispose()
+  }
+})
+
 test('search grouping never makes a two-space filename look like a Select-String marker', () => {
   const wasm = createWasmCompactor()
   try {

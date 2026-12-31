@@ -40,6 +40,7 @@
 
 - 普通关键词或 `+server` 查询默认最多加载 10 个完整 schema，排名窗口为本次上限加 8。完整公开名、由权威 owner 证明的完整裸名、`owner.bare` 与 `owner bare` 连接写法由同一个精确解析器处理；决策顺序固定为逐字公开名优先，其次大小写兼容的公开名、owner 限定名或裸名，再对已确定的身份应用 `+server` 来源约束。完整公开名或 owner 限定名与来源约束冲突时直接返回无匹配，不借用其他来源的同裸名也不回退 BM25；只有没有完整身份的裸词才允许在 `+server` 范围内按关键词检索。排序分数只负责 BM25 排名，不再充当精确身份证据；未知 owner 不从最后一个 `__` 或任意后缀猜裸名。
 - `select:` 显式批次不受结果上限截断。传入的 `max_results` 必须是 1 到配置上限的安全整数，非法值报错且不提交发现。基础保留沿用 `maxDiscovered` 的有效值，默认 20 项，受批次承诺保护；额外保护默认 4、可设 0–4，只在原本要淘汰近期成功使用过的工具时按需占用，不扩充普通搜索或多留未调用结果。名字目录默认全列，`maxCatalogChars` 只限制名字行。见[ADR 0039](adr/0039-toolsearch-elastic-retention.md)、[搜索设置](../lib/tool-search-settings.js)和[运行时](../lib/tool-search-runtime.js)。
+- 普通多词查询先按字段内去重的名称、说明与参数分别归一，再计算查询词覆盖率和连续短语加分。若首位是来源范围内唯一覆盖所有有效词的条目，名称或说明含连续短语，且有效词没有重复，默认只加载该定义。其余未加载项仍在同一排名窗口作为轻量候选，可以用 `select:` 点名。显式 `max_results` 不触发短语收窄。精确身份优先级不变。零命中只返回发现快照，不消耗前一次批量交付的承诺。
 - 搜索与查询共用通用标识符拆词；原工具名、完整描述和调用 schema 不改，参数索引排除 JSON Schema 结构词、保留真实字段和注释/值。TF/DF/长度统计绑定目录快照；runtime 的 `+server` 使用真实 owner 过滤，不把工具名包含服务器词误当归属。没有 embedding、词典或额外模型部署。
 - 稳定引导只增加两个确定性动作：精确名字逐字复制；单一明确目标可设 `max_results: 1`。工具描述说明 search 会完整加载、browse 只读；参数说明是三种查询形态和严格范围的唯一真源，并就空 `select:`、非空 `+server` 后缀无检索词、部分命中、同名异源、零命中与已加载近名给出下一步，不复制一整份规则到常驻描述。
 - `select:` 支持同一套公开名、完整裸名和合法连接写法，先把每个请求解析为完整命中或缺失，再按首次命中去重并保留请求顺序。不同来源同裸名返回多项，即使 `max_results: 1`；歧义说明取自去重前的全部来源事实，不随两个请求的先后顺序变化。部分命中只为 `found:false` 项给出纠正指引；本批成功项和已发现项都不进入 `nearMatches` 或未加载尾部候选。
@@ -74,4 +75,4 @@
 
 - 通用性回归见[跨库存用途测试](../test/tool-discovery-generic-hints.test.mjs)、[来源边界](../test/tool-discovery-source-boundaries.test.mjs)、[检索留出对照](../test/tool-search-index-generic.test.mjs)、[只读浏览](../test/tool-search-browse.test.mjs)和[提示预算](../test/tool-search-awareness.test.mjs)。源码中的合成样本只验证算法与边界，不当作陌生真实库存的总体分布。
 - [Native 生命周期](../test/tool-search-03-native-hide.test.mjs)检查请求声明、最新有效 `request/header`、盲调拒绝、搜索和真实调用。第二轮真实宿主用例还覆盖损坏项目配置、候选视图失败后的限制保留、同服务器名说明的 Agent 隔离、两个 Cordis root 的同名会话报告、同名 schema 替换、含双下划线的 `+server` 精确查询以及真实 schema 变化后的调用。工作区运行时单独验证销毁、旧代、迟到服务和同代并发。
-- 版本与定向测试批次见[交接记录](../memory.md)。两族 672 题来自同一个生成器，只反映词面排序对合成分布的敏感度。生产默认仍为 BM25。16 工具样例的字段、完整回执和下一请求声明分别计量，见 [ADR 0034](adr/0034-toolsearch-evidence-loading-and-bounded-metadata.md)。这些结果无法证明真实模型首次正确调用率或跨轮任务总成本改善。
+- 版本与定向测试批次见[交接记录](../memory.md)。两族 672 题来自同一个生成器，只反映词面排序对合成分布的敏感度。当前采用按字段归一的 BM25 与短语排序，详见 [ADR 0040](adr/0040-toolsearch-field-ranking.md)。16 工具样例的字段、完整回执和下一请求声明分别计量，见 [ADR 0034](adr/0034-toolsearch-evidence-loading-and-bounded-metadata.md)。这些结果无法证明真实模型首次正确调用率或跨轮任务总成本改善。

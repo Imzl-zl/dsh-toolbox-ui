@@ -1,3 +1,4 @@
+import { SUPPORTED_HOSTS } from '../scripts/host-presets.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -1384,14 +1385,23 @@ test('navigation filter admission separates candidates, active use, and exact pe
   assert.ok(linux.operations.length > 0)
   assert.deepEqual(linux.availableOperations, [])
 
-  const newerHost = getFilterAdmission('search-paths-v1', { platform: 'win32', hostVersion: '0.3.0-rc.5' })
-  assert.equal(newerHost.candidate, true)
-  assert.equal(newerHost.activeAllowed, false)
-  assert.equal(newerHost.recommendation, 'unknown')
-  assert.equal(newerHost.currentHostVersion, '0.3.0-rc.5')
-  assert.equal(newerHost.verifiedVersion, null)
-  assert.ok(newerHost.verifiedVersions.includes('0.3.0-rc.4'))
-  assert.ok(newerHost.verifiedVersions.includes('0.4.0-rc.1'))
+  for (const hostVersion of SUPPORTED_HOSTS) {
+    for (const platform of ['win32', 'linux', 'darwin']) {
+      for (const filter of ['search-paths-v1', 'file-list-v1']) {
+        const admission = getFilterAdmission(filter, { platform, hostVersion })
+        assert.equal(admission.recommendation, 'recommended', [hostVersion, platform, filter].join(' '))
+        assert.equal(admission.availableTemplates.length, 3)
+      }
+    }
+  }
+  const unverifiedHost = getFilterAdmission('search-paths-v1', { platform: 'win32', hostVersion: '0.4.0-alpha.3' })
+  assert.equal(unverifiedHost.candidate, true)
+  assert.equal(unverifiedHost.activeAllowed, false)
+  assert.equal(unverifiedHost.recommendation, 'unknown')
+  assert.equal(unverifiedHost.currentHostVersion, '0.4.0-alpha.3')
+  assert.equal(unverifiedHost.verifiedVersion, null)
+  assert.ok(unverifiedHost.verifiedVersions.includes('0.3.0-rc.4'))
+  assert.ok(unverifiedHost.verifiedVersions.includes('0.4.0-rc.1'))
 
   const unknownHost = getFilterAdmission('file-list-v1', { platform: 'win32', hostVersion: null })
   assert.equal(unknownHost.candidate, true)

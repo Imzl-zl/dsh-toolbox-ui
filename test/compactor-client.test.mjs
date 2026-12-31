@@ -4,6 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { createHookRenderer } from '../test-support/hook-renderer.mjs'
 import { SUPPORTED_FILTERS, filterSpecsForStatus } from '../lib/compactor/registry.js'
+import { CompactorAuditLog } from '../lib/compactor/audit.js'
 
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
 const exportMarker = 'exports.inject = pluginInject;'
@@ -454,6 +455,37 @@ test('Active shows actual savings only and Shadow shows predictions only', async
   bars = [...walk(tree)].filter((node) => node.props?.className === 'dsh-mcp-compactor-bar-slot')
   assert.equal(bars.length, 14, 'Shadow mode renders one 14-day chart, never both charts')
   assert.match(bars[10].props.title, /2026-12-21：预计可省 420 token（命中 1 次）/)
+})
+
+test('Shadow separates support at observation time and ranks unchanged output by original bytes within each mode', async (t) => {
+  const audit = new CompactorAuditLog({ persist: false })
+  for (const [activeAllowed, afterBytes] of [[true, 100], [false, 400], [undefined, 800]]) {
+    audit.record({ mode: 'shadow', decision: 'shadow-replace', activeAllowed, rawBytes: 1000, afterBytes })
+  }
+  for (const [mode, reason, rawBytes] of [
+    ['active', 'filter-not-admitted', 1024],
+    ['shadow', 'protected-reader', 300],
+    ['shadow', 'no-token-gain', 200],
+    ['shadow', 'not-smaller-with-hint', 250],
+    ['shadow', 'ambiguous-command', 700],
+  ]) audit.record({ mode, decision: 'bypass', reason, rawBytes, afterBytes: rawBytes })
+  const fx = loadClient()
+  const backend = createCompactorBackend({ mode: 'shadow', stats: audit.snapshot() })
+  const render = () => fx.react.__render(fx.CompactorFace, { call: backend.call })
+  render()
+  t.after(() => fx.react.__unmount(fx.CompactorFace))
+  await fx.react.__settle()
+  const tree = render()
+  const text = textOf(tree)
+  assert.match(text, /当时环境支持 900 B · 仅供观察 600 B · 支持情况未知 200 B/)
+  assert.match(text, /命令含义不明确 700 B · 节省太少 450 B · 保留文件原文 300 B/)
+  assert.doesNotMatch(text, /当时环境不支持/)
+  const active = [...walk(tree)].find(node => node.props?.role === 'radio' && textOf(node).includes('开启精简'))
+  await active.props.onClick()
+  await fx.react.__settle()
+  const changed = textOf(render())
+  assert.match(changed, /当时环境不支持 1\.0 KB/)
+  assert.doesNotMatch(changed, /仅供观察|保留文件原文/)
 })
 
 test('missing token estimates and missing net savings stay unknown instead of being invented', async (t) => {

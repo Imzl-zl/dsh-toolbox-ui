@@ -386,7 +386,7 @@ function evaluate(tasks, ranking, variant) {
 }
 
 const variants = [
-  ['legacy-bm25', null],
+  ['production', null],
   ['fields', 'fields'],
   ['fields-query-dedup', 'fields-query-dedup'],
   ['fields-doc-dedup', 'fields-doc-dedup'],
@@ -414,7 +414,7 @@ for (const [rankLabel, variant] of variants) {
     calibrationTop10: rows[0].top10,
   }
   console.log(JSON.stringify(row))
-  if (rankLabel === 'legacy-bm25' || rankLabel === 'fields-coord') {
+  if (rankLabel === 'production' || rankLabel === 'fields-coord') {
     for (const [caseName, metrics] of [...rows[1].byCase].sort(([left], [right]) => left.localeCompare(right))) {
       console.log(JSON.stringify({
         variant: rankLabel,

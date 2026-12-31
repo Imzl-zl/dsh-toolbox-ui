@@ -2166,12 +2166,31 @@ test('maxDiscovered 上限：单批 select 超过上限时不得淘汰本批', a
   const value = await tool.execute({ query: `select:${batch.join(',')}` }, { agent: fixture.agent })
   assert.equal(value.discoveredTools.length, batch.length)
   assert.equal(value.discoveredCount, batch.length, '本批不得被自己的上限淘汰')
-  // 下一次搜索按正常上限回落（淘汰最旧），上限仍然是"长期常驻"的护栏。
+  // 下一批命中按正常上限回落（淘汰最旧），上限仍然是"长期常驻"的护栏。
   // 6 个名字、cap 3 → 淘汰 3 个最旧的（tool_0..tool_2），剩下的照常存活。
   const after = await tool.execute({ query: 'select:mcp__jshook__tool_9' }, { agent: fixture.agent })
   assert.equal(after.discoveredCount, 3, '下一批按 cap 回落')
   assert.deepEqual(after.discoverySnapshot.orderedEntries.map(({ name }) => name), ['mcp__jshook__tool_3', 'mcp__jshook__tool_4', 'mcp__jshook__tool_9'])
   fixture.cleanup()
+})
+
+test('超额 select 后零命中保留整批快照，最早交付的工具仍可直调', async () => {
+  const fixture = createFixture({
+    schemas: BIG_SCHEMAS,
+    config: { ...DEFER_CONFIG, maxResults: 2, maxDiscovered: 2, extraProtection: 0 },
+  })
+  try {
+    const tool = fixture.registered.get('tool_search')
+    const batch = [0, 1, 2].map((index) => `mcp__jshook__tool_${index}`)
+    const loaded = await tool.execute({ query: `select:${batch.join(',')}` }, { agent: fixture.agent })
+    const miss = await tool.execute({ query: 'select:mcp__jshook__missing' }, { agent: fixture.agent })
+    assert.equal(miss.matches[0].found, false)
+    assert.equal(fixture.guards[0]({ name: batch[0], agent: fixture.agent }), undefined)
+    assert.deepEqual(miss.discoverySnapshot, loaded.discoverySnapshot)
+    assert.equal(miss.discoveredCount, batch.length)
+  } finally {
+    fixture.cleanup()
+  }
 })
 
 const RETENTION_SCHEMAS = [
@@ -3467,6 +3486,32 @@ test('搜索：+server 后整段是真实工具名时按来源精确加载，不
     const missing = await fixture.registered.get('tool_search').execute({ query: '+alpha the tool' }, { agent: fixture.agent })
     assert.deepEqual(missing.matches, [], '没有精确名命中时仍按后缀无有效检索词返回空')
     assert.match(missing.instruction, /no searchable action or object words/i)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('多词检索仅在唯一完整短语命中时收窄默认加载，保留候选和显式选择', async () => {
+  const schemas = [
+    { name: 'mcp__a__search_issues', description: 'Search repository issues.' },
+    { name: 'mcp__b__find_documents', description: 'Search wiki pages by title.' },
+    { name: 'mcp__b__edit_documents', description: 'Edit wiki pages.' },
+  ]
+  const fixture = createFixture({ schemas, config: { deferServers: ['a', 'b'], serverNames: ['a', 'b'] } })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const run = args => search.execute(args, { agent: fixture.agent })
+    const query = 'search wiki pages'
+    const result = await run({ query })
+    assert.deepEqual(result.matches.map(m => m.name), [schemas[1].name])
+    assert.deepEqual(new Set(result.alsoMatching.map(m => m.name)), new Set([schemas[0].name, schemas[2].name]))
+    assert.equal(fixture.visible(schemas[0].name), false)
+    assert.equal(fixture.visible(schemas[1].name), true)
+    assert.equal((await run({ query, max_results: 3 })).matches.length, 3)
+    assert.equal((await run({ query: '+b wiki pages' })).matches.length, 2)
+    assert.equal((await run({ query: 'pages search wiki' })).matches.length, 3)
+    assert.equal((await run({ query: 'search wiki search pages' })).matches.length, 3)
+    assert.equal((await run({ query: 'select:search_issues,find_documents' })).matches.length, 2)
   } finally {
     fixture.cleanup()
   }

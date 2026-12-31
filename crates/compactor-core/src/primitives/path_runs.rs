@@ -13,6 +13,7 @@ pub enum Format {
     Files,
 }
 
+#[derive(Default)]
 struct Row<'a> {
     path: &'a str,
     prefix: &'a str,
@@ -61,6 +62,7 @@ fn valid_path(path: &str) -> bool {
         && path.trim() == path
         && !path.ends_with(['/', '\\'])
         && !path.contains(['"', '\t'])
+        && !after_drive(path).contains(':')
 }
 
 fn path_colon_valid(body: &str, index: usize, invalid_path: bool, leading_whitespace: bool) -> bool {
@@ -161,16 +163,18 @@ impl Format {
             return None;
         }
         if line.is_empty() {
-            return Some(Row {
-                path: "",
-                prefix: "",
-                marker: "",
-                tail: "",
-            });
+            return Some(Row::default());
+        }
+        // Git grep emits a text notice for a matching binary. Like a blank line,
+        // it breaks both prefix runs and is copied verbatim, including its EOL.
+        if matches!(self, Self::Search | Self::SearchColumn)
+            && let Some(path) = line.strip_prefix("Binary file ").and_then(|s| s.strip_suffix(" matches"))
+        {
+            return valid_path(path).then(Row::default);
         }
         match self {
             Self::Files => {
-                if !valid_path(line) || after_drive(line).contains(':') {
+                if !valid_path(line) {
                     return None;
                 }
                 let cut = line.rfind(['/', '\\']).map_or(0, |i| i + 1);

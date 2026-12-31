@@ -44,6 +44,7 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]
     if (token === '--keep') args.keep = true
+    else if (token === '--cli-only') args.cliOnly = true
     else if (token === '--no-install') args.install = false
     else if (token === '--host') args.host = argv[++index]
     else if (token === '--dir') args.dir = argv[++index]
@@ -189,7 +190,8 @@ async function main() {
         DSH_HOST_MATRIX: '1',
       }
       const timeout = args.timeout ? ['--test-timeout=' + args.timeout] : ['--test-timeout=60000']
-      status = run(process.execPath, ['--test', ...timeout], { cwd: session.path, env })
+      const tests = args.cliOnly ? ['test/compactor-host.test.mjs', 'test/compactor-routing.test.mjs'] : []
+      status = run(process.execPath, ['--test', ...timeout, ...tests], { cwd: session.path, env })
     }
   } catch (error) {
     failure = error

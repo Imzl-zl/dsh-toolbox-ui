@@ -325,6 +325,8 @@ test('the compactor CLI workflow covers Linux, macOS and Windows with required c
     'real CLI evidence must include GNU/Linux, macOS/BSD grep and Windows PowerShell',
   )
   const steps = job.steps || []
+  assert.ok(steps.some(step => step.run?.includes('scripts/verify-navigation-hosts.mjs')
+    && String(step.env?.COMPACTOR_CLI_CI) === '1'), 'every CLI platform must exercise the other hosts')
   const windowsVerify = steps.find((step) => /Verify required CLIs on Windows/.test(step.name || ''))
   assert.ok(windowsVerify, 'Windows verification step must remain present')
   assert.match(windowsVerify.run, /rg --version/)

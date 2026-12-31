@@ -1,3 +1,4 @@
+import { SUPPORTED_HOSTS } from '../scripts/host-presets.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
@@ -20,6 +21,7 @@ import { decodeNavigationDisplay } from '../test-support/release-evaluation/navi
 import ToolboxPlugin, { OutputCompactorGateway } from '../lib/index.js'
 import { readCompactorConfig, readCompactorConfigFromPatch } from '../lib/compactor/config.js'
 import { renderForegroundText } from '../lib/compactor/post-execute.js'
+import { CompactorAuditLog } from '../lib/compactor/audit.js'
 import { SUPPORTED_FILTERS, getFilterAdmission } from '../lib/compactor/registry.js'
 import { CompactorSidecarStore } from '../lib/compactor/sidecar.js'
 import { detectHostVersion } from '../lib/compactor/host-version.js'
@@ -544,6 +546,10 @@ test('unadmitted navigation rules preserve active output while shadow and explic
   assert.equal(shadowStats.shadowMatches, 1)
   assert.equal(shadowStats.byFilter['file-list-v1']?.shadowMatches, 1)
   assert.equal(shadowStats.byReason['filter-not-admitted'], 1)
+  assert.equal(shadowStats.byMode.active.bypassBytesByReason['filter-not-admitted'], Buffer.byteLength(raw))
+  assert.equal(shadowStats.byMode.shadow.bypassBytesByReason['filter-not-admitted'], undefined)
+  assert.equal(shadowStats.shadowByAdmission.observationOnly.shadowSavedBytes, shadowStats.shadowSavedBytes)
+  assert.equal(shadowStats.shadowByAdmission.admitted, undefined)
   assert.equal(shadowStats.sidecar.count, 0)
 
   await fixture.gateway.startEvaluation({ candidateFilters: ['terminal-clean-v1'], ttlMinutes: 1 })
@@ -623,7 +629,7 @@ test('active navigation admission requires an exact verified host version and fa
   })
   const versionMismatch = await makeRealCompactorHost(t, {
     compactorConfig: { mode: 'active', filters: ['file-list-v1'] },
-    hostContext: { platform: 'win32', hostVersion: '0.3.0-rc.5' },
+    hostContext: { platform: 'win32', hostVersion: '0.4.0-alpha.3' },
     script: [
       toolCallResponse('admission-version', 'pwsh', { command }),
       textResponse('done'),
@@ -636,7 +642,7 @@ test('active navigation admission requires an exact verified host version and fa
   assert.equal(spec.admission.activeAllowed, false)
   assert.equal(spec.admission.recommendation, 'unknown')
   assert.equal(spec.admission.currentPlatform, 'win32')
-  assert.equal(spec.admission.currentHostVersion, '0.3.0-rc.5')
+  assert.equal(spec.admission.currentHostVersion, '0.4.0-alpha.3')
   assert.equal(spec.admission.verifiedVersion, null)
   assert.ok(spec.admission.verifiedVersions.includes('0.3.0-rc.4'))
   assert.ok(spec.admission.verifiedVersions.includes('0.4.0-rc.1'))
@@ -1387,6 +1393,21 @@ test('shadow mode records audit metrics without changing model output or registe
   assert.equal(stats.replaced, 0)
   const auditText = await readFile(fixture.auditFile, 'utf8')
   assert.equal(auditText.includes('failure-00 unique assertion'), false, 'audit log must never persist raw command output')
+  const entry = JSON.parse(auditText)
+  assert.equal(entry.activeAllowed, true)
+  assert.equal(stats.shadowByAdmission.admitted.shadowSavedBytes, Buffer.byteLength(delivered) - entry.afterBytes)
+  assert.equal(stats.shadowByAdmission.admitted.shadowSavedTokens, stats.shadowSavedTokens)
+
+  // An earlier v3 record for this same filter carries no evidence of admission at the time.
+  delete entry.activeAllowed
+  await writeFile(fixture.auditFile + '.1', JSON.stringify(entry) + '\n')
+  const restored = new CompactorAuditLog({ filePath: fixture.auditFile })
+  await restored.flush()
+  const mixed = restored.snapshot()
+  assert.equal(mixed.shadowSavedBytes, stats.shadowSavedBytes * 2)
+  assert.equal(mixed.shadowByAdmission.unknown.shadowSavedBytes, stats.shadowSavedBytes)
+  assert.equal(mixed.shadowByAdmission.admitted.shadowMatches, 1)
+  assert.equal(mixed.incompleteRecords, 0)
 })
 
 test('opt-in session evaluation in Shadow compares the same captured input without a second execution', { skip: SKIP_03 }, async (t) => {
@@ -2602,7 +2623,7 @@ test('active mode routes package-manager alias pnpm test across candidate filter
 test('upgraded Active profiles select every built-in and still honor navigation host admission', { skip: SKIP_03 }, async (t) => {
   const shell = process.platform === 'win32' ? 'pwsh' : 'bash'
   const hostVersion = detectHostVersion()
-  const navigationAdmitted = hostVersion === '0.4.0-rc.1'
+  const navigationAdmitted = SUPPORTED_HOSTS.includes(hostVersion)
     || (process.platform === 'win32' && hostVersion === '0.3.0-rc.4')
   const oldBuiltins = SUPPORTED_FILTERS.filter(id => id !== 'search-paths-v1' && id !== 'file-list-v1')
   assert.equal(oldBuiltins.length, 28)
@@ -4004,7 +4025,7 @@ test('native DSH shell Off-mode messages are the reference for stderr, nonzero e
   assert.equal(stats.sidecar.count, 1)
 })
 
-test('RC.1 native DSH shell executes every applicable navigation operation through the real final message', { skip: SKIP_03 }, async (t) => {
+test('installed native DSH shell executes every applicable navigation operation through the real final message', { skip: SKIP_03 }, async (t) => {
   const shell = process.platform === 'win32' ? 'pwsh' : 'bash'
   const commandAvailable = async (file, args) => {
     try {
@@ -4027,11 +4048,11 @@ test('RC.1 native DSH shell executes every applicable navigation operation throu
     : ['shell', 'rg', 'grep', 'git']
   if (process.env.COMPACTOR_CLI_CI === '1') {
     for (const name of required) {
-      if (!available[name]) throw new Error(`${name} is required by the RC.1 navigation workflow`)
+      if (!available[name]) throw new Error(`${name} is required by the native navigation workflow`)
     }
   }
   if (required.some(name => !available[name])) {
-    t.skip(`missing required RC.1 navigation tooling: ${required.filter(name => !available[name]).join(', ')}`)
+    t.skip(`missing required native navigation tooling: ${required.filter(name => !available[name]).join(', ')}`)
     return
   }
   const inheritedGitConfigCount = process.env.GIT_CONFIG_COUNT
@@ -4080,13 +4101,12 @@ test('RC.1 native DSH shell executes every applicable navigation operation throu
   ]
   const fixture = await makeRealCompactorHost(t, {
     compactorConfig: { mode: 'active', filters: ['search-paths-v1', 'file-list-v1'] },
-    hostContext: { platform: process.platform, hostVersion: '0.4.0-rc.1' },
     nativeShell: { tool: shell, config: { maxOutputBytes: 128 * 1024, timeoutMs: 30_000 } },
     nativeToolAllow: [shell],
     script: [
       ...commands.map((entry, index) =>
-        toolCallResponse(`rc1-native-${index}`, shell, { description: `RC.1 ${entry.templateId}`, command: entry.command })),
-      textResponse('rc1 navigation done'),
+        toolCallResponse(`navigation-native-${index}`, shell, { description: `Navigation ${entry.templateId}`, command: entry.command })),
+      textResponse('navigation done'),
     ],
   })
   for (let directory = 0; directory < 24; directory += 1) {
@@ -4100,9 +4120,9 @@ test('RC.1 native DSH shell executes every applicable navigation operation throu
   await execFileAsync('git', ['config', 'user.email', 'compactor@example.test'], { cwd: fixture.dir })
   await execFileAsync('git', ['config', 'user.name', 'Compactor Test'], { cwd: fixture.dir })
   await execFileAsync('git', ['add', 'src'], { cwd: fixture.dir })
-  await execFileAsync('git', ['commit', '-q', '-m', 'rc1 navigation'], { cwd: fixture.dir })
+  await execFileAsync('git', ['commit', '-q', '-m', 'navigation fixture'], { cwd: fixture.dir })
 
-  await runTurn(fixture.agent, 'exercise every applicable RC.1 navigation template')
+  await runTurn(fixture.agent, 'exercise every applicable native navigation template')
   const results = fixture.agent.session.snapshotEvents()
     .filter(event => event.type === 'tool/result')
     .map(event => event.data.message.content[0].text)
@@ -4420,6 +4440,8 @@ test('active mode applies lossless json-toon-v1 to mcp__* text JSON (preserving 
     toolCallResponse('call-file-json', 'pwsh', { command: 'Get-Content data.json' }),
     toolCallResponse('call-read-json', 'read', { path: 'data.json' }),
     textResponse('done'),
+    toolCallResponse('call-mcp-mixed-shadow', 'mcp__ui__snapshot', {}),
+    textResponse('observed'),
   ])
   ctx.llm.registerAdapter(['mock'], adapter)
   const handle = await ctx.agents.create({
@@ -4464,6 +4486,15 @@ test('active mode applies lossless json-toon-v1 to mcp__* text JSON (preserving 
   assert.equal(stats.replaced, 3)
   assert.equal(stats.byFilter['json-toon-v1']?.replaced, 3)
   assert.equal(stats.sidecar.count, 0, 'lossless TOON must not write unnecessary sidecar files')
+
+  const gateway = ctx.get('outputCompactor')
+  await gateway.updateSettings({ settings: { mode: 'shadow' } })
+  await runTurn(handle.agent, 'observe the same mixed MCP output')
+  const observed = handle.agent.session.snapshotEvents().findLast(event => event.type === 'tool/result')
+  assert.equal(observed.data.message.content[0].text, uniformJson)
+  const shadow = await gateway.stats()
+  assert.equal(shadow.shadowByAdmission.admitted.shadowSavedBytes,
+    Buffer.byteLength(uniformJson) - Buffer.byteLength(results[1].content[0].text))
 })
 
 test('shared profile runtime mode stays distinct from saved intent and can be stopped explicitly', { skip: SKIP_03 }, async (t) => {

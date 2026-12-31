@@ -544,6 +544,12 @@ function main() {
     if (error?.code !== 'ENOENT') throw error
   }
   const result = buildCatalog(zhRaw, enRaw)
+  if (process.argv.includes('--check')) {
+    if (readFileSync(TARGET, 'utf8') !== result.content) {
+      throw new Error('lib/mcp-catalog.js 与 YAML 不同步，请运行 node scripts/build-catalog.mjs 重新生成')
+    }
+    return
+  }
   writeFileSync(TARGET, result.content)
   console.log(`已生成 ${TARGET}：${result.entries} 条 · ${result.categories} 分类`)
   console.log('分类顺序:', CATEGORY_ORDER.join(' → '))

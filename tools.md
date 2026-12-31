@@ -57,7 +57,7 @@ node --test --test-timeout=60000 test/docs-parity.test.mjs test/package-contract
 node --test --test-timeout=60000 test/compactor-host.test.mjs test/compactor-recovery.test.mjs test/compactor-routing.test.mjs test/compactor-core.test.mjs test/compactor-navigation.test.mjs test/compactor-client.test.mjs test/client-i18n.test.mjs test/theme-contract.test.mjs
 ```
 
-对齐 [compactor-cli](.github/workflows/ci.yml) 时在命令环境设置 `COMPACTOR_CLI_CI=1`，强制检查平台所需 CLI，并把 `compactor-routing.test.mjs` 纳入必测路径；Windows 缺少 pwsh 时直接失败。Windows、Linux、macOS 均用 Git 和 rg，Windows 另用 pwsh，Linux 与 macOS 另用 grep 和 Bash。真实 CLI 经前台夹具进入 AgentLoop 的验证与原生宿主 Shell 实测分开保留：后者的 `compactor-host` 对照直接挂载 `@deepseek-ai/dsh-tool-pwsh` / `@deepseek-ai/dsh-tool-bash`、执行器、Shell 环境和工作目录服务，以关闭模式消息作参照；七项导航操作的成功、稀疏、失败、未知和受保护样本清单在 `compactor-routing.test.mjs` 中校验。
+对齐 [compactor-cli](.github/workflows/ci.yml) 时在命令环境设置 `COMPACTOR_CLI_CI=1`，强制检查平台所需 CLI，并把 `compactor-routing.test.mjs` 纳入必测路径；Windows 缺少 pwsh 时直接失败。Windows、Linux、macOS 均用 Git 和 rg，Windows 另用 pwsh，Linux 与 macOS 另用 grep 和 Bash。三平台 CI 先在开发基线执行这两份测试，再由 `node scripts/verify-navigation-hosts.mjs` 对其他矩阵宿主使用同一 `DSH_RELEASE_ARTIFACT` 执行 `--cli-only`。真实 CLI 经前台夹具进入 AgentLoop 的验证与原生宿主 Shell 实测分开保留：后者的 `compactor-host` 对照直接挂载 `@deepseek-ai/dsh-tool-pwsh` / `@deepseek-ai/dsh-tool-bash`、执行器、Shell 环境和工作目录服务，以关闭模式消息作参照；七项导航操作的成功、稀疏、失败、未知和受保护样本清单在 `compactor-routing.test.mjs` 中校验。
 
 全量测试、宿主矩阵或大批量评测前按协作规则先说明耗时及费用并取得同意。
 

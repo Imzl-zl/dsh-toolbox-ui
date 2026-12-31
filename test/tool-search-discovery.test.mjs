@@ -221,7 +221,7 @@ test('保护项重新进入基础集合时即使没有新发现，也报告活�
   assert.equal(discovery.hasActiveIdentity(agent, 'a', 'identity:wrong'), false)
 })
 
-test('同一步多次搜索保留已交付工具的并集，下一步才按原承诺预算收敛', () => {
+test('同一步多次搜索保留已交付工具的并集，跨步零命中不触发收敛', () => {
   const discovery = store({ maxDiscovered: 2, extraProtection: 0 })
   const agent = { id: 'parallel-search' }
   const firstStep = { declarations: [] }
@@ -229,6 +229,10 @@ test('同一步多次搜索保留已交付工具的并集，下一步才按原�
   discovery.commit(agent, entries(['a', 'b']), 2, { step: firstStep })
   discovery.commit(agent, entries(['c']), 1, { step: firstStep })
   assert.deepEqual(discovery.snapshot(agent).sort(), ['a', 'b', 'c'])
+
+  const miss = discovery.commit(agent, [], 0, { step: secondStep })
+  assert.equal(miss.activeChanged, false)
+  assert.deepEqual(miss.entries, entries(['a', 'b', 'c']))
 
   discovery.commit(agent, entries(['d']), 1, { step: secondStep })
   assert.deepEqual(discovery.snapshot(agent).sort(), ['c', 'd'])

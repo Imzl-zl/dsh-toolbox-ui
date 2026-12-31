@@ -278,22 +278,17 @@ test('searchCatalog: 完整公开名或 owner 限定名与 +server 冲突时不�
 })
 
 test('searchCatalog: 名字命中压过描述命中（非精确名形态）', () => {
-  // M3 的闸门：**查询词不能等于工具全名/裸名**。等名形态会走 isExactName 的 Infinity 分支，
-  // 把 NAME_BONUS 短路掉——旧的 'screenshot' 用例正是这样，于是 NAME_BONUS 12→0 时全量仍绿。
-  // 这里两个文档命中同一个词，只有名字命中侧拿 bonus：
-  //   mcp__srv__browser_launch 描述里没有 "browser"，名字里有 → nameHit
-  //   mcp__srv__page_open      名字里没有 "browser"，描述里密集出现 → tf 再高也不能翻盘
+  // 查询词不等于工具全名或裸名，直接验证字段权重及字段内去重。
   const catalog = buildCatalog([
     { name: 'mcp__srv__browser_launch', description: 'Start a new instance of the application under test.', parameters: null },
     { name: 'mcp__srv__page_open', description: 'Open a browser page. The browser context decides browser behaviour.', parameters: null },
   ])
   assert.equal(searchCatalog(catalog, 'browser', 5)[0].name, 'mcp__srv__browser_launch',
-    '名字命中必须压过纯描述命中——没有 NAME_BONUS 时 tf 更密的那条会反超')
+    '名称中的单词应优先于描述中的重复词')
 })
 
 test('searchCatalog: 多词查询里名字命中同样压过参数/描述命中', () => {
-  // 命中的是参数文本里的词，而名字恰好含 "encode" 的那条连 query 都没碰上，
-  // 却因名字命中拿 bonus——两条路径都得压住，否则参数文本权重一高就反超。
+  // 完整覆盖两个词的工具应优先。
   const catalog = buildCatalog([
     { name: 'mcp__srv__encode', description: 'Convert a document into a compact form.', parameters: { properties: { format: { type: 'string', description: 'Output format.' } } } },
     { name: 'mcp__srv__doc_convert', description: 'Convert a document into a compact form.', parameters: { properties: { encoding: { type: 'string', description: 'Text encoding.' } } } },

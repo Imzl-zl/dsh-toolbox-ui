@@ -5,28 +5,19 @@
 // 所以这里校验的是「一条目录项是否自洽」，而不是任何 UI 行为。
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { MCP_CATALOG, CATEGORY_ORDER, MCP_COPY_FIELDS, catalogById } from '../lib/mcp-catalog.js'
 import { MCP_CATEGORIES, MCP_CATEGORY_LABELS, BUILTIN_MCP_SERVERS, builtinMcpCatalog } from '../lib/mcp-config.js'
 
 test('the committed catalog matches what the generator produces from the YAML', () => {
-  // 「改了 YAML 忘了重跑生成器」是这份目录最可能的坏法，而且**没有任何其它用例会红**：
-  // 漏掉的那条改动留在 YAML 里，产物却还是旧的，面板照常渲染、装上去却少一条。
-  // 所以这里直接重跑生成器，比对产物字节——漂移必红。
-  //
-  // 生成器按**脚本自身**定位路径（不靠 cwd），所以从测试里调用是安全的。
+  // 其他测试进程可能正导入这份目录，校验不能截断再写回同一个模块。
   const generator = fileURLToPath(new URL('../scripts/build-catalog.mjs', import.meta.url))
-  const target = fileURLToPath(new URL('../lib/mcp-catalog.js', import.meta.url))
-  const before = readFileSync(target, 'utf8')
-  const output = execFileSync(process.execPath, [generator], { encoding: 'utf8', timeout: 60_000 })
-  const after = readFileSync(target, 'utf8')
-  // 生成器会就地改写产物：不一致时先还原成提交里的内容，别让「跑一次测试」把工作区改脏
-  // （失败信息已经说清怎么修，用户自己决定要不要重跑生成器）。
-  if (after !== before) writeFileSync(target, before)
-  assert.equal(after, before,
-    `lib/mcp-catalog.js 与 YAML 不同步：跑 \`node scripts/build-catalog.mjs\` 重新生成后提交。\n生成器输出：${output.trim().split('\n')[0]}`)
+  const target = new URL('../lib/mcp-catalog.js', import.meta.url)
+  const before = statSync(target, { bigint: true }).mtimeNs
+  execFileSync(process.execPath, [generator, '--check'], { timeout: 60_000 })
+  assert.equal(statSync(target, { bigint: true }).mtimeNs, before, 'catalog check must be read-only')
 })
 
 test('every catalog entry is structurally complete for its transport', () => {
