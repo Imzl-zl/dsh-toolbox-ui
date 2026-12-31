@@ -183,7 +183,7 @@ test('工具页：本插件实际拥有的工具独立分组，未知第三方�
 
   const settings = { ...SETTINGS, tools: rows }
   const call = async (method) => {
-    if (method === 'toolSearchSettings') return { ok: true, settings: { maxResults: 10, maxDiscovered: 20 } }
+    if (method === 'toolSearchSettings') return { ok: true, settings: { maxResults: 10, maxDiscovered: 20, extraProtection: 4 } }
     if (method === 'toolLoadingSettings') return settings
     throw new Error(`unexpected call: ${method}`)
   }
@@ -309,8 +309,8 @@ test('工具加载面板：全局页的搜索参数可编辑且与策略统一�
   // 搜索参数固定在顶部、默认可见（不再折叠）。
   const numberInputs = collectAll(tree, (node) => node.type === 'input' && node.props?.type === 'number')
   assert.ok(numberInputs.length >= 3, '目录上限输入框即使开关关着也必须渲染（置灰保留，不卸载）')
-  assert.equal(numberInputs.slice(0, 2).every((input) => input.props.disabled === false), true, '全局页参数可编辑')
-  assert.equal(numberInputs[2].props.disabled, true, '目录上限开关默认关闭时该框置灰')
+  assert.equal(numberInputs.slice(0, 3).every((input) => input.props.disabled === false), true, '全局页参数可编辑')
+  assert.equal(numberInputs[3].props.disabled, true, '目录上限开关默认关闭时该框置灰')
   numberInputs[0].props.onChange({ target: { value: '12' } })
   const after = internals.__render(internals.ToolLoadingModal, props)
   const saveBtn = collectAll(after, (node) => node.type === internals.Btn && node.props.cls === 'primary')[0]

@@ -104,14 +104,14 @@ const buttonByText = (tree, internals, label) => buttons(tree, internals).find((
 const primaryButton = (tree, internals) => buttons(tree, internals).find((node) => node.props.cls === 'primary')
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-const DEFAULTS = { maxResults: 10, maxDiscovered: 20 }
+const DEFAULTS = { maxResults: 10, maxDiscovered: 20, extraProtection: 4 }
 const TOOLS = [
   { name: 'working_directory', owner: null, kind: 'builtin', description: 'Read the current working directory', protected: false, policy: 'resident', reason: 'default-resident' },
 ]
 
 function fakeCall({ settings = DEFAULTS, failFor = null, tools = [], policy = { groups: {}, tools: {} } } = {}) {
   const calls = []
-  let currentSettings = { ...settings }
+  let currentSettings = { ...DEFAULTS, ...settings }
   const call = async (method, payload) => {
     calls.push({ method, payload })
     if (failFor === method) return { ok: false, error: 'host rejected: maxResults 必须是安全整数' }
@@ -142,32 +142,36 @@ test('表单关闭时不渲染任何东西（统一工具加载面板也保持�
   assert.equal(internals.__render(internals.ToolLoadingModal, { open: false, onClose: () => {}, call, onSaved: () => {} }), null)
 })
 
-test('打开时同时读取工具策略与搜索参数，两个参数和目录上限按宿主值呈现', async () => {
+test('打开时同时读取工具策略与搜索参数，保留参数和目录上限按宿主值呈现', async () => {
   const internals = loadInternals()
-  const { calls, call } = fakeCall({ settings: { maxResults: 25, maxDiscovered: 30, maxCatalogChars: 120 } })
+  const { calls, call } = fakeCall({ settings: { maxResults: 25, maxDiscovered: 30, extraProtection: 3, maxCatalogChars: 120 } })
   const { tree } = await openPanel(internals, call)
   assert.deepEqual(calls.slice(0, 2).map((entry) => entry.method), ['toolLoadingSettings', 'toolSearchSettings'])
-  assert.deepEqual(numericInputs(tree).map((node) => node.props.value), [25, 30, 120])
+  assert.deepEqual(numericInputs(tree).map((node) => node.props.value), [25, 30, 3, 120])
   assert.ok(allText(tree).includes('单次返回数'))
-  assert.ok(allText(tree).includes('发现工具上限'))
+  assert.ok(allText(tree).includes('基础保留'))
+  assert.ok(allText(tree).includes('额外保护'))
   assert.ok(allText(tree).includes('目录上限'))
 })
 
 test('保存搜索参数时把输入框字符串转换为数字，并回读策略基线', async () => {
   const internals = loadInternals()
-  const { calls, call } = fakeCall({ settings: { maxResults: 25, maxDiscovered: 30, maxCatalogChars: 120 } })
+  const { calls, call } = fakeCall({ settings: { maxResults: 25, maxDiscovered: 30, extraProtection: 3, maxCatalogChars: 120 } })
   const saved = []
   const { base, tree } = await openPanel(internals, call, { onSaved: (value) => saved.push(value) })
   const fields = numericInputs(tree)
   fields[0].props.onChange({ target: { value: '8' } })
   fields[1].props.onChange({ target: { value: '12' } })
-  fields[2].props.onChange({ target: { value: '50' } })
+  fields[2].props.onChange({ target: { value: '0' } })
+  fields[3].props.onChange({ target: { value: '50' } })
   const changed = internals.__render(internals.ToolLoadingModal, base)
   await primaryButton(changed, internals).props.onClick()
   await flush()
   const update = calls.find((entry) => entry.method === 'updateToolSearchSettings')
   assert.ok(update)
-  assert.deepEqual(JSON.parse(JSON.stringify(update.payload)), { settings: { maxResults: 8, maxDiscovered: 12, maxCatalogChars: 50 } })
+  assert.deepEqual(JSON.parse(JSON.stringify(update.payload)), {
+    settings: { maxResults: 8, maxDiscovered: 12, extraProtection: 0, maxCatalogChars: 50 },
+  })
   assert.ok(calls.some((entry) => entry.method === 'toolLoadingSettings'), '保存后必须回读工具策略')
   assert.equal(saved.length, 1)
 })
@@ -193,15 +197,88 @@ test('搜索参数说明使用可访问的 HintMarker，且目录限制也有自
   const { call } = fakeCall()
   const { tree } = await openPanel(internals, call)
   const labels = collectAll(tree, (node) => node?.type === 'label')
-  assert.equal(labels.length, 2, '两个普通搜索参数各有一个 label')
+  assert.equal(labels.length, 3, '三个普通搜索参数各有一个 label')
   const markers = collectAll(tree, (node) => node?.type === internals.HintMarker)
-  assert.equal(markers.length, 3, '两个数字参数加目录限制各有一个说明标记')
+  assert.equal(markers.length, 4, '三个数字参数加目录限制各有一个说明标记')
   const markerTexts = markers.map((node) => node.props.text)
-  for (const field of internals.SEARCH_PARAM_FIELDS) assert.ok(markerTexts.includes(field.about))
+  for (const field of internals.SEARCH_PARAM_FIELDS) {
+    if (typeof field.about === 'string') assert.ok(markerTexts.includes(field.about))
+  }
+  assert.ok(markerTexts.includes('需要时最多保留 24 个工具，会多占上下文。设为 0 可关闭额外保护。'))
   const rendered = internals.__render(internals.HintMarker, { text: '这段说明' })
-  assert.equal(rendered.props.title, '这段说明')
-  assert.equal(rendered.props['aria-label'], '这段说明')
-  assert.equal(rendered.props.tabIndex, 0)
+  const marker = collectAll(rendered, (node) => node?.props?.className === 'dsh-mcp-hint')[0]
+  assert.equal(marker.props['aria-label'], '这段说明')
+  assert.equal(marker.props.type, 'button')
+})
+
+test('额外保护允许 0 到 4，问号按实际基础数生成合计并在关闭时显示关闭状态', async () => {
+  const internals = loadInternals()
+  const { calls, call } = fakeCall({ settings: { maxResults: 30, maxDiscovered: 20, extraProtection: 0 } })
+  const { base, tree } = await openPanel(internals, call)
+  const extraInput = numericInputs(tree)[2]
+  assert.equal(extraInput.props.value, 0)
+  assert.equal(extraInput.props.min, 0)
+  assert.equal(extraInput.props.max, 4)
+  const extraMarker = () => collectAll(internals.__render(internals.ToolLoadingModal, base), (node) => (
+    node?.type === internals.HintMarker && node.props.text.startsWith('额外保护')
+  ))[0]
+  assert.equal(extraMarker().props.text, '额外保护已关闭。')
+
+  numericInputs(tree)[2].props.onChange({ target: { value: '2' } })
+  const changed = internals.__render(internals.ToolLoadingModal, base)
+  assert.match(
+    collectAll(changed, (node) => node?.type === internals.HintMarker).map((node) => node.props.text).join('\n'),
+    /最多保留 32 个工具/,
+    '基础数取 maxResults 与 maxDiscovered 的生效值',
+  )
+
+  numericInputs(changed)[2].props.onChange({ target: { value: '5' } })
+  const invalid = internals.__render(internals.ToolLoadingModal, base)
+  await primaryButton(invalid, internals).props.onClick()
+  await flush()
+  assert.equal(calls.some((entry) => entry.method === 'updateToolSearchSettings'), false)
+  assert.match(allText(internals.__render(internals.ToolLoadingModal, base)), /额外保护需要 0 到 4 的整数/)
+})
+
+test('HintMarker 支持悬停、键盘、触屏开合，收起且不抢输入焦点或冒泡保存', () => {
+  const internals = loadInternals()
+  const render = () => internals.__render(internals.HintMarker, { text: '这段说明' })
+  const buttonOf = (tree) => collectAll(tree, (node) => node?.props?.className === 'dsh-mcp-hint')[0]
+  const tipOf = (tree) => collectAll(tree, (node) => node?.props?.role === 'tooltip')[0]
+
+  let tree = render()
+  buttonOf(tree).props.onMouseEnter()
+  tree = render()
+  assert.equal(allText(tipOf(tree)), '这段说明')
+  buttonOf(tree).props.onMouseLeave()
+  assert.equal(tipOf(render()), undefined)
+
+  tree = render()
+  buttonOf(tree).props.onFocus()
+  tree = render()
+  assert.equal(allText(tipOf(tree)), '这段说明')
+  let prevented = false
+  buttonOf(tree).props.onKeyDown({ key: 'Escape', preventDefault: () => { prevented = true }, stopPropagation() {} })
+  assert.equal(prevented, true)
+  assert.equal(tipOf(render()), undefined)
+
+  tree = render()
+  let pointerPrevented = false
+  let clickPrevented = false
+  let stopped = false
+  buttonOf(tree).props.onMouseDown({ preventDefault: () => { pointerPrevented = true } })
+  buttonOf(tree).props.onPointerDown({ pointerType: 'touch', preventDefault: () => { pointerPrevented = true } })
+  buttonOf(tree).props.onClick({
+    preventDefault: () => { clickPrevented = true },
+    stopPropagation: () => { stopped = true },
+  })
+  assert.equal(pointerPrevented, true)
+  assert.equal(clickPrevented, true)
+  assert.equal(stopped, true)
+  tree = render()
+  assert.equal(allText(tipOf(tree)), '这段说明')
+  buttonOf(tree).props.onClick({ preventDefault() {}, stopPropagation() {} })
+  assert.equal(tipOf(render()), undefined, '再次点按可收起')
 })
 
 test('读取搜索参数失败时显示宿主原话，数字控件保持禁用而不崩溃', async () => {
@@ -209,7 +286,7 @@ test('读取搜索参数失败时显示宿主原话，数字控件保持禁用�
   const { call } = fakeCall({ failFor: 'toolSearchSettings' })
   const { tree } = await openPanel(internals, call)
   assert.match(allText(tree), /host rejected: maxResults/)
-  assert.ok(numericInputs(tree).length >= 2)
+  assert.ok(numericInputs(tree).length >= 4)
   assert.equal(numericInputs(tree).every((node) => node.props.disabled === true), true)
 })
 
@@ -256,19 +333,19 @@ test('目录限制开关打开后显示输入框并预填建议起点，保存�
   const toggle = collectAll(tree, (node) => node?.type === internals.Toggle)[0]
   assert.equal(toggle.props.on, false)
   // 关着的时候输入框也在（置灰），所以打开前后控件数量不变——这是"不卸载"的直接证据。
-  assert.equal(numericInputs(tree).length, 3)
-  assert.equal(numericInputs(tree)[2].props.disabled, true)
+  assert.equal(numericInputs(tree).length, 4)
+  assert.equal(numericInputs(tree)[3].props.disabled, true)
   toggle.props.onChange(true)
   let changed = internals.__render(internals.ToolLoadingModal, base)
-  assert.equal(numericInputs(changed).length, 3)
-  assert.equal(numericInputs(changed)[2].props.disabled, false)
+  assert.equal(numericInputs(changed).length, 4)
+  assert.equal(numericInputs(changed)[3].props.disabled, false)
   // 打开时预填建议起点：用户不该对着空白框猜一个数，也不该在测试里替产品敲这个数。
-  assert.equal(numericInputs(changed)[2].props.value, '12500')
+  assert.equal(numericInputs(changed)[3].props.value, '12500')
   await primaryButton(changed, internals).props.onClick()
   await flush()
   const update = calls.find((entry) => entry.method === 'updateToolSearchSettings')
   assert.deepEqual(JSON.parse(JSON.stringify(update.payload)), {
-    settings: { maxResults: 10, maxDiscovered: 20, maxCatalogChars: 12500 },
+    settings: { maxResults: 10, maxDiscovered: 20, extraProtection: 4, maxCatalogChars: 12500 },
   })
 })
 
@@ -277,9 +354,9 @@ test('目录限制打开后清空输入会保留控件并拒绝保存', async ()
   const { calls, call } = fakeCall({ settings: { maxResults: 10, maxDiscovered: 20, maxCatalogChars: 120 } })
   const { base, tree } = await openPanel(internals, call)
   assert.equal(collectAll(tree, (node) => node?.type === internals.Toggle)[0].props.on, true)
-  numericInputs(tree)[2].props.onChange({ target: { value: '' } })
+  numericInputs(tree)[3].props.onChange({ target: { value: '' } })
   const changed = internals.__render(internals.ToolLoadingModal, base)
-  assert.equal(numericInputs(changed).length, 3)
+  assert.equal(numericInputs(changed).length, 4)
   await primaryButton(changed, internals).props.onClick()
   await flush()
   assert.equal(calls.some((entry) => entry.method === 'updateToolSearchSettings'), false)
@@ -293,8 +370,8 @@ test('关闭目录限制会移除 maxCatalogChars，而不是写入 0；输入�
   collectAll(tree, (node) => node?.type === internals.Toggle)[0].props.onChange(false)
   const changed = internals.__render(internals.ToolLoadingModal, base)
   // 关掉是"可见、不可改、不生效"，不是把控件拿走：卸载会让表单跳一下，用户也看不出这一项原本是什么。
-  assert.equal(numericInputs(changed).length, 3)
-  assert.equal(numericInputs(changed)[2].props.disabled, true)
+  assert.equal(numericInputs(changed).length, 4)
+  assert.equal(numericInputs(changed)[3].props.disabled, true)
   await primaryButton(changed, internals).props.onClick()
   await flush()
   const update = calls.find((entry) => entry.method === 'updateToolSearchSettings')
@@ -306,7 +383,7 @@ test('搜索参数固定在顶部默认可见，不折叠', async () => {
   const internals = loadInternals()
   const { call } = fakeCall()
   const { tree } = await openPanel(internals, call)
-  assert.equal(numericInputs(tree).length, 3, '三个数字控件默认都在')
+  assert.equal(numericInputs(tree).length, 4, '四个数字控件默认都在')
   assert.ok(allText(tree).includes('搜索设置'), '顶部有明确的标题')
   // 标题旁**不再**放一段重复说明（每个参数都有自己的 ⓘ，见上一条 HintMarker 用例）。
   // 这条钉住“别把它加回来”——它是被用户点名删掉的冗余文案。

@@ -574,7 +574,7 @@ test('maskGuidanceSection: 只清空引导段，段里没有它时原样返回',
   assert.equal(maskGuidanceSection(empty), empty, '空列表同理')
 })
 
-test('resolveRuntimeConfig: 缺省、maxDiscovered 下限抬到 maxResults、非法值抛错', () => {
+test('resolveRuntimeConfig: 缺省、基础下限、额外保护范围与非法值', () => {
   const config = resolveRuntimeConfig()
   assert.equal(config.toolName, DEFAULTS.toolName)
   assert.equal(config.maxCatalogChars, DEFAULTS.maxCatalogChars)
@@ -582,7 +582,12 @@ test('resolveRuntimeConfig: 缺省、maxDiscovered 下限抬到 maxResults、非
   // 这件本用例唯一想守的事（同 L207-210 的模式）。
   assert.equal(config.maxResults, DEFAULTS.maxResults)
   assert.equal(config.maxDiscovered, DEFAULTS.maxDiscovered)
+  assert.equal(config.extraProtection, DEFAULTS.extraProtection)
   assert.equal(resolveRuntimeConfig({ maxResults: 5, maxDiscovered: 2 }).maxDiscovered, 5)
+  assert.equal(resolveRuntimeConfig({ extraProtection: 0 }).extraProtection, 0)
+  for (const extraProtection of [-1, 5, 1.5, '4']) {
+    assert.throws(() => resolveRuntimeConfig({ extraProtection }), /extraProtection/)
+  }
   // 门槛两键已删除：不再有缺省值，写进来必须**显式报错**（C3：静默忽略会让后人以为它还在生效）。
   assert.equal('threshold' in DEFAULTS, false, 'DEFAULTS 里不得再有 threshold')
   assert.equal('minServerTools' in DEFAULTS, false, 'DEFAULTS 里不得再有 minServerTools')
@@ -712,6 +717,7 @@ function createFixture({ schemas = [], events = [], messages = [], config = {}, 
   const runtime = installToolSearchRuntime(ctx, config)
   return {
     ctx, agent, handlers, guards, sections, registered,
+    emit: (name, ...args) => handlers.get(name)?.(...args),
     /** 宿主此刻会渲染出的 `tools:sdk` 原文（可见工具去掉 run_code，每条带 output）。 */
     hostSdkText: () => renderToolsSdk(currentSchemas.filter((entry) => entry.name !== 'run_code').map(stripOutput)),
     visibleSchemas: () => currentSchemas,
@@ -782,7 +788,7 @@ test('install: 注册搜索工具、守卫、引导 section，并订阅 assemble
   // Agent-owned CUA provider watch 跟随其 scope effect 安装/卸载；管理器还订阅创建、销毁与 Host 的提示词变化。
   // 目录仍只订阅一次 tools/change（用它推进 revision）。
   assert.deepEqual([...fixture.handlers.keys()].sort(), [
-    'agent/created', 'agent/disposed', 'agent/pre-step', 'system-prompt/assemble', 'system-prompt/change', 'tools/change',
+    'agent/created', 'agent/disposed', 'agent/pre-step', 'system-prompt/assemble', 'system-prompt/change', 'tools/change', 'tools/result',
   ])
   fixture.cleanup()
   assert.equal(fixture.registered.size, 0)
@@ -2123,6 +2129,172 @@ test('maxDiscovered 上限：单批 select 超过上限时不得淘汰本批', a
   assert.equal(after.discoveredCount, 3, '下一批按 cap 回落')
   assert.deepEqual(after.discoverySnapshot.orderedEntries.map(({ name }) => name), ['mcp__jshook__tool_3', 'mcp__jshook__tool_4', 'mcp__jshook__tool_9'])
   fixture.cleanup()
+})
+
+const RETENTION_SCHEMAS = [
+  ...Array.from({ length: 10 }, (_, index) => ({
+    name: `mcp__alpha__a${index + 1}`,
+    description: `Alpha operation ${index + 1}.`,
+    parameters: { type: 'object', properties: { alpha: { type: 'string' } } },
+  })),
+  ...Array.from({ length: 10 }, (_, index) => ({
+    name: `mcp__beta__b${index + 1}`,
+    description: `Beta operation ${index + 1}.`,
+    parameters: { type: 'object', properties: { beta: { type: 'string' } } },
+  })),
+  ...Array.from({ length: 4 }, (_, index) => ({
+    name: `mcp__gamma__c${index + 1}`,
+    description: `Gamma operation ${index + 1}.`,
+    parameters: { type: 'object', properties: { gamma: { type: 'string' } } },
+  })),
+]
+const RETENTION_CONFIG = {
+  deferServers: ['alpha', 'beta', 'gamma'],
+  serverNames: ['alpha', 'beta', 'gamma'],
+  maxDiscovered: 20,
+  extraProtection: 4,
+}
+const retentionNames = (prefix, count) => Array.from(
+  { length: count },
+  (_, index) => `mcp__${prefix === 'a' ? 'alpha' : prefix === 'b' ? 'beta' : 'gamma'}__${prefix}${index + 1}`,
+)
+const successfulUse = (fixture, name) => {
+  const execution = { name, agent: fixture.agent }
+  assert.equal(
+    fixture.guards[0](execution),
+    undefined,
+    `${name} must be callable before the successful execution event`,
+  )
+  fixture.emit('tools/result', execution, { isError: false, content: [], meta: {} })
+}
+
+test('弹性保护：反复使用的 A1 在容量淘汰后仍可直接调用', async () => {
+  const fixture = createFixture({ schemas: RETENTION_SCHEMAS, config: RETENTION_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const a = retentionNames('a', 10)
+    const b = retentionNames('b', 10)
+    await search.execute({ query: `select:${a.join(',')}` }, { agent: fixture.agent })
+    successfulUse(fixture, a[0])
+    await search.execute({ query: `select:${b.join(',')}` }, { agent: fixture.agent })
+    successfulUse(fixture, a[0])
+    const pressure = await search.execute({ query: 'select:mcp__gamma__c1' }, { agent: fixture.agent })
+    assert.equal(
+      fixture.guards[0]({ name: a[0], agent: fixture.agent }),
+      undefined,
+      'A1 was recently used and must not be the capacity victim',
+    )
+    assert.equal(pressure.discoveredCount, 21, 'one recently used tool should consume one elastic slot')
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('弹性保护：A2 稍后首次使用仍可调用，并在下一次容量淘汰时获得保护', async () => {
+  const fixture = createFixture({ schemas: RETENTION_SCHEMAS, config: RETENTION_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const a = retentionNames('a', 10)
+    const b = retentionNames('b', 10)
+    await search.execute({ query: `select:${a.join(',')}` }, { agent: fixture.agent })
+    successfulUse(fixture, a[0])
+    await search.execute({ query: `select:${b.join(',')}` }, { agent: fixture.agent })
+    successfulUse(fixture, a[0])
+    successfulUse(fixture, a[1])
+    await search.execute({ query: 'select:mcp__gamma__c1' }, { agent: fixture.agent })
+    successfulUse(fixture, a[1])
+    await search.execute({ query: 'select:mcp__gamma__c2' }, { agent: fixture.agent })
+    assert.equal(
+      fixture.guards[0]({ name: a[1], agent: fixture.agent }),
+      undefined,
+      'A2 was used before the second pressure event and must be protected too',
+    )
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('弹性保护：并行调用都成功时各自留下使用证据，容量压力不会提前收回', async () => {
+  const fixture = createFixture({ schemas: RETENTION_SCHEMAS, config: RETENTION_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const a = retentionNames('a', 10)
+    const b = retentionNames('b', 10)
+    await search.execute({ query: `select:${a.join(',')}` }, { agent: fixture.agent })
+    const first = { name: a[0], agent: fixture.agent }
+    const second = { name: a[1], agent: fixture.agent }
+    assert.equal(fixture.guards[0](first), undefined)
+    assert.equal(fixture.guards[0](second), undefined)
+    fixture.emit('tools/result', first, { isError: false, content: [], meta: {} })
+    fixture.emit('tools/result', second, { isError: false, content: [], meta: {} })
+    await search.execute({ query: `select:${b.join(',')}` }, { agent: fixture.agent })
+    await search.execute({ query: 'select:mcp__gamma__c1' }, { agent: fixture.agent })
+    await search.execute({ query: 'select:mcp__gamma__c2' }, { agent: fixture.agent })
+    assert.equal(fixture.guards[0](first), undefined)
+    assert.equal(fixture.guards[0](second), undefined)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('弹性保护：guard 放行和失败结果都不能制造近期使用证据', async () => {
+  const fixture = createFixture({ schemas: RETENTION_SCHEMAS, config: RETENTION_CONFIG })
+  try {
+    const search = fixture.registered.get('tool_search')
+    const a = retentionNames('a', 10)
+    const b = retentionNames('b', 10)
+    await search.execute({ query: `select:${a.join(',')}` }, { agent: fixture.agent })
+    const execution = { name: a[0], agent: fixture.agent }
+    assert.equal(fixture.guards[0](execution), undefined)
+    fixture.emit('tools/result', execution, { isError: true, content: [], meta: {} })
+    await search.execute({ query: `select:${b.join(',')}` }, { agent: fixture.agent })
+    await search.execute({ query: 'select:mcp__gamma__c1' }, { agent: fixture.agent })
+    assert.match(
+      fixture.guards[0]({ name: a[0], agent: fixture.agent }) ?? '',
+      /is deferred/,
+      '失败调用不能因 guard 放行而获得额外保护',
+    )
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('弹性保护：重装只恢复基础集合，额外保护不借恢复延续旧权限', async () => {
+  const projections = fakeProjections()
+  const fixture = createFixture({ schemas: RETENTION_SCHEMAS, config: RETENTION_CONFIG, projections })
+  const a = retentionNames('a', 10)
+  const b = retentionNames('b', 10)
+  try {
+    const search = fixture.registered.get('tool_search')
+    const commitResult = async (query, seq) => {
+      const value = await search.execute({ query }, { agent: fixture.agent })
+      projections.commit(fixture.agent.session, toolResultEvent(search, value, seq))
+      return value
+    }
+    await commitResult(`select:${a.join(',')}`, 1)
+    successfulUse(fixture, a[0])
+    await commitResult(`select:${b.join(',')}`, 2)
+    await commitResult('select:mcp__gamma__c1', 3)
+    assert.equal(fixture.guards[0]({ name: a[0], agent: fixture.agent }), undefined)
+  } finally {
+    fixture.cleanup()
+  }
+
+  const dispose = installToolSearchRuntime(fixture.ctx, RETENTION_CONFIG)
+  try {
+    await dispose.ready
+    assert.match(
+      fixture.guards[0]({ name: a[0], agent: fixture.agent }) ?? '',
+      /is deferred/,
+      '额外保护是运行期事实，重装后不得直接恢复',
+    )
+    const search = fixture.registered.get('tool_search')
+    const rediscovered = await search.execute({ query: `select:${a[0]}` }, { agent: fixture.agent })
+    assert.deepEqual(rediscovered.discoveredTools, [a[0]])
+    assert.equal(fixture.guards[0]({ name: a[0], agent: fixture.agent }), undefined)
+  } finally {
+    await dispose()
+  }
 })
 
 test('混合批次：本批返回的已发现工具不得被本次淘汰（守卫不得反口）', async () => {

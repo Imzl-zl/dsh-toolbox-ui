@@ -144,3 +144,57 @@ test('evict 的 cap 抬到本批长度：一次 select 超过上限时不得淘�
   assert.deepEqual(discovery.snapshot(agent), ['3', '4'])
 })
 
+test('弹性保护只活在当前运行期，恢复快照不携带额外名额', () => {
+  const first = store({ maxDiscovered: 2, extraProtection: 1 })
+  const agent = { id: 'persist-base-only' }
+  first.commit(agent, entries(['a', 'b']), 2)
+  first.touch(agent, 'a', 'identity:a')
+  first.touch(agent, 'b', 'identity:b')
+  const committed = first.commit(agent, entries(['c']), 1)
+  assert.deepEqual(committed.entries.map((entry) => entry.name), ['b', 'c'])
+  assert.deepEqual(first.snapshot(agent), ['a', 'b', 'c'], '当前运行期仍可调用额外保护项')
+  assert.equal(committed.size, 3)
+
+  const second = store({
+    maxDiscovered: 2,
+    extraProtection: 1,
+    restore: () => committed.entries,
+  })
+  const restored = { id: 'restored' }
+  assert.deepEqual(second.snapshot(restored), ['b', 'c'], '重装不得从保护恢复额外权限')
+})
+
+test('权限撤回、身份变化或转常驻会释放额外保护，基础项的暂时缺席仍按原契约保留', () => {
+  const discovery = store({ maxDiscovered: 2, extraProtection: 1 })
+  const agent = { id: 'reconcile-protected' }
+  discovery.commit(agent, entries(['a', 'b']), 2)
+  discovery.touch(agent, 'a', 'identity:a')
+  discovery.touch(agent, 'b', 'identity:b')
+  discovery.commit(agent, entries(['c']), 1)
+  assert.deepEqual(discovery.snapshot(agent), ['a', 'b', 'c'])
+
+  const changed = new Map([
+    ['a', { identity: 'identity:new' }],
+    ['b', { identity: 'identity:b' }],
+    ['c', { identity: 'identity:c' }],
+  ])
+  discovery.reconcile(agent, changed, new Set(['a', 'b', 'c']))
+  assert.deepEqual(discovery.snapshot(agent), ['b', 'c'], '保护项换身份后不得保留')
+
+  const retry = store({ maxDiscovered: 2, extraProtection: 1 })
+  const retryAgent = { id: 'reconcile-managed' }
+  retry.commit(retryAgent, entries(['a', 'b']), 2)
+  retry.touch(retryAgent, 'a', 'identity:a')
+  retry.touch(retryAgent, 'b', 'identity:b')
+  retry.commit(retryAgent, entries(['c']), 1)
+  retry.reconcile(retryAgent, new Map([
+    ['a', { identity: 'identity:a' }],
+    ['b', { identity: 'identity:b' }],
+    ['c', { identity: 'identity:c' }],
+  ]), new Set(['b', 'c']))
+  assert.deepEqual(retry.snapshot(retryAgent), ['b', 'c'], '转常驻后释放额外名额')
+
+  retry.reconcile(retryAgent, new Map([['b', { identity: 'identity:b' }]]), new Set(['b']))
+  assert.deepEqual(retry.snapshot(retryAgent), ['b', 'c'], '基础项暂时不在当前准入时仍保留原发现证据')
+})
+

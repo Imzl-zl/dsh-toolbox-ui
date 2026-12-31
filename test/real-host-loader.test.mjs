@@ -303,7 +303,12 @@ test('real loader host: 插件按 bundle 安装（patch 里没有自己的条目
 
     const saved = await host.manager.updateToolSearchSettings({ settings: { maxResults: 6 } })
     // 目录预算写**字面** undefined：跟 DEFAULTS 比等于自己跟自己比，默认值哪天被改回数字也测不出来。
-    assert.deepEqual(saved.settings, { maxResults: 6, maxCatalogChars: undefined, maxDiscovered: DEFAULTS.maxDiscovered })
+    assert.deepEqual(saved.settings, {
+      maxResults: 6,
+      maxCatalogChars: undefined,
+      maxDiscovered: DEFAULTS.maxDiscovered,
+      extraProtection: DEFAULTS.extraProtection,
+    })
 
     const written = await readFile(host.patch, 'utf8')
     assert.match(written, /welcomeNoticeVersion/, '别人的条目不受影响')
@@ -418,6 +423,7 @@ test('real loader host: 面板改延迟参数 → 写进 plugin patch 并当场�
       maxResults: DEFAULTS.maxResults,
       maxCatalogChars: DEFAULTS.maxCatalogChars,
       maxDiscovered: DEFAULTS.maxDiscovered,
+      extraProtection: DEFAULTS.extraProtection,
     }
     const registered = () => toolList(host.tools).find((schema) => schema.name === 'tool_search')
 
@@ -429,7 +435,12 @@ test('real loader host: 面板改延迟参数 → 写进 plugin patch 并当场�
 
     // 2) 写：三个都改，落盘是稀疏的（都≠默认，所以三个都写）。
     const saved = await host.manager.updateToolSearchSettings({ settings: { maxResults: 25, maxCatalogChars: 120, maxDiscovered: 25 } })
-    assert.deepEqual(saved.settings, { maxResults: 25, maxCatalogChars: 120, maxDiscovered: 25 })
+    assert.deepEqual(saved.settings, {
+      maxResults: 25,
+      maxCatalogChars: 120,
+      maxDiscovered: 25,
+      extraProtection: DEFAULTS.extraProtection,
+    })
     const written = await readFile(host.patch, 'utf8')
     assert.match(written, /# profile patch：注释必须原样保留/, '注释不得被写丢')
     assert.match(written, /serverName: fs/, '别的条目一个字都不该动')

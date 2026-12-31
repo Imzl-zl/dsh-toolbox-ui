@@ -34,7 +34,12 @@ const PLUGIN = 'dsh-toolbox-ui'
 test('配置 schema：没有 config 时也要通过（否则每个老 profile 升级后都起不来）', () => {
   // loader 对 `- id: mcp-manager-ui / name: dsh-toolbox-ui` 这种没有 config 的行传 undefined。
   // 若 schema 不接受 undefined，升级即等于面板消失——这是这条用例存在的唯一理由。
-  const defaults = { maxResults: DEFAULTS.maxResults, maxCatalogChars: DEFAULTS.maxCatalogChars, maxDiscovered: DEFAULTS.maxDiscovered }
+  const defaults = {
+    maxResults: DEFAULTS.maxResults,
+    maxCatalogChars: DEFAULTS.maxCatalogChars,
+    maxDiscovered: DEFAULTS.maxDiscovered,
+    extraProtection: DEFAULTS.extraProtection,
+  }
   for (const raw of [undefined, {}, { toolSearch: undefined }]) {
     const result = validate(raw)
     assert.equal(result.issues, undefined, `${JSON.stringify(raw)} 必须通过校验：${JSON.stringify(result.issues)}`)
@@ -63,16 +68,21 @@ test('cordis 的真实校验路径接受"没有 config"（存量 profile 的升�
   assert.throws(() => resolveConfig(McpManagerGateway, { toolsearch: { maxResults: 20 } }), /invalid config/)
 })
 
-test('配置 schema：只认三个键，非法值与未知键当场报错', () => {
-  const ok = validate({ toolSearch: { maxResults: 20, maxCatalogChars: 120, maxDiscovered: 30 } })
+test('配置 schema：只认四个键，非法值与未知键当场报错', () => {
+  const ok = validate({ toolSearch: { maxResults: 20, maxCatalogChars: 120, maxDiscovered: 30, extraProtection: 3 } })
   assert.equal(ok.issues, undefined)
-  assert.deepEqual(ok.value, { toolSearch: { maxResults: 20, maxCatalogChars: 120, maxDiscovered: 30 } })
+  assert.deepEqual(ok.value, { toolSearch: { maxResults: 20, maxCatalogChars: 120, maxDiscovered: 30, extraProtection: 3 } })
 
   // 数值必须是指数级正整数：0 / 负数 / 小数 / 字符串都不接受（resolveRuntimeConfig 同样拒）。
   for (const bad of [0, -1, 1.5, '10', null]) {
     const result = validate({ toolSearch: { maxResults: bad } })
     assert.ok(result.issues?.length > 0, `maxResults=${JSON.stringify(bad)} 必须被拒`)
     assert.equal(result.issues[0].path.join('.'), 'toolSearch.maxResults')
+  }
+  assert.equal(validate({ toolSearch: { extraProtection: 0 } }).issues, undefined, '0 必须可写并关闭额外保护')
+  assert.equal(validate({ toolSearch: { extraProtection: 4 } }).issues, undefined)
+  for (const bad of [-1, 5, 1.5, '2', null]) {
+    assert.ok(validate({ toolSearch: { extraProtection: bad } }).issues?.length > 0, `extraProtection=${JSON.stringify(bad)} 必须被拒`)
   }
 
   // 已删除的键必须报错，而不是"写了但没人读"——descriptionChars 与两道门槛都属这一类。
@@ -102,6 +112,7 @@ test('生效值：缺省跟随 DEFAULTS，maxDiscovered 的下限抬到 maxResul
     // 字面 undefined（不跟 DEFAULTS 比）：默认一旦被改回某个数字，这条要红，而不是跟着一起变。
     maxCatalogChars: undefined,
     maxDiscovered: DEFAULTS.maxDiscovered,
+    extraProtection: DEFAULTS.extraProtection,
   })
   // 规则不在本模块重抄：maxDiscovered 低于 maxResults 时按 runtime 的同一规则抬上去。
   assert.equal(effectiveToolSearchSettings({ maxResults: 30, maxDiscovered: 5 }).maxDiscovered, 30)
@@ -124,6 +135,8 @@ test('写侧归一：与默认相同的值不落盘（否则将来调整默认�
   // maxDiscovered 与默认相同（20）而 maxResults 抬高时不重复写 20；抬到 30 之后写 30——
   // 因为它此刻确实不是默认值，读回来必须还是 30。
   assert.deepEqual(normalizeToolSearchSettings({ maxResults: 30 }), { maxResults: 30, maxDiscovered: 30 })
+  assert.deepEqual(normalizeToolSearchSettings({ extraProtection: 0 }), { extraProtection: 0 })
+  assert.deepEqual(normalizeToolSearchSettings({ extraProtection: DEFAULTS.extraProtection }), {})
   // 非法值在这一层就抛（与 resolveRuntimeConfig 的报错同一来源）。
   assert.throws(() => normalizeToolSearchSettings({ maxResults: 0 }), /maxResults/)
 })

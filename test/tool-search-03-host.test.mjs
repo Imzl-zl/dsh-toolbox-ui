@@ -1179,6 +1179,7 @@ test('0.3 PTC：LRU 淘汰只发单工具撤回，再发现无多余替换提示
     candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
     maxResults: 1,
     maxDiscovered: 2,
+    extraProtection: 0,
   })
   t.after(async () => { await runtime(); unbindConnectionTools(); await connection.fiber.dispose(); for (const scope of scopes) await scope.dispose(); await disposeHost(ctx); await rm(connection.dir, { recursive: true, force: true }) })
   await runtime.ready
@@ -1234,6 +1235,124 @@ test('0.3 PTC：LRU 淘汰只发单工具撤回，再发现无多余替换提示
   for (const entry of rebuiltSections.values()) {
     if (!entry.entry.name.startsWith('tools:sdk:discovered:')) continue
     assert.ok(entry.text.trim() !== '', 'rebuild 中存活的单工具段必须有正文')
+  }
+})
+
+test('0.3 Native：成功调用后的弹性保护跨容量淘汰保留，并行复用不再搜索', { skip: legSkipReason('0.3', SKIP_03_PRESENTATION) }, async (t) => {
+  const ctx = await compose()
+  const scopes = []
+  const connection = await connectFixture(ctx, scopes, 'retention-native', { multi: true })
+  const adapter = new MockAdapter([
+    toolCallResponse('search-echo', 'tool_search', { query: 'select:mcp__catalog__echo' }),
+    toolCallResponse('call-echo', 'mcp__catalog__echo', { text: 'e-1' }),
+    toolCallResponse('search-alpha', 'tool_search', { query: 'select:mcp__catalog__alpha' }),
+    toolCallResponse('call-alpha', 'mcp__catalog__alpha', { text: 'a-1' }),
+    toolCallResponse('search-beta', 'tool_search', { query: 'select:mcp__catalog__beta' }),
+    toolCallResponse('search-gamma', 'tool_search', { query: 'select:mcp__catalog__gamma' }),
+    multiToolCallResponse([
+      { id: 'reuse-echo', name: 'mcp__catalog__echo', args: { text: 'e-2' } },
+      { id: 'reuse-alpha', name: 'mcp__catalog__alpha', args: { text: 'a-2' } },
+    ]),
+    textResponse('done'),
+  ])
+  const agent = await makeAgent(ctx, 'elastic-native', adapter)
+  const projected = new Map()
+  const project = () => {
+    for (const definition of connection.definitions()) {
+      const name = definition.name
+      const visible = runtime.isVisibleFor(agent, name)
+      const existing = projected.get(name)
+      if (visible && existing === undefined) projected.set(name, agent.ctx.tools.register(definition))
+      if (!visible && existing !== undefined) { existing(); projected.delete(name) }
+    }
+  }
+  const runtime = installToolSearchRuntime(ctx, {
+    deferServers: () => ['catalog'],
+    serverNames: () => ['catalog'],
+    candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
+    onDiscoveryCommitted: () => project(),
+    maxResults: 1,
+    maxDiscovered: 2,
+  })
+  t.after(async () => {
+    await runtime()
+    await connection.fiber.dispose()
+    for (const scope of scopes) await scope.dispose()
+    await disposeHost(ctx)
+    await rm(connection.dir, { recursive: true, force: true })
+  })
+  await runtime.ready
+  project()
+
+  await send(agent, 'reuse recently called tools after capacity pressure')
+  const events = await readSessionEvents(agent)
+  const results = events.filter((event) => event.type === 'tool/result').map((event) => event.data)
+  for (const [callId, marker] of [['reuse-echo', 'e-2'], ['reuse-alpha', 'a-2']]) {
+    const result = results.find((entry) => entry.message?.toolCallId === callId)
+    assert.notEqual(result?.message?.isError, true, `${callId} 必须直接成功：${JSON.stringify(result)}`)
+    assert.ok(JSON.stringify(result?.message?.content).includes(`retention-native:${marker}`), `${callId} 必须真实打到 MCP`)
+  }
+  const lastRequestTools = adapter.requests.at(-1)?.tools.map((tool) => tool.name) ?? []
+  assert.ok(lastRequestTools.includes('mcp__catalog__echo'))
+  assert.ok(lastRequestTools.includes('mcp__catalog__alpha'))
+  assert.equal(
+    events.filter((event) => event.type === 'tool/result'
+      && event.data?.message?.toolCallId?.startsWith('search-')).length,
+    4,
+    '复用必须直接调用，不能补偿搜索',
+  )
+})
+
+test('0.3 PTC：同程序并行复用受弹性保护，嵌套成功结果留下使用证据', { skip: legSkipReason('0.3', SKIP_03_PRESENTATION) }, async (t) => {
+  const ctx = await compose({ ptc: true })
+  const scopes = []
+  const connection = await connectFixture(ctx, scopes, 'retention-ptc', { multi: true })
+  const parallelReuse = [
+    'const results = await Promise.all([',
+    "  tools.mcp__catalog__echo({ text: 'e-2' }),",
+    "  tools.mcp__catalog__alpha({ text: 'a-2' }),",
+    '])',
+    'return results',
+  ].join('\n')
+  const adapter = new MockAdapter([
+    toolCallResponse('ret-1', 'run_code', { code: discoverAndCallProgram('mcp__catalog__echo', 'e-1'), description: 'Load and call echo' }),
+    toolCallResponse('ret-2', 'run_code', { code: discoverAndCallProgram('mcp__catalog__alpha', 'a-1'), description: 'Load and call alpha' }),
+    toolCallResponse('ret-3', 'run_code', { code: discoverOnlyProgram('mcp__catalog__beta'), description: 'Load beta' }),
+    toolCallResponse('ret-4', 'run_code', { code: discoverOnlyProgram('mcp__catalog__gamma'), description: 'Load gamma' }),
+    toolCallResponse('ret-5', 'run_code', { code: parallelReuse, description: 'Reuse both loaded tools in parallel' }),
+    textResponse('done'),
+  ])
+  const agent = await makeAgent(ctx, 'elastic-ptc', adapter)
+  const unbindConnectionTools = bindConnectionTools(agent, connection)
+  const runtime = installToolSearchRuntime(ctx, {
+    deferServers: () => ['catalog'],
+    serverNames: () => ['catalog'],
+    candidatesFor: () => toolCatalogFor(ctx).definitions(undefined).concat(connection.definitions()),
+    maxResults: 1,
+    maxDiscovered: 2,
+  })
+  t.after(async () => {
+    await runtime()
+    unbindConnectionTools()
+    await connection.fiber.dispose()
+    for (const scope of scopes) await scope.dispose()
+    await disposeHost(ctx)
+    await rm(connection.dir, { recursive: true, force: true })
+  })
+  await runtime.ready
+
+  await send(agent, 'reuse recently called PTC tools after pressure')
+  const events = await readSessionEvents(agent)
+  const dispatches = events.filter((event) => event.type === 'tool/ptc-dispatch')
+  assert.equal(dispatches.filter((event) => event.data?.name === 'tool_search').length, 4)
+  for (const [name, marker] of [
+    ['mcp__catalog__echo', 'e-2'],
+    ['mcp__catalog__alpha', 'a-2'],
+  ]) {
+    const calls = dispatches.filter((event) => event.data?.name === name)
+    assert.equal(calls.length, 2, `${name} 应有一次首次调用和一次并行复用`)
+    assert.notEqual(calls.at(-1).data.isError, true, `${name} 的并行复用必须成功`)
+    assert.ok(JSON.stringify(calls.at(-1).data.content).includes(`retention-ptc:${marker}`))
   }
 })
 
@@ -1616,6 +1735,7 @@ test('0.3 Native：LRU 淘汰 0 条 system/message，关闭 defer 显式撤回�
     onDiscoveryCommitted: () => project(),
     maxResults: 1,
     maxDiscovered: 2,
+    extraProtection: 0,
   })
   t.after(async () => {
     await runtime()

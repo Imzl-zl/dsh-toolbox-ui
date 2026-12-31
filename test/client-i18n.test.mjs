@@ -289,7 +289,14 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     // C2 的参数表单：三个字段各有一条标签与一段 ⓘ 说明（说明文字是 tooltip 内容，
     // 同样在渲染点过 t()）。表字段名从 hint 改成 about：它是给普通人的"这个数管什么"，
     // 不是给懂行的人看的实测记录。
-    ...i18n.SEARCH_PARAM_FIELDS.flatMap((field) => [field.label, field.about]),
+    ...i18n.SEARCH_PARAM_FIELDS.flatMap((field) => [
+      field.label,
+      ...(typeof field.about === 'string' ? [field.about] : []),
+    ]),
+    '额外保护已关闭。',
+    '设为 0 可关闭额外保护。',
+    '需要时最多保留 {total} 个工具，会多占上下文。设为 0 可关闭额外保护。',
+    '额外保护需要 0 到 4 的整数',
     ...Object.values(i18n.BUILTIN_CATEGORY_LABELS),
     ...Object.values(i18n.BUILTIN_LABELS),
     ...toolboxLabels,
@@ -662,9 +669,9 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     const englishKeys = Object.keys(dictionaries.en).sort()
     const russianKeys = Object.keys(dictionaries.ru).sort()
     assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
-    assert.equal(englishKeys.length, 998, '词典覆盖工作区恢复、搜索、文件清单、工具来源与精简页的用户文案')
+    assert.equal(englishKeys.length, 1003, '词典覆盖工作区恢复、搜索、文件清单、工具来源与精简页的用户文案')
     const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
-    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 197, '当前分支有 197 个带占位符词条')
+    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 198, '当前分支有 198 个带占位符词条')
     let cyrillicCount = 0
     for (const key of englishKeys) {
       const translation = dictionaries.ru[key]

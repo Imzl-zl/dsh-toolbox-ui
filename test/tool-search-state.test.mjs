@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { z } from 'zod'
 import {
   PROJECTION_KEY,
+  activeEntries,
   createState,
   discover,
   discoveryProjection,
@@ -102,6 +103,65 @@ test('evict: 返回被淘汰的名字，且淘汰后版本号前进（目录文�
   assert.deepEqual(evict(state, 2), ['a'])
   assert.notEqual(versionOf(state), before, '成员变了，目录文本缓存键必须变')
   assert.deepEqual([...state.discovered.keys()].sort(), ['b', 'c'])
+})
+
+test('弹性保护：只为因容量淘汰的已用项占用额外名额，无压力不补满', () => {
+  const state = createState()
+  discover(state, ['a', 'b', 'c'])
+  assert.equal(sizeOf(state), 3, '没有容量压力时不得预占额外名额')
+  touch(state, 'a')
+  touch(state, 'b')
+  discover(state, ['d'])
+  assert.deepEqual(evict(state, 2, 2), ['c', 'a'])
+  assert.deepEqual([...state.discovered.keys()].sort(), ['b', 'd'])
+  assert.deepEqual([...state.protected.keys()], ['a'])
+  assert.deepEqual(activeEntries(state).map((entry) => entry.name).sort(), ['a', 'b', 'd'])
+  assert.equal(sizeOf(state), 3)
+})
+
+test('弹性保护：名额满时按最近成功使用替换，未用项和更早保护项退出', () => {
+  const state = createState()
+  discover(state, ['a', 'b', 'c'])
+  touch(state, 'a')
+  touch(state, 'b')
+  discover(state, ['d'])
+  assert.deepEqual(evict(state, 2, 1), ['c', 'a'])
+  assert.deepEqual([...state.protected.keys()], ['a'])
+  discover(state, ['e'])
+  assert.deepEqual(evict(state, 2, 1), ['b'])
+  assert.deepEqual([...state.discovered.keys()].sort(), ['d', 'e'])
+  assert.deepEqual([...state.protected.keys()], ['b'], '最近调用的 b 取代较早的 a')
+  assert.equal(activeEntries(state).some((entry) => entry.name === 'a'), false)
+})
+
+test('弹性保护：0 关闭，重搜回到基础集合会释放名额，换身份不继承使用证据', () => {
+  const off = createState()
+  discover(off, ['a', 'b', 'c'])
+  touch(off, 'a')
+  touch(off, 'b')
+  touch(off, 'c')
+  discover(off, ['d'])
+  evict(off, 2, 0)
+  assert.equal(activeEntries(off).some((entry) => entry.name === 'a'), false)
+
+  const state = createState()
+  const identityEntries = (names) => names.map((name) => ({ name, identity: `identity:${name}` }))
+  discover(state, identityEntries(['a', 'b', 'c']))
+  touch(state, 'a')
+  discover(state, identityEntries(['d']))
+  evict(state, 2, 1)
+  assert.deepEqual(discover(state, identityEntries(['a'])), [], '回到基础不算新发现')
+  assert.equal(state.protected.size, 0, '再次进入基础集合必须释放额外名额')
+  assert.equal(state.discovered.get('a').lastUsed > 0, true)
+
+  const replaced = createState()
+  discover(replaced, identityEntries(['a', 'b', 'c']))
+  touch(replaced, 'a')
+  discover(replaced, identityEntries(['d']))
+  evict(replaced, 2, 1)
+  discover(replaced, [{ name: 'a', identity: 'identity:new' }])
+  assert.equal(replaced.protected.has('a'), false)
+  assert.equal(replaced.discovered.get('a').lastUsed, undefined, '同名新契约不得继承旧调用证据')
 })
 
 test('seed: 按发现顺序播种，最旧的先被淘汰', () => {
