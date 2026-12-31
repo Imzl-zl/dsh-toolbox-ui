@@ -67,14 +67,14 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 - **Import** configuration from other clients installed on this machine: Claude Code, Codex, OpenCode, pi, Claude Desktop, Cursor, Windsurf, VS Code, Gemini CLI, Roo Code and the cross-tool shared config — or paste JSON directly. Previewed before writing, with merge and replace modes
 - **Move servers between workspaces**: copy this project's MCP servers into another registered workspace (done inside the Host, so credentials never pass through the browser), or export the whole project config as JSON
 - **Tool groups and bulk changes**: the Tools page supports selection across built-in, toolbox, MCP and other tools; the action bar applies resident / on-demand / follow to the selection (or to the current filter result when nothing is selected) with a one-step undo. "Save as group" turns that batch into a named group with its own default plus per-tool exceptions, and new members inherit it. Groups live in `config.customGroups` in the profile patch and are global; project scopes are read-only
-- **Deferred tool loading (ToolSearch)**: a server's tools no longer have to stay resident in context every turn — the model first sees a **name-only** catalog and, once `tool_search` finds a tool (by keyword or `select:<exact name>`), its full parameter schema enters the tool list and becomes directly callable. Off by default: the "Deferred / Resident" chip on a row changes the **server default** (a group policy), while per-tool overrides on the Tools page can still keep individual tools elsewhere; set `DSH_MCP_TOOL_SEARCH=off` to fall back to full injection everywhere. A tool marked "On demand" must be found via `tool_search` before it can be called; when there is nothing to search the search entry point itself disappears. Its three limits live under "Search settings" at the **top** of the Tools page and are stored as `config.toolSearch` in the profile patch. For unfamiliar names, the model can use `mode: "browse"` to page through current source purposes and declared argument names, then load by exact name; browsing metadata alone neither loads nor executes tools. This requires only the plugin, with no embedding model download or separate service
+- **Deferred tool loading (ToolSearch)**: a server's tools no longer have to stay resident in context every turn — the model first sees a **name-only** catalog and, once `tool_search` finds a tool (by keyword or `select:<exact name>`), its full parameter schema enters the tool list and becomes directly callable. Off by default: the "Deferred / Resident" chip on a row changes the **server default** (a group policy), while per-tool overrides on the Tools page can still keep individual tools elsewhere; set `DSH_MCP_TOOL_SEARCH=off` to fall back to full injection everywhere. A tool marked "On demand" must be found via `tool_search` before it can be called; when there is nothing to search the search entry point itself disappears. Its four settings live under "Search settings" at the **top** of the Tools page and are stored as `config.toolSearch` in the profile patch; up to 4 recently successful tools displaced by the base budget stay available only when needed, and setting the reserve to 0 turns it off without expanding ordinary searches. For unfamiliar names, the model can use `mode: "browse"` to page through current source purposes and declared argument names, then load by exact name; browsing metadata alone neither loads nor executes tools. This requires only the plugin, with no embedding model download or separate service
 - **DSH 0.3 Computer Use guidance loads on demand**: set built-in `cua_run_code` to "On demand" and the initial request no longer carries the full desktop API manual. After discovery, the next top-level model request receives the Host's original complete guidance before desktop calls are allowed. This changes context timing only, not desktop access, approval or sandbox behavior.
 
 **Tools**
 
 - **Built-ins first, grouped by purpose**: files / commands and terminals / desktop control / web / MCP resources / tasks and jobs / subagents and teams / messages / skills and interaction / schedules / code and workspace / host and plugins / other built-ins. Tools actually registered by this plugin get their own "Toolbox plugin" group; MCP tools follow under server groups, and unknown names go into one honest "Other plugins and unrecognised" group. Every group starts collapsed; the top filters by **type** (all / built-in / toolbox / MCP / other) and **loading mode** (all / resident / on demand / overridden)
 - **Three states per row, with the source spelled out**: MCP rows are "Follow the server / Resident / On demand", built-in rows are "Host default / Resident / On demand", and project overrides are "Follow global (current)". Choosing "Follow / default" deletes the override key, so you can always back out. The server default is changed only by the chip on the MCP list (`groups`); this page writes per-tool overrides only (`tools`)
-- **Search settings fixed at the top**: `maxResults` (Results per search), `maxDiscovered` (Discovered tool limit), and the off-by-default "Catalog limit" (`maxCatalogChars`) stay visible at the top; saving writes `config.toolSearch` into the profile patch and takes effect in the current session. `mode` is config-file only; when it overrides settings the page shows a banner and offers no second switch
+- **Search settings fixed at the top**: `maxResults` (Results per search), `maxDiscovered` (Base retention), `extraProtection` (Extra protection, default 4, range 0–4), and the off-by-default "Catalog limit" (`maxCatalogChars`) stay visible at the top; saving writes `config.toolSearch` into the profile patch and takes effect in the current session. `mode` is config-file only; when it overrides settings the page shows a banner and offers no second switch
 
 **Skills**
 
@@ -114,10 +114,10 @@ Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, ab
 
 ```sh
 # Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
-dsh plugin --profile web add dsh-toolbox-ui@^2.4.3
+dsh plugin --profile web add dsh-toolbox-ui@^2.5.0
 
 # Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.4.3
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.5.0
 ```
 
 Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
@@ -136,7 +136,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
 
-> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.4.3`. Version 2.4.3 admits DSH `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1` and verifies `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2` in its release matrix; later versions are no longer declared incompatible up front and remain guarded by runtime capability checks and weekly drift tests. Older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
+> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.5.0`. Version 2.5.0 admits DSH `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1` and verifies `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2` in its release matrix; later versions are no longer declared incompatible up front and remain guarded by runtime capability checks and weekly drift tests. Older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
 
 > ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
 >
@@ -192,7 +192,7 @@ When a newer version exists the panel shows a dismissible banner; pressing Upgra
 
 ## Compatibility
 
-| Item | Version 2.4.3 support and verification scope |
+| Item | Version 2.5.0 support and verification scope |
 |---|---|
 | DeepSeek Harness | Installation admission is `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`; the release matrix verifies `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2`, with development baseline `0.4.0-rc.1` (Cordis 4.3.0 / Loader·Include 1.3.0) and `0.3.0-rc.5` (Cordis 4.2.1 / Loader·Include 1.2.1). The range excludes `0.3.0-rc.4` and 0.4 alpha/beta; `0.4.0-rc.3`, stable releases and later versions are not blocked by the version gate when host capabilities remain compatible (DSH evaluates `engines.dsh` with `includePrerelease`). |
 | Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1`, `@deepseek-ai/cordis-plugin-loader` `>=1.2.1` |

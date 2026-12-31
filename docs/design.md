@@ -542,7 +542,7 @@ RPC 的四张脸（宿主 `@Remote`、`lib/typert.js`、`lib/client.js` 的 desc
 
 **作用域。** 全局策略写插件自己的 `config.toolLoading`；项目策略写 `.dsh/mcp.json` 的
 `toolLoading`（与全局同形）。项目页的「跟随」是删项目键，回落全局组 / 旧 `defer` / 模式。
-搜索参数（`maxResults` / `maxDiscovered` / `maxCatalogChars`）是 `toolSearch` 的另一件事，
+搜索参数（`maxResults` / `maxDiscovered` / `extraProtection` / `maxCatalogChars`）是 `toolSearch` 的另一件事，
 固定在工具页**顶部**的「搜索设置」里，默认可见——它是核心配置，不折叠、不藏到列表末尾。
 
 为什么非 MCP 工具默认常驻：宿主没有公开的工具来源接口，默认藏任何一个都可能藏掉用户的日常

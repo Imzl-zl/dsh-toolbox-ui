@@ -1,6 +1,6 @@
-# ToolSearch 弹性保护更新提示草稿
+# ToolSearch 弹性保护更新提示（已随 v2.5.0 接入）
 
-版本未定，暂不写入 [`lib/whats-new.js`](../../lib/whats-new.js) 或 `package.json`。
+已在 [`lib/whats-new.js`](../../lib/whats-new.js) 写入 `2.5.0` 条目，并同步 [v2.5.0 Release Notes](../../.github/release-notes/v2.5.0.md)。
 
 - 首条：默认可多保留 4 个常用工具，减少重复搜索。
 - 位置：全局 → 搜索设置 → 额外保护

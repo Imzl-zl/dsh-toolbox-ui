@@ -524,7 +524,7 @@ server / Host default / Follow global (current value) / Resident / On demand.
 **Scopes.** Global policy lives in the plugin's `config.toolLoading`; a project's policy lives in
 `.dsh/mcp.json` under the same shape. "Inherit" in a project deletes the project key and falls back
 to the global group, legacy `defer`, then the mode. Search parameters (`maxResults` /
-`maxDiscovered` / `maxCatalogChars`) are the other half — `toolSearch` — and sit in a
+`maxDiscovered` / `extraProtection` / `maxCatalogChars`) are the other half — `toolSearch` — and sit in a
 "Search settings" section at the **top** of the Tools page, visible by default; it is core
 configuration, not a collapsed section at the end of the list.
 
