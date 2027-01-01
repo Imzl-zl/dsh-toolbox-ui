@@ -1,12 +1,12 @@
 # 当前交接
 
-## v2.6.0 发布候选（2027-01-01）
+## v2.6.0 已发布（2027-01-01）
 
-- 版本与发布说明已准备，尚未提交、推标签或发布。现行取舍见 [ADR 0041](docs/adr/0041-session-call-log.md)。
+**v2.6.0 已发布**到 npm（`latest`，带 provenance）与 [GitHub Releases](https://github.com/Imzl-zl/dsh-toolbox-ui/releases/tag/v2.6.0)。发布 tag `v2.6.0` 指向提交 `ff4d864`；流水线 [53076782810](https://github.com/Imzl-zl/dsh-toolbox-ui/actions/runs/53076782810) 的 Linux 全量、三版宿主矩阵和 Ubuntu/macOS/Windows CLI 全部通过。首次流水线因宿主测试混用源码/制品会话模块和系统临时目录别名失败，已分别在 `ff4d864` 修正；npm integrity 为 `sha512-8UeitpkExLwjflprNTlGAihaw9eeZYrwnbwR2RhhkoIC/9iIiwIul7707WjgBCknwZ2dq5pzL1UAnFJ28HvI3w==`。现行取舍见 [ADR 0041](docs/adr/0041-session-call-log.md)。
 - 日志先显示当前会话最新请求，首字与首 Token 分列，可切换「只看请求」。悬浮预览只保留两组占用数和容量条。日志页传 `includeInventory: false` 跳过工具名单，切到工具页立即按同一游标取名单。缺输出量但输入三项齐全时仍可算缓存命中率。
 - 折叠详情按展开挂载，空增量复用原列表，空闲轮询从 1 秒逐步调至 3 秒。宿主直接用条目修订号生成增量，保留游标过期与淘汰重置语义。历史压缩流只读计时所需的片段前缀。
 - 文案已收短：缓存、输出和计时缺失只显示「无缓存数据 / 无输出用量 / 无计时数据」；空状态只保留短标题，工具搜索不再铺陈说明。
-- 定向 **139/139**，全量 **1893/1893**；`client:check`、`contract:check`、`wasm:check`、`git diff --check` 通过。DSH `0.4.0-rc.2` Web 隔离 profile 已验证当前会话请求页、工具页、旧长文案清理与 Esc 关闭。
+- 定向 **139/139**，全量 **1893/1893**；`client:check`、`contract:check`、`wasm:check`、`git diff --check` 通过。DSH `0.4.0-rc.2` Web 隔离 profile 已验证当前会话请求页、工具页、旧长文案清理与 Esc 关闭。GitHub Release 正文已改写为具体优化项、前后数据和验证口径；npm 制品保持已发布的 2.6.0 内容。
 - 已知口径边界：适配器未给缓存读写时只显示 Token 桶；历史请求缺完整起止时间时保持未知；历史工具搜索的后续调用无法还原，保持未知。断网保留最后已取得快照。
 
 ## v2.5.0 已发布（2026-12-31）
