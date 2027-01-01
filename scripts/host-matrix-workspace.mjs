@@ -167,7 +167,8 @@ export async function prepareMatrixDirectory({
     if (!install) {
       throw new Error('新的临时矩阵目录不能使用 --no-install；--no-install 只复用已有归属标记的安装树')
     }
-    const temporaryRoot = await assertRealDirectory(tmpdir(), '系统临时目录')
+    const temporaryRoot = await realpath(tmpdir())
+    await assertRealDirectory(temporaryRoot, '系统临时目录')
     const prefix = `dsh-host-matrix-${identity.host.replace(/[^a-zA-Z0-9._-]/g, '_')}-`
     const path = await mkdtemp(join(temporaryRoot, prefix))
     await writeMarker(path, token, identity)

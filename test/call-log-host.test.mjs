@@ -13,10 +13,10 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import { pluginModuleUrl } from '../test-support/plugin-under-test.mjs'
-import { installSessionActivity, sessionActivityFor } from '../lib/session-activity.js'
 import { canonicalInventory } from '../lib/session-activity-format.js'
 
 const { ToolboxPlugin } = await import(pluginModuleUrl('lib/index.js'))
+const { installSessionActivity, sessionActivityFor } = await import(pluginModuleUrl('lib/session-activity.js'))
 const agentPackage = createRequire(import.meta.url)('@deepseek-ai/dsh-agent/package.json')
 const HAS_HOST_REQUEST_FINISH = agentPackage.version !== '0.3.0-rc.5'
 
