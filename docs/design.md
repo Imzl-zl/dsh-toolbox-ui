@@ -219,7 +219,7 @@ DSH 宿主 API 通过 `peerDependencies` 与 `engines.dsh` 以 `>=0.3.0-rc.5 <0.
 
 - **工具页已知工具名缺口** → `node scripts/update-host-tool-manifest.mjs --source <deepseek-harness> --check` 重新生成并与快照比对；把确认的新名字补进 `lib/client/60-tool-loading.js` 的用途表与三语词典，再跑 `test/builtin-tools-sync.test.mjs` 与 `npm run client:write`。
 
-已实测（2026-09-24，漂移任务 [run 35943153431](https://github.com/Imzl-zl/dsh-mcp-manager-ui/actions/runs/35943153431)，三个渠道各 190 项全绿、0 跳过）：
+已实测（2026-09-24，漂移任务 [run 35943153431](https://github.com/Imzl-zl/dsh-toolbox-ui/actions/runs/35943153431)，三个渠道各 190 项全绿、0 跳过）：
 
 | 渠道 | 宿主 | 结果 |
 |---|---|---|
