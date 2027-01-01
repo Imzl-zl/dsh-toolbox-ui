@@ -208,7 +208,7 @@ How to read the drift job (tiered signal):
 
 - **Known tool-name gaps on the Tools page** → run `node scripts/update-host-tool-manifest.mjs --source <deepseek-harness> --check` to regenerate and compare the snapshot; add confirmed new names to the purpose table in `lib/client/60-tool-loading.js` and the three locale dictionaries, then run `test/builtin-tools-sync.test.mjs` and `npm run client:write`.
 
-Measured (2026-09-24, drift job [run 35943153431](https://github.com/Imzl-zl/dsh-mcp-manager-ui/actions/runs/35943153431), 190 items per channel all green, 0 skipped):
+Measured (2026-09-24, drift job [run 35943153431](https://github.com/Imzl-zl/dsh-toolbox-ui/actions/runs/35943153431), 190 items per channel all green, 0 skipped):
 
 | Channel | Host | Result |
 |---|---|---|
