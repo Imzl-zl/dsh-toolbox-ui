@@ -154,7 +154,8 @@ test('样式常量的模板字符串不得被注释里的反引号提前截断',
   // 只允许有**一个**反引号（它自己的收尾）。
   const segments = [
     ['MCP_CSS', 'const MCP_CSS = `', 'const SKILLS_CSS = '],
-    ['SKILLS_CSS', 'const SKILLS_CSS = `', 'const h = React2.createElement;'],
+    ['SKILLS_CSS', 'const SKILLS_CSS = `', 'const CALL_LOG_CSS = '],
+    ['CALL_LOG_CSS', 'const CALL_LOG_CSS = `', 'const h = React2.createElement;'],
   ]
   for (const [name, open, next] of segments) {
     const from = clientSource.indexOf(open)

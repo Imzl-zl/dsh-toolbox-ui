@@ -106,6 +106,7 @@
 
 **公共**
 
+- **调用记录**：输入栏旁打开当前会话的实时请求与工具记录，首屏显示最新请求的首字、首 Token、总耗时、缓存和用量，可展开详情、只看请求，并在悬浮入口查看工具占用
 - 入口三选一：右下角悬浮按钮（可拖拽、记忆位置）+ 侧栏「工具箱」；可以只留一个，不能都关
 - 跟随 DSH 深色/浅色主题，适配窄屏与移动宽度
 - 更新提示与一键升级：每天最多查一次 npm、可关闭、**绝不自动升级**；升级后弹一次「本次更新内容」，不联网
@@ -114,10 +115,10 @@
 
 ```sh
 # 推荐：npm 安装 —— 之后 `dsh plugin update` 在 ^2.x 内自动升小版本
-dsh plugin --profile web add dsh-toolbox-ui@^2.5.0
+dsh plugin --profile web add dsh-toolbox-ui@^2.6.0
 
 # 或固定 GitHub release tag（不自动跨版本，升级要换 tag 重新 add）
-dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.5.0
+dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.6.0
 ```
 
 装完**重启 `dsh web`**。卸载（不会删除 profile 里已有的 MCP 条目）：
@@ -136,7 +137,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 面板顶部有新版时会显示可关闭的提示条，点「升级」走 DSH 官方的 pluginManager。
 
-> 从 `1.x` 升到 `2.x` 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.5.0`。v2.5.0 的宿主安装准入范围是 `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`，实测验证 `0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`；后续版本不再写死为不兼容，仍由运行时能力检测与每周漂移测试校验兼容性。更早宿主留在 npm 上仍兼容它们的已发布版本（`0.3.0-rc.3` 用 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
+> 从 `1.x` 升到 `2.x` 是**显式跨大版本**（npm 的 `^1` 不会自动跨到 2.0.x）：`dsh plugin --profile web add dsh-toolbox-ui@^2.6.0`。v2.6.0 的宿主安装准入范围是 `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`，实测验证 `0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`；后续版本不再写死为不兼容，仍由运行时能力检测与每周漂移测试校验兼容性。更早宿主留在 npm 上仍兼容它们的已发布版本（`0.3.0-rc.3` 用 `2.2.0`，`0.2.2` 与 `0.3.0-rc.2` 用 `2.1.0`，`0.2.1` 及更早用 `1.16.4`）。
 
 > ⚠️ **1.6.1 及更早的版本不会提示 1.6.2 及之后的新版。** 它们的更新检查读的是本仓库的 release feed，而那段时间该 feed 的 latest 被另一条产品线（已冻结在 1.5.5 的旧包）占着，于是永远显示「已是最新」。这个缺陷在 1.6.2 修掉了（改成查**本包在 npm 上的 latest**），修复只能装在新版里——所以请**手动升一次**，之后就恢复正常：
 >
@@ -192,7 +193,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 ## 兼容性
 
-| 项目 | v2.5.0 支持与验证范围 |
+| 项目 | v2.6.0 支持与验证范围 |
 |---|---|
 | DeepSeek Harness | 安装准入范围 `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`；发布矩阵实测验证 `0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`，对应当前开发基线 `0.4.0-rc.1`（Cordis 4.3.0 / Loader·Include 1.3.0）和 `0.3.0-rc.5`（Cordis 4.2.1 / Loader·Include 1.2.1）。范围排除 `0.3.0-rc.4` 与 `0.4.0` alpha/beta；`0.4.0-rc.3`、正式版及后续版本只要宿主能力兼容就不会被版本闸门阻断（DSH 闸门按 `includePrerelease` 评估 `engines.dsh`）。 |
 | Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1`、`@deepseek-ai/cordis-plugin-loader` `>=1.2.1` |

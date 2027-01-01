@@ -94,7 +94,8 @@ test('every skills invocation is namespaced, correctly identified and self-consi
   // 38 → 42（1.10.0）：统一工具加载策略的全局/项目读写四个方法。
   // 42 → 43（1.11.1）：新增 exportGlobalJson（全局层导出，R9）。
   // 43 → 44（1.13.0）：新增 contextReport（上下文观测面）。
-  assert.equal(mcp.length, 44, `MCP 的方法数应保持 44，实际 ${mcp.length}`)
+  // 44 → 45：新增当前会话只读调用记录 callLog。
+  assert.equal(mcp.length, 45, `MCP 的方法数应保持 45，实际 ${mcp.length}`)
 
   for (const invocation of skills) {
     const where = `skills 调用 ${invocation.method}`

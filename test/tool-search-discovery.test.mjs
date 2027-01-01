@@ -41,6 +41,26 @@ test('恢复种子只在首次接触 agent 时用一次（有序替换，不是�
   assert.deepEqual(discovery.snapshot(agent), ['old-2', 'new-1', 'new-2'])
 })
 
+test('peekCollections 是纯读取：不触发恢复，恢复后与正常集合快照一致', () => {
+  let restores = 0
+  const discovery = store({
+    restore: () => {
+      restores += 1
+      return entries(['base', 'extra'])
+    },
+  })
+  const agent = { id: 'peek' }
+  assert.equal(discovery.peekCollections(agent, admitted('base', 'extra')), null)
+  assert.equal(restores, 0)
+  const regular = discovery.collections(agent, admitted('base', 'extra'))
+  assert.deepEqual(regular, {
+    base: [{ name: 'extra', identity: 'identity:extra' }, { name: 'base', identity: 'identity:base' }],
+    protected: [],
+  })
+  assert.equal(restores, 1)
+  assert.deepEqual(discovery.peekCollections(agent, admitted('base', 'extra')), regular)
+})
+
 test('恢复读取暂时失败时不固化空集，后续 stateFor 会重试同一来源', () => {
   let reads = 0
   const discovery = store({
@@ -167,6 +187,61 @@ test('弹性保护只活在当前运行期，恢复快照不携带额外名额',
   })
   const restored = { id: 'restored' }
   assert.deepEqual(second.snapshot(restored), ['b', 'c'], '重装不得从保护恢复额外权限')
+})
+
+test('collections 分离两组、按当前 managed 身份过滤，恢复未完成返回 null', () => {
+  const discovery = store({ maxDiscovered: 2, extraProtection: 1 })
+  const agent = { id: 'separate' }
+  discovery.commit(agent, entries(['a', 'b']), 2, { admitted: admitted('a', 'b') })
+  used(discovery, agent, 'a')
+  used(discovery, agent, 'b')
+  discovery.commit(agent, entries(['c']), 1, { admitted: admitted('a', 'b', 'c') })
+
+  assert.deepEqual(discovery.collections(agent, admitted('a', 'b', 'c')), {
+    base: [{ name: 'c', identity: 'identity:c' }, { name: 'b', identity: 'identity:b' }],
+    protected: [{ name: 'a', identity: 'identity:a' }],
+  })
+  assert.deepEqual(discovery.collections(agent, admitted('c')), {
+    base: [{ name: 'c', identity: 'identity:c' }],
+    protected: [],
+  })
+  const rawBefore = discovery.rawCollections(agent)
+  assert.deepEqual(rawBefore, {
+    base: [{ name: 'c', identity: 'identity:c' }, { name: 'b', identity: 'identity:b' }],
+    protected: [{ name: 'a', identity: 'identity:a' }],
+  })
+  assert.equal(discovery.collectionOf(agent, 'a', 'identity:a'), 'protected')
+  assert.equal(discovery.collectionOf(agent, 'b', 'identity:b'), 'base')
+  discovery.reconcile(agent, new Map([
+    ['a', { identity: 'identity:changed' }],
+    ['b', { identity: 'identity:b' }],
+    ['c', { identity: 'identity:c' }],
+  ]), new Set(['a', 'b', 'c']))
+  assert.deepEqual(discovery.rawCollections(agent), {
+    base: [{ name: 'c', identity: 'identity:c' }, { name: 'b', identity: 'identity:b' }],
+    protected: [],
+  }, '未按新资格过滤的 before 能看到刚被 reconcile 移出的旧身份')
+
+  let reads = 0
+  const pending = store({
+    restore: () => {
+      reads += 1
+      return reads === 1 ? RESTORE_PENDING : entries(['kept'])
+    },
+  })
+  assert.equal(pending.collections({ id: 'pending' }, new Map()), null)
+  assert.deepEqual(pending.collections({ id: 'pending' }, new Map([['kept', 'identity:kept']])), {
+    base: [{ name: 'kept', identity: 'identity:kept' }],
+    protected: [],
+  })
+  let rawReads = 0
+  const pendingRaw = store({
+    restore: () => {
+      rawReads += 1
+      return rawReads === 1 ? RESTORE_PENDING : entries(['kept'])
+    },
+  })
+  assert.equal(pendingRaw.rawCollections({ id: 'pending-raw' }), null)
 })
 
 test('权限撤回、身份变化或转常驻会释放额外保护，基础项的暂时缺席仍按原契约保留', () => {

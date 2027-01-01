@@ -273,14 +273,15 @@ test('the extractor collects every stylesheet constant, not just MCP_CSS', () =>
   assert.match(extracted, /\.b\{color:blue\}/, '第二份样式常量必须一并纳入扫描范围')
 })
 
-test('the real bundle now ships two stylesheet constants and both are scanned', () => {
-  // 上一条用合成输入证明提取器「具备」多常量能力；这条证明**真实产物里确实有两份**，
-  // 且第二份真的被扫到了。少任何一半，11 个扫描器都可能只覆盖了一半代码而全绿。
+test('the real bundle ships every stylesheet constant and all are scanned', () => {
+  // 上一条用合成输入证明提取器「具备」多常量能力；这条证明**真实产物里的每份**都被扫到了。
+  // 少任何一半，11 个扫描器都可能只覆盖了一半代码而全绿。
   const names = [...client.matchAll(/const ([A-Z][A-Z0-9_]*_CSS) = `/g)].map((match) => match[1])
-  assert.deepEqual(names, ['MCP_CSS', 'SKILLS_CSS'], `实际样式常量：${names.join(', ')}`)
-  // 两份内容都在提取结果里（抽查各自的特征选择器）。
+  assert.deepEqual(names, ['MCP_CSS', 'SKILLS_CSS', 'CALL_LOG_CSS'], `实际样式常量：${names.join(', ')}`)
+  // 三份内容都在提取结果里（抽查各自的特征选择器）。
   assert.match(css, /\.dsh-mcp-/, 'MCP 样式应被提取')
   assert.match(css, /\.dsh-skills-/, 'SKILLS_CSS 应被提取（否则扫描器全都没查过它）')
+  assert.match(css, /\.dsh-call-log-/, 'CALL_LOG_CSS 应被提取（否则主题扫描漏掉调用记录）')
 })
 
 test('the skills stylesheet declares no second alias layer', () => {

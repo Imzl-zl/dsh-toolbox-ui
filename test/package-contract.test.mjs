@@ -764,10 +764,10 @@ test('client moves focus into dialogs so Escape handlers receive keyboard events
   // 面板里的每个 modal 对话框都通过 Dialog 构造器渲染，而焦点契约（ref + 打开即 focus + role +
   // tabIndex + Escape）就在那个构造器里。所以这里不数"写了 dialogRef 的对话框有几个"——那种计数
   // 只统计已经写对的那些，漏写 ref 的新对话框照样能过（实测过：把一段无 ref 的 modal 拼进源码，
-  // 四个相等断言全绿）。改成从**渲染站点**出发：手写 role="dialog" 的地方只允许三处已知的例外，
-  // 新增第四处必须显式改这条断言，而不是悄悄绕过焦点契约。
+  // 四个相等断言全绿）。改成从**渲染站点**出发：手写 role="dialog" 的地方只允许四处已知的例外，
+  // 新增第五处必须显式改这条断言，而不是悄悄绕过焦点契约。
   const dialogSites = [...client.matchAll(/role: 'dialog'/g)].length
-  assert.equal(dialogSites, 3, `手写的 role="dialog" 从三处变成了 ${dialogSites} 处：Dialog 构造器 / 面板本体 / 更新卡片之外不应再有`);
+  assert.equal(dialogSites, 4, `手写的 role="dialog" 从四处变成了 ${dialogSites} 处：Dialog 构造器 / 面板本体 / 更新卡片 / 调用记录浮层之外不应再有`);
   const dialogCtor = client.slice(client.indexOf('const Dialog = ('), client.indexOf('const CONTROLS_THRESHOLD'))
   assert.match(dialogCtor, /const dialogRef = useRef\(null\)/)
   assert.match(dialogCtor, /useEffect\(\(\) => \{[\s\S]*?dialogRef\.current\?\.focus\(\);[\s\S]*?\}, \[\]\)/, 'Dialog 必须在挂载时把焦点吸进来（挂载即打开）')

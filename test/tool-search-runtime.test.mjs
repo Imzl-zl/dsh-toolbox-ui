@@ -26,6 +26,7 @@ import {
   maskGuidanceSection,
   partitionSchemas,
   resolveRuntimeConfig,
+  retentionChanges,
   uniqueOwner,
   viewRevision,
 } from '../lib/tool-search-runtime.js'
@@ -2229,6 +2230,161 @@ const successfulUse = (fixture, name) => {
   )
   fixture.emit('tools/result', execution, { isError: false, content: [], meta: {} })
 }
+
+test('inventorySnapshot：基础/额外保护分离、基础超额保留、额外保护 0 明确关闭', async () => {
+  const fixture = createFixture({
+    schemas: RETENTION_SCHEMAS,
+    config: { ...RETENTION_CONFIG, maxResults: 1, maxDiscovered: 2, extraProtection: 1 },
+  })
+  try {
+    await fixture.cleanup.ready
+    const cold = fixture.cleanup.inventorySnapshot(fixture.agent, { readOnly: true })
+    assert.equal(cold.status, 'unknown')
+    assert.equal(cold.reason, 'restore-pending')
+    assert.equal(cold.base.items, null)
+    const [a1, a2, a3] = retentionNames('a', 3)
+    const [b1, b2] = retentionNames('b', 2)
+    const search = fixture.registered.get('tool_search')
+    const first = await search.execute({ query: `select:${a1},${a2},${a3}` }, { agent: fixture.agent })
+    const identities = new Map(first.discoverySnapshot.orderedEntries.map((entry) => [entry.name, entry.identity]))
+
+    assert.deepEqual(fixture.cleanup.inventorySnapshot(fixture.agent), {
+      status: 'ready',
+      base: {
+        actual: 3,
+        configured: 2,
+        items: [a3, a2, a1].map((name) => ({ name, identity: identities.get(name) })),
+      },
+      protected: { actual: 0, configured: 1, enabled: true, items: [] },
+    })
+
+    successfulUse(fixture, a1)
+    successfulUse(fixture, a2)
+    successfulUse(fixture, a3)
+    const second = await search.execute({ query: `select:${b1},${b2}` }, { agent: fixture.agent })
+    for (const entry of second.discoverySnapshot.orderedEntries) identities.set(entry.name, entry.identity)
+    const inventory = fixture.cleanup.inventorySnapshot(fixture.agent)
+    assert.deepEqual(fixture.cleanup.inventorySnapshot(fixture.agent, { readOnly: true }), inventory)
+    assert.equal(inventory.status, 'ready')
+    assert.equal(inventory.base.actual, 3, '同批承诺可以合法超过基础配置数')
+    assert.equal(inventory.base.configured, 2)
+    assert.deepEqual(inventory.base.items.map(({ name }) => name).sort(), [a3, b1, b2].sort())
+    assert.equal(inventory.base.items.at(-1).name, a3)
+    for (const item of inventory.base.items) assert.equal(item.identity, identities.get(item.name))
+    assert.deepEqual(inventory.protected, {
+      actual: 1,
+      configured: 1,
+      enabled: true,
+      items: [{ name: a2, identity: identities.get(a2) }],
+    })
+    assert.equal(JSON.stringify(inventory).includes('lastUsed'), false)
+  } finally {
+    await fixture.cleanup()
+  }
+
+  const disabled = createFixture({
+    schemas: RETENTION_SCHEMAS,
+    config: { ...RETENTION_CONFIG, maxResults: 1, maxDiscovered: 2, extraProtection: 0 },
+  })
+  try {
+    await disabled.cleanup.ready
+    const search = disabled.registered.get('tool_search')
+    const selected = retentionNames('a', 1)[0]
+    await search.execute({ query: `select:${selected}` }, { agent: disabled.agent })
+    const inventory = disabled.cleanup.inventorySnapshot(disabled.agent)
+    assert.equal(inventory.base.items[0].name, selected)
+    assert.equal(typeof inventory.base.items[0].identity, 'string')
+    assert.deepEqual(inventory.protected, { actual: 0, configured: 0, enabled: false, items: [] })
+  } finally {
+    await disabled.cleanup()
+  }
+
+  const unavailable = createFixture({
+    schemas: RETENTION_SCHEMAS,
+    config: { ...RETENTION_CONFIG, maxResults: 1, maxDiscovered: 2, extraProtection: 1 },
+    throwOnSchemas: true,
+  })
+  try {
+    await unavailable.cleanup.ready
+    const inventory = unavailable.cleanup.inventorySnapshot(unavailable.agent)
+    assert.equal(inventory.status, 'unknown')
+    assert.equal(inventory.base.actual, null)
+    assert.equal(inventory.base.items, null)
+    assert.equal(inventory.protected.actual, null)
+    assert.equal(inventory.protected.items, null)
+  } finally {
+    await unavailable.cleanup()
+  }
+})
+
+test('retentionChanges：容量转移、保护重入/限额、资格失效与不可读边界', () => {
+  const item = (name, identity = `id:${name}`) => ({ name, identity })
+  const admitted = (...names) => new Map(names.map((name) => [name, `id:${name}`]))
+
+  assert.deepEqual(retentionChanges(
+    { base: [item('a'), item('b')], protected: [item('old')] },
+    { base: [item('b'), item('added')], protected: [item('a'), item('old')] },
+    admitted('a', 'b', 'added', 'old'),
+    'search',
+  ), [{ name: 'a', from: 'base', to: 'protected', reason: 'capacity' }])
+
+  assert.deepEqual(retentionChanges(
+    { base: [item('b')], protected: [item('a'), item('spent')] },
+    { base: [item('b'), item('a')], protected: [] },
+    admitted('a', 'b', 'spent'),
+    'search',
+  ), [
+    { name: 'a', from: 'protected', to: 'base', reason: 'reentry' },
+    { name: 'spent', from: 'protected', to: null, reason: 'protection-limit' },
+  ])
+
+  assert.deepEqual(retentionChanges(
+    { base: [item('dropped')], protected: [] },
+    { base: [], protected: [] },
+    admitted('dropped'),
+    'search',
+  ), [{ name: 'dropped', from: 'base', to: null, reason: 'capacity' }])
+
+  assert.deepEqual(retentionChanges(
+    {
+      base: [item('renamed', 'old-base-id')],
+      protected: [item('revoked', 'old-protected-id')],
+    },
+    {
+      base: [item('renamed', 'new-base-id')],
+      protected: [],
+    },
+    new Map([['renamed', 'new-base-id']]),
+    'reconcile',
+  ), [
+    { name: 'renamed', from: 'base', to: null, reason: 'eligibility-changed' },
+    { name: 'revoked', from: 'protected', to: null, reason: 'eligibility-changed' },
+  ])
+
+  assert.deepEqual(retentionChanges(
+    { base: [item('stale', 'expired-id')], protected: [item('stale-protected', 'expired-id')] },
+    { base: [], protected: [] },
+    new Map([['stale', 'replacement-id']]),
+    'search',
+  ), [
+    { name: 'stale', from: 'base', to: null, reason: 'eligibility-changed' },
+    { name: 'stale-protected', from: 'protected', to: null, reason: 'eligibility-changed' },
+  ])
+
+  const changes = retentionChanges(
+    { base: [item('a')], protected: [] },
+    { base: [item('a'), item('new')], protected: [] },
+    admitted('a', 'new'),
+    'search',
+  )
+  assert.deepEqual(changes, [])
+  assert.equal(JSON.stringify(changes).includes('identity'), false)
+
+  assert.equal(retentionChanges(null, { base: [], protected: [] }, admitted(), 'search'), null)
+  assert.equal(retentionChanges({ base: [], protected: [] }, null, admitted(), 'search'), null)
+  assert.equal(retentionChanges({ base: null, protected: [] }, { base: [], protected: [] }, admitted(), 'search'), null)
+  assert.equal(retentionChanges({ base: [], protected: [] }, { base: [], protected: [] }, null, 'search'), null)
+})
 
 test('弹性保护：反复使用的 A1 在容量淘汰后仍可直接调用', async () => {
   const fixture = createFixture({ schemas: RETENTION_SCHEMAS, config: RETENTION_CONFIG })

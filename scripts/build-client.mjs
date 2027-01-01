@@ -47,6 +47,8 @@ export const PARTS = [
   '50-mcp-panels.js',      // MCP 面：列表 / 详情 / 编辑 / 导入 / 市场 / 导出
   '60-tool-loading.js',    // 工具页：加载策略与工具表
   '65-context-face.js',    // 上下文面：treemap、图例、明细、轮次（只排布，不估算）
+  '66-call-log-model.js',  // 调用记录：wire 归一、游标合并、请求对比与摘要
+  '67-call-log-face.js',   // 调用记录：右侧栏注册、轮询与紧凑时间线
   '70-shell.js',           // 面板外壳与入口（McpTab、悬浮按钮、更新提示）
   '80-skills-face.js',     // 技能面：列表 / 详情 / 市场
   '85-compactor-face.js',  // 输出精简面：运行模式 / 过滤器白名单 / 统计 / 原文旁存

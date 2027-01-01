@@ -5,6 +5,7 @@ import {
   PROJECTION_KEY,
   activeEntries,
   admitCall,
+  collectionOf,
   createState,
   discover,
   discoveryProjection,
@@ -14,6 +15,7 @@ import {
   promise,
   recordSuccessfulUse,
   seed,
+  snapshotCollections,
   sizeOf,
   versionOf,
 } from '../lib/tool-search-state.js'
@@ -39,6 +41,33 @@ test('discover: 新名字按顺序播种 tick，重复发现不改 tick', () => 
   // 同一次里重复的名字只算一次。
   assert.deepEqual(discover(state, ['d', 'd']), ['d'])
   assert.equal(sizeOf(state), 4)
+})
+
+test('snapshotCollections: 分离基础与额外保护、按当前身份过滤且不泄露逻辑序号', () => {
+  const state = createState()
+  const entries = (names) => names.map((name) => ({ name, identity: `id:${name}` }))
+  discover(state, entries(['a', 'b']))
+  promise(state, entries(['a', 'b']), 2, 'step')
+  assert.equal(admitCall(state, 'a', 'id:a'), true)
+  assert.equal(recordSuccessfulUse(state, 'a', 'id:a'), true)
+  discover(state, entries(['c']))
+  promise(state, entries(['c']), 2, 'step')
+  evict(state, 2, 1, new Map([['a', 'id:a'], ['b', 'id:b'], ['c', 'id:c']]))
+
+  const current = new Map([['a', 'id:a'], ['b', 'id:b'], ['c', 'id:c']])
+  assert.deepEqual(snapshotCollections(state, current), {
+    base: [{ name: 'c', identity: 'id:c' }, { name: 'b', identity: 'id:b' }],
+    protected: [{ name: 'a', identity: 'id:a' }],
+  })
+  assert.equal(Object.hasOwn(snapshotCollections(state, current).protected[0], 'lastUsed'), false)
+  assert.equal(collectionOf(state, 'a', 'id:a'), 'protected')
+  assert.equal(collectionOf(state, 'b', 'id:b'), 'base')
+  assert.equal(collectionOf(state, 'b', 'id:wrong'), null)
+
+  assert.deepEqual(snapshotCollections(state, new Map([['c', 'id:c'], ['a', 'id:wrong']])), {
+    base: [{ name: 'c', identity: 'id:c' }],
+    protected: [],
+  })
 })
 
 test('admitCall: 只刷新已发现的，未发现的不被顺手加进去', () => {

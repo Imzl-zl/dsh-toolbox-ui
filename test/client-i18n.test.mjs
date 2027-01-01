@@ -42,6 +42,17 @@ const testSurface = [
   // 块图列内的短名（窄列只放得下两个字）：同样是表驱动。
   'CONTEXT_SHORT_LABELS',
   'CONTEXT_FILTERS',
+  'CALL_LOG_STATUS_LABELS',
+  'CALL_LOG_COLLECTION_LABELS',
+  'CALL_LOG_SEARCH_TYPE_LABELS',
+  'CALL_LOG_COMPACTION_LABELS',
+  'CALL_LOG_TIMING_LABELS',
+  'CALL_LOG_SPEED_LABELS',
+  'CALL_LOG_REASON_LABELS',
+  'CALL_LOG_NOTE_LABELS',
+  'CALL_LOG_RECALL_LABELS',
+  'CALL_LOG_IDENTITY_LABELS',
+  'CALL_LOG_INVENTORY_REASON_LABELS',
   'BUILTIN_CATEGORY_LABELS',
   // 宿主侧结构化 code → 词典中文源文的表（t(HOST_MCP_CODE_LABELS[code])）：同样是表驱动调用点，
   // 源码扫描只认 t('字面量')，必须显式登记进可达集，否则新增 code 词条会被当成死词条、或被漏翻。
@@ -306,6 +317,17 @@ test('every t() call-site key has an English entry, and the dictionary has no de
     ...(i18n.CONTEXT_FILTERS ?? []).map((kind) => kind.label),
     // 块图列内的短名表（窄列放得下两个字）——同样是 `t(表[kind])`。
     ...Object.values(i18n.CONTEXT_SHORT_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_STATUS_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_COLLECTION_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_SEARCH_TYPE_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_COMPACTION_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_TIMING_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_SPEED_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_REASON_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_NOTE_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_RECALL_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_IDENTITY_LABELS ?? {}),
+    ...Object.values(i18n.CALL_LOG_INVENTORY_REASON_LABELS ?? {}),
     // 宿主管辖 MCP 的结构化 code → 中文源文（host.error / lastErrorCode / toolListReasonCode）。
     ...Object.values(i18n.HOST_MCP_CODE_LABELS ?? {}),
     // 输出精简面只保留三档模式表，规则清理由宿主注册表负责。
@@ -496,9 +518,10 @@ test('every slot registration passes its label as a thunk', () => {
   // 靠 outlet 在语言切换时重渲染来刷新（scoped-slots 的 useLocaleRevision：
   // 「Every outlet re-renders on a locale switch」），而 slot label 没有第二次
   // 求值机会，只能靠 thunk。
-  const registrations = clientSource.match(/ctx\.slots\.register\(\{[^}]*\}/g) ?? []
-  assert.equal(registrations.length, 3, '应有三处 slot 注册（mcp-fab / mcp-handover / sidebar.footer.action）')
-  for (const registration of registrations) {
+  const registrations = clientSource.match(/\bslots\.register\(\{[^}]*\}/g) ?? []
+  const labelled = registrations.filter((registration) => /name: '(?:shell\.overlay|sidebar\.footer\.action|conversation\.input\.left)'/.test(registration))
+  assert.equal(labelled.length, 4, '应有四处 list slot 注册（两个 shell.overlay / 侧栏 / 输入区调用记录）')
+  for (const registration of labelled) {
     assert.match(
       registration,
       /label: \(\) => t\('/,
@@ -669,9 +692,9 @@ test('apply() wires the locale service once, and Chinese stays Chinese', async (
     const englishKeys = Object.keys(dictionaries.en).sort()
     const russianKeys = Object.keys(dictionaries.ru).sort()
     assert.deepEqual(russianKeys, englishKeys, '俄语词典键集必须与英文词典完整一致')
-    assert.equal(englishKeys.length, 1016, '词典覆盖工作区恢复、搜索、文件清单、工具来源与精简页的用户文案')
+    assert.equal(englishKeys.length, 1171, '词典覆盖工作区恢复、搜索、文件清单、工具来源、精简页与调用记录的用户文案')
     const placeholdersOf = (value) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
-    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 201, '当前分支有 201 个带占位符词条')
+    assert.equal(englishKeys.filter((key) => placeholdersOf(key).length > 0).length, 217, '当前分支有 217 个带占位符词条')
     let cyrillicCount = 0
     for (const key of englishKeys) {
       const translation = dictionaries.ru[key]
@@ -754,8 +777,9 @@ test('a locale service that appears after apply() is picked up through ctx.injec
   try {
     // apply 探不到：不注册、恒等中文，但挂上了一次生命周期等待（不是留给组件重探）
     assert.equal(late.calls.register.length, 0, '探不到服务时不得注册')
-    assert.equal(waiters.length, 1, 'apply 探不到 locale 时必须挂一次 ctx.inject 等待')
-    assert.equal(waiters[0].deps.join(','), 'locale', '等待的依赖只有 locale（跨 realm，按值比）')
+    const localeWaiters = waiters.filter((waiter) => waiter.deps.length === 1 && waiter.deps[0] === 'locale')
+    assert.equal(localeWaiters.length, 1, 'apply 探不到 locale 时必须挂一次 ctx.inject 等待')
+    assert.equal(localeWaiters[0].deps.join(','), 'locale', '等待的依赖只有 locale（跨 realm，按值比）')
     assert.equal(client.__i18n.getLocaleActiveForTest(), null)
     assert.equal(client.__i18n.t('技能'), '技能')
 
@@ -768,7 +792,7 @@ test('a locale service that appears after apply() is picked up through ctx.injec
         return () => {}
       },
     }
-    waiters[0].callback(scope)
+    localeWaiters[0].callback(scope)
 
     assert.equal(late.calls.register.length, 1, '迟到 provide 必须补上词典注册')
     assert.deepEqual(late.calls.bind, ['dsh-toolbox-ui'], '补接必须重新 bind')
@@ -779,7 +803,7 @@ test('a locale service that appears after apply() is picked up through ctx.injec
     assert.equal(client.__i18n.t('技能'), 'Skills')
 
     // 幂等：迟到回调再来一次不会重复注册（宿主对重复 (ns, locale) 直接抛）
-    waiters[0].callback(scope)
+    localeWaiters[0].callback(scope)
     assert.equal(late.calls.register.length, 1, '补接必须幂等')
 
     // 回归闸：挂载期补接入口必须彻底不存在（提交阶段禁止 register 词典）
