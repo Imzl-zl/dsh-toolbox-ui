@@ -4,7 +4,7 @@
 
 <h1 align="center">dsh-toolbox-ui</h1>
 
-<p align="center">DeepSeek Harness Web 的一站式工具箱<br><b>MCP</b> · <b>技能</b> · <b>工具加载</b> · <b>输出精简</b> · <b>上下文</b> · <b>调用记录</b></p>
+<p align="center">DeepSeek Harness 的一站式工具箱<br><b>MCP</b> · <b>技能</b> · <b>工具加载</b> · <b>输出精简</b> · <b>上下文</b> · <b>调用记录</b></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/v/dsh-toolbox-ui" alt="npm version"></a>
@@ -17,10 +17,10 @@
 <p align="center"><b>中文</b> | <a href="README.en.md">English</a> | <a href="README.ru.md">Русский</a></p>
 
 <p align="center">
-  <img src="docs/images/overview.png" width="920" alt="dsh-toolbox-ui 在 DeepSeek Harness Web 中打开工具页">
+  <img src="docs/images/overview.png" width="920" alt="dsh-toolbox-ui 在 DeepSeek Harness 中打开工具页">
 </p>
 
-<p align="center"><sub>一个不打断当前对话的浮层，管理配置、工具、技能、上下文和请求记录。</sub></p>
+<p align="center"><sub>同一份插件同时用于 DeepSeek Harness Web 与桌面端。一个不打断当前对话的浮层，管理配置、工具、技能、上下文和请求记录。</sub></p>
 
 > 把分散在配置文件、工具注册表、上下文统计和运行日志里的信息，收进一个随手可开的面板。
 
@@ -104,7 +104,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | 作用域 | 存储位置 | 谁可见 | 生效时机 |
 |---|---|---|---|
-| 全局 | Web profile 的 `cordis.patch.yml` | 所有项目 | DSH 热加载，通常立即生效 |
+| 全局 | 当前 DSH profile 的 `cordis.patch.yml` | 所有项目 | DSH 热加载，通常立即生效 |
 | 项目 | 项目根目录的 `.dsh/mcp.json` | 只该项目会话 | **写盘即生效**，无需重开会话或重启 Host |
 
 `serverName` 按作用域判重：不同项目之间、全局与项目之间可以同名，各自独立连接；同一作用域内不能重名。连接跟配置走，不跟会话走，最后一个会话结束后连接进入空闲等待，下一次会话直接复用。
@@ -120,7 +120,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 工具定义减少 **80.5K（-89.5%）**，已用上下文减少 **93.7K（-81.5%）**。这是固定工具集的宿主实测，用于说明工具定义占用，不代表所有任务的账单变化。
 
-调用记录在同一份 11 条记录的 DSH Web 会话中，折叠状态下面板 DOM 从 **413 降到 237**，折叠详情从 **11 份降到 0 份**；连续无变化时轮询从 **1 秒退避到 3 秒**，空闲增量响应从 **326 个字符降到 199 个字符**。
+调用记录在同一份 11 条记录的 DSH 会话中，折叠状态下面板 DOM 从 **413 降到 237**，折叠详情从 **11 份降到 0 份**；连续无变化时轮询从 **1 秒退避到 3 秒**，空闲增量响应从 **326 个字符降到 199 个字符**。
 
 ## 兼容性
 
@@ -156,6 +156,13 @@ npm run contract:check    # 校验 RPC 契约
 - [设计与限制](docs/design.md) · [English](docs/design.en.md)
 - [输出精简设计与限制](docs/output-compactor-design.md)
 - [ToolSearch 设计](docs/mcp-tool-search-design.md)
+
+## 友情链接
+
+<p align="center">
+  <a href="https://linux.do/" title="LINUX DO"><img src="docs/images/linux-do-logo.svg" alt="LINUX DO" width="44" height="44"></a><br>
+  <a href="https://linux.do/">LINUX DO</a>
+</p>
 
 ## 已知边界
 

@@ -4,7 +4,7 @@
 
 <h1 align="center">dsh-toolbox-ui</h1>
 
-<p align="center">One toolbox for DeepSeek Harness Web<br><b>MCP</b> · <b>Skills</b> · <b>Tool loading</b> · <b>Output Slim</b> · <b>Context</b> · <b>Call log</b></p>
+<p align="center">One toolbox for DeepSeek Harness<br><b>MCP</b> · <b>Skills</b> · <b>Tool loading</b> · <b>Output Slim</b> · <b>Context</b> · <b>Call log</b></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/v/dsh-toolbox-ui" alt="npm version"></a>
@@ -17,10 +17,10 @@
 <p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="README.ru.md">Русский</a></p>
 
 <p align="center">
-  <img src="docs/images/overview.png" width="920" alt="dsh-toolbox-ui open on the Tools page in DeepSeek Harness Web">
+  <img src="docs/images/overview.png" width="920" alt="dsh-toolbox-ui open on the Tools page in DeepSeek Harness">
 </p>
 
-<p align="center"><sub>One overlay for configuration, tools, skills, context and request history without interrupting the conversation.</sub></p>
+<p align="center"><sub>The same plugin works in both DeepSeek Harness Web and Desktop. One overlay for configuration, tools, skills, context and request history without interrupting the conversation.</sub></p>
 
 > Configuration files, tool registries, context accounting and runtime logs, collected into one panel you can open whenever you need it.
 
@@ -104,7 +104,7 @@ dsh plugin --profile web update dsh-toolbox-ui
 
 | Scope | Stored in | Visible to | When it takes effect |
 |---|---|---|---|
-| Global | the Web profile's `cordis.patch.yml` | every project | DSH hot reload, usually immediately |
+| Global | the current DSH profile's `cordis.patch.yml` | every project | DSH hot reload, usually immediately |
 | Project | the project's `.dsh/mcp.json` | only that project's sessions | **on write**, without reopening the session or restarting the Host |
 
 `serverName` is unique per scope: different projects, and global vs. project, may use the same name and connect independently. Connections follow configuration, not sessions; after the last session ends a connection becomes idle and the next session reuses it.
@@ -120,7 +120,7 @@ Same MCP servers, only ToolSearch toggled:
 
 Tool definitions drop by **80.5K (-89.5%)** and context use by **93.7K (-81.5%)**. This is a Host measurement on a fixed tool set; it does not claim a billing change for every task.
 
-In a DSH Web session with 11 call-log records, the collapsed panel drops from **413 to 237 DOM nodes**, folded detail bodies from **11 to 0**, and idle polling backs off from **1 to 3 seconds**. The idle delta response falls from **326 to 199 characters**.
+In a DSH session with 11 call-log records, the collapsed panel drops from **413 to 237 DOM nodes**, folded detail bodies from **11 to 0**, and idle polling backs off from **1 to 3 seconds**. The idle delta response falls from **326 to 199 characters**.
 
 ## Compatibility
 
@@ -156,6 +156,13 @@ Do not edit `lib/client.js` or `lib/typert.js` directly; edit their sources and 
 - [Design & limits](docs/design.en.md) · [中文](docs/design.md)
 - [Output Slim design](docs/output-compactor-design.md)
 - [ToolSearch design](docs/mcp-tool-search-design.md)
+
+## Friends
+
+<p align="center">
+  <a href="https://linux.do/" title="LINUX DO"><img src="docs/images/linux-do-logo.svg" alt="LINUX DO" width="44" height="44"></a><br>
+  <a href="https://linux.do/">LINUX DO</a>
+</p>
 
 ## Known limits
 
