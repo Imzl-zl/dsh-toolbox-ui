@@ -4,227 +4,166 @@
 
 <h1 align="center">dsh-toolbox-ui</h1>
 
-<p align="center"><b>MCP</b>, <b>skills</b>, <b>tool loading</b> and <b>output slimming</b> panel for DeepSeek Harness Web</p>
+<p align="center">One toolbox for DeepSeek Harness Web<br><b>MCP</b> · <b>Skills</b> · <b>Tool loading</b> · <b>Output Slim</b> · <b>Context</b> · <b>Call log</b></p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/v/dsh-toolbox-ui" alt="npm"></a>
-  <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="downloads"></a>
-  <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="license"></a>
-  <img src="https://img.shields.io/badge/DSH-6%20pinned%20prereleases-blue" alt="DSH: six pinned prereleases">
+  <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/v/dsh-toolbox-ui" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/dsh-toolbox-ui"><img src="https://img.shields.io/npm/dm/dsh-toolbox-ui" alt="npm downloads"></a>
+  <a href="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml"><img src="https://github.com/Imzl-zl/dsh-toolbox-ui/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-toolbox-ui" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/DSH-3%20verified%20hosts-blue" alt="DSH: 3 verified hosts">
 </p>
 
 <p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="README.ru.md">Русский</a></p>
 
-Click the floating button or the sidebar's "Toolbox" entry: the panel floats above the session, so configuring MCP, reading skills, managing tools or trimming output never interrupts the conversation you are in. Five tabs share one panel — **MCP**, **Skills**, **Tools**, **Slim** and **Context**.
+<p align="center">
+  <img src="docs/images/overview.png" width="920" alt="dsh-toolbox-ui open on the Tools page in DeepSeek Harness Web">
+</p>
 
-> The panel follows DSH’s language setting (Settings → General → Language). Chinese, or a Host without a locale service, keeps the Chinese source copy. When the Host exposes Русский as a selectable locale, choosing it uses the Russian dictionary; untranslated keys fall back through the Host’s `ru → en` chain. Older Hosts without a Russian option keep their own available locale and fallback. Other non-Chinese locales currently use the English UI dictionary fallback. The MCP/skills markets and update notice have Chinese plus English/publisher-original content, so non-Chinese selections use the English/original variant. The panel has no separate language switch: DSH remains the single source of truth.
+<p align="center"><sub>One overlay for configuration, tools, skills, context and request history without interrupting the conversation.</sub></p>
+
+> Configuration files, tool registries, context accounting and runtime logs, collected into one panel you can open whenever you need it.
+
+## Why use it
+
+- **One entry, six work areas.** MCP, Skills, Tools, Output Slim, Context and Call log share one panel, so you do not have to jump between plugin pages.
+- **Built around real usage.** Global and project scopes are separate, project writes take effect immediately, and connections follow configuration instead of individual sessions. Credentials stay masked, imports are previewed, and missing data is never shown as zero.
+- **Light by default.** Call-log details render only when expanded, idle polling backs off, and the log page does not query the tool inventory. ToolSearch and Output Slim run in the Host without an extra model or service.
+- **Follows the Host.** Language, light/dark theme, permissions and connection state come from DSH. The plugin does not create a second language switch or change commands, approvals or sandbox behavior.
 
 ## Screenshots
+
+### Tools and ToolSearch
+
+![Tools page](docs/images/tools-overview.png)
+
+Search settings stay at the top: results per search, base retention, extra protection and catalog limit. Built-ins are grouped by purpose, MCP tools by server, and each tool can be set to resident or on-demand loading.
 
 ### MCP market
 
 ![MCP market](docs/images/mcp-market.png)
 
-48 services, each verified against first-party sources, across 10 categories. Search-first, with a "keyless only" filter and sorting. Every entry states its free tier honestly and what you must supply (key / connection details / arguments to edit after install); one click installs from the card, and already-configured entries are recognised and skipped.
+48 services verified against first-party sources, grouped by purpose and searchable with a keyless-only filter and sorting. Every entry states its free tier and required key or arguments; already-configured services are recognised and skipped.
 
-### Tools pane
-
-![Tools pane](docs/images/tools-overview.png)
-
-Host built-ins come first, grouped by purpose; tools registered by this plugin get their own "Toolbox plugin" group, followed by MCP server groups. Search settings stay fixed at the top, every group starts collapsed, and the toolbar filters by type and loading mode.
-
-### Skills pane
-
-![Skills pane](docs/images/skills-overview.png)
-
-See every installed skill's **real scope** and cross-scope shadowing, enable/disable, remove, read the body and diagnostics — and flip **model auto-invocation** with one switch, which edits `disable-model-invocation` in `SKILL.md` in place, touching only that one line.
-
-### Slim pane
-
-![Slim pane](docs/images/compactor-slim.png)
-
-Output Slim starts off. The top “Off / Observe only / Turn on slimming” control is the only everyday control. Either enabled mode automatically uses every current built-in capability, so upgrades keep the chosen mode without opening the panel or selecting new features. Turning on slimming stores necessary originals locally when recall is needed; Observe only uses the same capabilities to estimate savings without changing model-visible output. See [How output Slim works and its limits](docs/output-compactor-design.md) for verified combinations and rollback.
-
-## ToolSearch effect
-
-Same MCP servers, only ToolSearch toggled:
+### Call log
 
 <p align="center">
-  <img src="docs/images/toolsearch-off.png" alt="ToolSearch off: 89.9K of tool definitions, 115K context used" width="440">
-  <img src="docs/images/toolsearch-on.png" alt="ToolSearch on: 9.4K of tool definitions, 21.3K context used" width="440">
+  <img src="docs/images/call-log.png" width="420" alt="Call log for the current session">
 </p>
 
-Tool definitions drop from **89.9K** to **9.4K** — **80.5K less (-89.5%)**, about **9.6×**; total context use drops from **115K** to **21.3K**, **93.7K less (-81.5%)**. With many tools, that saving is paid every turn.
+The icon beside the input bar opens live requests and tool calls for the current session. The first screen shows the latest request's first text, first token, total time, cache hit, input, output and speed. Filter to requests, expand details, or inspect tool occupancy from the hover preview.
 
-## Features
+### Output Slim
 
-**MCP**
+![Output Slim](docs/images/compactor-slim.png)
 
-- Per-entry status, transport, connection settings and the **registered tools**; expand a tool for its full input JSON Schema (required/optional, types, enums, defaults)
-- Enable, disable, reconnect, add, edit, remove; credential fields are masked by default — reveal the effective runtime value temporarily and copy it in one click
-- **Global + project scopes**: global writes the Web profile (available to every project), project writes that project's `.dsh/mcp.json` (visible only to its sessions); a project can also **block** a global MCP
-- **Import** configuration from other clients installed on this machine: Claude Code, Codex, OpenCode, pi, Claude Desktop, Cursor, Windsurf, VS Code, Gemini CLI, Roo Code and the cross-tool shared config — or paste JSON directly. Previewed before writing, with merge and replace modes
-- **Move servers between workspaces**: copy this project's MCP servers into another registered workspace (done inside the Host, so credentials never pass through the browser), or export the whole project config as JSON
-- **Tool groups and bulk changes**: the Tools page supports selection across built-in, toolbox, MCP and other tools; the action bar applies resident / on-demand / follow to the selection (or to the current filter result when nothing is selected) with a one-step undo. "Save as group" turns that batch into a named group with its own default plus per-tool exceptions, and new members inherit it. Groups live in `config.customGroups` in the profile patch and are global; project scopes are read-only
-- **Deferred tool loading (ToolSearch)**: a server's tools no longer have to stay resident in context every turn — the model first sees a **name-only** catalog and, once `tool_search` finds a tool (by keyword or `select:<exact name>`), its full parameter schema enters the tool list and becomes directly callable. Off by default: the "Deferred / Resident" chip on a row changes the **server default** (a group policy), while per-tool overrides on the Tools page can still keep individual tools elsewhere; set `DSH_MCP_TOOL_SEARCH=off` to fall back to full injection everywhere. A tool marked "On demand" must be found via `tool_search` before it can be called; when there is nothing to search the search entry point itself disappears. Its four settings live under "Search settings" at the **top** of the Tools page and are stored as `config.toolSearch` in the profile patch; up to 4 recently successful tools displaced by the base budget stay available only when needed, and setting the reserve to 0 turns it off without expanding ordinary searches. For unfamiliar names, the model can use `mode: "browse"` to page through current source purposes and declared argument names, then load by exact name; browsing metadata alone neither loads nor executes tools. This requires only the plugin, with no embedding model download or separate service
-- **DSH 0.3 Computer Use guidance loads on demand**: set built-in `cua_run_code` to "On demand" and the initial request no longer carries the full desktop API manual. After discovery, the next top-level model request receives the Host's original complete guidance before desktop calls are allowed. This changes context timing only, not desktop access, approval or sandbox behavior.
+The top control has three modes: Off, Observe only and Turn on slimming. Enabled modes use the full built-in capability set automatically. Observe only estimates savings without changing model-visible output; original read-back and cache clearing live on the same page.
 
-**Tools**
+## Core capabilities
 
-- **Built-ins first, grouped by purpose**: files / commands and terminals / desktop control / web / MCP resources / tasks and jobs / subagents and teams / messages / skills and interaction / schedules / code and workspace / host and plugins / other built-ins. Tools actually registered by this plugin get their own "Toolbox plugin" group; MCP tools follow under server groups, and unknown names go into one honest "Other plugins and unrecognised" group. Every group starts collapsed; the top filters by **type** (all / built-in / toolbox / MCP / other) and **loading mode** (all / resident / on demand / overridden)
-- **Three states per row, with the source spelled out**: MCP rows are "Follow the server / Resident / On demand", built-in rows are "Host default / Resident / On demand", and project overrides are "Follow global (current)". Choosing "Follow / default" deletes the override key, so you can always back out. The server default is changed only by the chip on the MCP list (`groups`); this page writes per-tool overrides only (`tools`)
-- **Search settings fixed at the top**: `maxResults` (Results per search), `maxDiscovered` (Base retention), `extraProtection` (Extra protection, default 4, range 0–4), and the off-by-default "Catalog limit" (`maxCatalogChars`) stay visible at the top; saving writes `config.toolSearch` into the profile patch and takes effect in the current session. `mode` is config-file only; when it overrides settings the page shows a banner and offers no second switch
-
-**Skills**
-
-- Real scope and cross-scope shadowing: the same name in different scopes is a legal configuration; the panel lists each copy and marks which one wins
-- Enable/disable (by writing the two invocation fields in the skill file, **without touching the file itself**), remove, read the body and diagnostics — the reason a skill "does not take effect" is right there in the panel
-- **Model auto-invocation switch**: edits `disable-model-invocation` in `SKILL.md`; turning it off deletes that line (off → on round-trips byte-for-byte). The state always comes from the skill file itself — when it cannot be read the panel says "unknown" instead of guessing
-- **Located by its real position on disk** (never by skill name): skills whose file or directory name differs from the frontmatter `name` can still be read, toggled and removed
-- Market backed by [skillhub.cn](https://skillhub.cn): publisher verification and security-scan findings are disclosed before install, followed by one **explicit confirmation** (validated server-side)
-
-**Output Slim**
-
-- **Modes**  Off, Observe only and Turn on slimming. Off immediately stops processing, statistics, evaluation and recall. Observe only uses every built-in capability to estimate savings while keeping output unchanged and storing no new originals. Turn on slimming uses the same full set and keeps necessary originals automatically. Upgrades preserve the mode without reselecting rules. The built-in Rust/WASM core handles tool output after execution only. Commands, permissions, approvals and sandbox settings stay unchanged. No separate Rust or RTK installation is required.
-- **Search results and file lists**  Repeated search paths are merged per file and file lists share contiguous directory prefixes; line and column numbers, markers, order and all content are kept, and the result restores byte-for-byte.
-- **Structured data**  TOON turns uniform arrays of JSON objects into tables and preserves MCP image blocks. The original JSON formatting may change.
-- **Recall and statistics**  Turning on slimming manages necessary originals per session for range-based read-back with paged continuation; there is no separate read-back switch. The panel shows only what fits the current mode: actual savings and net savings after read-back when slimming is on, or estimated savings in Observe only — plus one 14-day trend and a read-back card (kept count, space used and cache clearing). A negative net value reads “Used more after read-back”; missing data stays unknown. Net bytes account for displayed text and recall arguments only. They do not measure billing savings.
-- **Known limitations**  Native `read` is excluded. Unrecognised reader wrappers, explicit Git formats, environment overrides and ambiguous output remain raw; a host/platform combination without exact admission evidence does not actively replace navigation output. Older lossy filters need a valid sidecar for recall, and sidecars are local plaintext.
-
-**Context**
-
-- **Three layers, the point on one screen**: usage / cache / tools sit side by side on the first screen (answering "how much is left, what it costs, how much tools take"); the middle row is the chart plus the detail table; the bottom row is the per-turn trend and the search log
-- **Chart and table are linked**: clicking a legend entry filters the detail list to that category and clicking again returns to "All"; a proportion strip above the chart shows the exact shares at a glance
-- **One pane answers "who is holding the context in the next request"**: the total is what the model reported (used / limit / remaining / share / roughly how many more messages fit / cache hit and fresh), and the composition falls into five kinds — system prompt, tool definitions, tool results, attachments, conversation
-- **Grouped by turn and by tool**: the conversation merges per turn and tool results merge per tool name (`pwsh ×341`, `read ×67`), so "which tool eats the most context" is visible at a glance; the detail list filters by kind
-- **Per-turn bars have two layers**: the bottom is what the cache served, the top is what was newly paid for (cache misses); the header gives the peak and the latest value, and the axis labels the first and last turn
-- **Two views**: the block view lays out **fixed-order columns per category** with free space pinned to the far right (column width is the share; categories too small to see keep only a visible edge); the grid view turns the same composition into equal cells and answers "how many cells, how full"
-- **Tool card**: how many tools this request carried, how much of the **used context** they take (the denominator sits right beside the ratio, e.g. `8K / 11K token`), and how many tool searches this session ran (by name vs keyword)
-- **Only running sessions**: no historical session list (that is the sidebar's job); when several sessions run at once you can switch, with the **workspace name** shown; when nothing is running it explains why it is empty and how to get numbers
-- **Estimates and truth stay separate**: the composition is an estimate and the total is the truth, so they do not match by construction — the pane scales the composition to the real total proportionally — only when every category is priced, so the numbers still add up to the total above; every reading also says which moment it describes ("previous turn" or "latest turn")
-
-**Shared**
-
-- **Call log**: open the current session's live requests and tool calls beside the input bar; the first screen shows the latest request's first text, first token, total time, cache and usage, with expandable details, a requests-only filter and tool occupancy on hover
-- Pick one or both entry points: the floating button (draggable, position remembered) and the sidebar "Toolbox" entry — at least one stays on
-- Follows the DSH dark/light theme and adapts to narrow widths
-- Update notice and one-click upgrade: at most one npm check per day, dismissible, **never auto-updates**; after an upgrade it explains what changed, without any network request
+| Area | What you can do |
+|---|---|
+| **MCP** | Inspect status, transport, arguments and registered tools; enable, disable, reconnect, add, edit and remove; import from other local clients with a preview; move servers between global and project scopes; install from the market. |
+| **ToolSearch** | Let the model see a name-only catalog first, then load full parameter schemas after searching. Supports keywords, `select:<name>` and read-only `browse`; base retention defaults to 20 and extra protection to 4, with 0 disabling the reserve. |
+| **Skills** | See real scopes and cross-scope shadowing; enable, disable, remove, read the body and inspect diagnostics; toggle model auto-invocation; browse and install skills from skillhub.cn. |
+| **Output Slim** | Compactly represent search results, file lists, test and build output; convert uniform JSON to TOON; read originals back by range; separate actual savings from Observe-only estimates. |
+| **Context** | See total usage, cache and tool share first; break usage into system prompt, tool definitions, tool results, attachments and conversation; inspect per-turn trends, per-tool totals and search history. |
+| **Call log** | Keep live requests, tool calls, tool searches, protected reuse, slimming and read-back in one timeline; latest request first, expandable details and a requests-only filter. |
 
 ## Install
 
 ```sh
-# Recommended: from npm — `dsh plugin update` then upgrades within ^2.x
+# Recommended: install from npm; `dsh plugin update` upgrades within ^2.x
 dsh plugin --profile web add dsh-toolbox-ui@^2.6.0
 
-# Or pin a GitHub release tag (no automatic upgrades; re-add with a new tag)
+# Or pin a GitHub release tag
 dsh plugin --profile web add github:Imzl-zl/dsh-toolbox-ui#v2.6.0
 ```
 
-Then **restart `dsh web`**. To uninstall (your existing MCP entries stay):
+Restart `dsh web` after installing. To uninstall:
 
 ```sh
 dsh plugin --profile web remove dsh-toolbox-ui
 ```
 
-> Do not add `mcp-manager-ui` to the profile's `cordis.patch.yml`, an agent preset, or an extra `--patch` file by hand — the plugin command already does it, and assembling it twice fails loudly.
-
-## Upgrade
+Upgrade to the latest 2.x:
 
 ```sh
 dsh plugin --profile web update dsh-toolbox-ui
 ```
 
-When a newer version exists the panel shows a dismissible banner; pressing Upgrade runs DSH's official pluginManager.
-
-> Moving from `1.x` to `2.x` is an **explicit major-version jump** (npm's `^1` never crosses into 2.0.x): `dsh plugin --profile web add dsh-toolbox-ui@^2.6.0`. Version 2.6.0 admits DSH `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1` and verifies `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2` in its release matrix; later versions are no longer declared incompatible up front and remain guarded by runtime capability checks and weekly drift tests. Older hosts stay on published versions that still support them (`2.2.0` for `0.3.0-rc.3`; `2.1.0` for `0.2.2` and `0.3.0-rc.2`; `1.16.4` for `0.2.1` and earlier).
-
-> ⚠️ **1.6.1 and earlier will not announce 1.6.2 or anything after it.** Their update check read this repository's release feed, whose only `latest` entry was held by the legacy package `dsh-mcp-manager-ui` (frozen at 1.5.5) during that period — so it always answered "up to date". 1.6.2 fixed that by querying **this package's latest on npm**, and the fix can only ship inside a newer version: upgrade once by hand, then the banner works again.
->
-> ```sh
-> dsh plugin --profile web update dsh-toolbox-ui
-> ```
->
-> Still on the legacy package (≤1.5.5)? 1.5.5 keeps a permanent banner at the top of its panel — press "Migrate" and it installs this package and removes the old one. If the panel's Upgrade button reports `ERR_PNPM_NO_MATCHING_VERSION`, the legacy upgrade source has been retired (this repository's `latest` points at this package since v1.8.2); use the two commands instead:
->
-> ```sh
-> dsh plugin --profile web remove dsh-mcp-manager-ui
-> dsh plugin --profile web add dsh-toolbox-ui
-> ```
->
-> See [Install & upgrade](docs/installation.md).
+> Do not add `mcp-manager-ui` by hand to the profile's `cordis.patch.yml`, an Agent preset or an extra `--patch` file. The plugin command performs the assembly, and duplicate assembly fails loudly. See [Install & upgrade](docs/installation.en.md) for migration and full upgrade details.
 
 ## Quick start
 
-**Open the panel**: the floating button at the bottom right, or "Toolbox" at the bottom of the sidebar. It floats above the session; Esc or "Close" hides it without touching the session.
+1. Open the floating button at the bottom right, or click **Toolbox** at the bottom of the sidebar.
+2. Pick **MCP / Skills / Tools / Slim / Context** at the top. Press Esc or click Close to hide the panel.
+3. For project configuration, switch the MCP page to the project scope. Saving immediately aligns the current session.
 
-**Two scopes**:
+**Two scopes**
 
-| Tab | Stored in | Visible to | Takes effect |
+| Scope | Stored in | Visible to | When it takes effect |
 |---|---|---|---|
-| Global | the Web profile's `cordis.patch.yml` | every project | DSH hot-reloads, usually immediately |
-| A project | that project's `.dsh/mcp.json` | only that project's sessions | **on write** — no need to reopen the session or restart the Host |
+| Global | the Web profile's `cordis.patch.yml` | every project | DSH hot reload, usually immediately |
+| Project | the project's `.dsh/mcp.json` | only that project's sessions | **on write**, without reopening the session or restarting the Host |
 
-`serverName` is unique per scope: different projects, and global vs. project, **may share a name** and connect independently.
+`serverName` is unique per scope: different projects, and global vs. project, may use the same name and connect independently. Connections follow configuration, not sessions; after the last session ends a connection becomes idle and the next session reuses it.
 
-**Adding MCP**: use "Add MCP" for the form, or "Import MCP" to paste another client's configuration (previewed before writing). Common servers ship with presets.
+## Results
 
-## FAQ
+Same MCP servers, only ToolSearch toggled:
 
-**When does a change in a project take effect?** The moment you save: new entries attach to live sessions, removed ones retract their tools, edits reload the connection in place — no need to reopen the session or restart the Host. Editing `.dsh/mcp.json` by hand is picked up when the next session mounts.
+| Scenario | Tool definitions | Context used |
+|---|---:|---:|
+| ToolSearch off | 89.9K | 115K |
+| ToolSearch on | 9.4K | 21.3K |
 
-**The connection follows the configuration, not the session.** When the last session ends the connection is not torn down; it goes idle and the next session reuses it, so it is already there when you need it. Two knobs live on the server entry: `idleTimeoutMs` (how long an idle connection is kept, default 5 minutes, `0` = never reclaim) and `readyTimeoutMs` (the total budget for waiting until ready on mount, default 5s, `0` = do not wait). See [Design & limits](docs/design.md#项目级专有字段dshmcpjson-里每个-server-可写).
+Tool definitions drop by **80.5K (-89.5%)** and context use by **93.7K (-81.5%)**. This is a Host measurement on a fixed tool set; it does not claim a billing change for every task.
 
-**What do the project row's status strings mean?** They separate two independent facts: **whether a connection exists** (`已连接 · 当前无会话使用（连接保留，下次直接用）` / `已连接 · N 个会话在用` / `连接中…` / `连接失败` / `尚未建立连接（新会话自动挂载）`) and **how many sessions are using it** — the old "waiting for a session to mount" wording merged both into one sentence and read like "not connected yet".
-
-**The panel says "disabled" but the model reports `unknown tool "mcp__xxx__…"`.** That MCP is disabled, so it registers no tools. Enable it in the panel.
-
-**With "Deferred" on, can the model still find those tools?** Yes, just not by full visibility: the prompt carries a **name-only** catalog and, when available, brief excerpts from tool descriptions (not full descriptions or parameter schemas), and once `tool_search` finds a tool by keyword or `select:<exact name>`, its full schema enters the tool list and it becomes directly callable. Calling a not-yet-loaded tool from memory is refused, and the refusal hands back the **exact query string** to copy. Servers with only two or three tools save next to nothing (a guidance paragraph is still paid every turn); it pays off with many tools. To fall back to full injection everywhere: set `DSH_MCP_TOOL_SEARCH=off`. Note the "Deferred / Resident" chip on each row shows the **server default** (the group policy; without one it falls back to legacy `defer`, then the mode). Clicking it changes only that layer; per-tool overrides live on the Tools page and the chip shows "N overridden" next to it.
-
-**How do I defer a single server?** Every row carries a chip: "Resident" / "Deferred" is that server's **default** loading, and **clicking it writes the group policy** (not legacy `defer`). If "N overridden" appears next to it, the Tools page has set exceptions for that many tools; those do not follow the server default. "Defer all" above the list changes the same group default for every server in the current scope.
-
-**Where do I tune the limits?** Panel → Tools → **"Search settings" at the top of the page**: `maxResults` (results per search, default 10) and `maxDiscovered` (discovered-tool limit, default 20). There is also a "Catalog limit" switch (`maxCatalogChars`) that is **off by default** — off lists every tool in the catalog; turn it on only with very many tools and a need to trim context (it prefills 12500, a suggested starting point only). Saving writes them into `config.toolSearch` of the profile patch and takes effect **in the current session immediately** (no restart); values equal to the defaults are not written, so a future default change reaches you. You can also edit that config block by hand — then it applies after restarting `dsh web`. ⚠️ A misspelled key makes the plugin **fail to load and reports the exact path** (it is not silently ignored); fix it and restart.
-
-**How do I use the Slim pane?** A fresh install starts off. “Observe only” estimates savings with every built-in capability without changing what the model sees; “Turn on slimming” automatically processes output and manages necessary originals — there are no rules to configure or select. Upgrades retain the chosen mode without opening the panel. If an old Active profile explicitly disabled original read-back, the upgraded instance appears as “Observe only”; only an explicit click on “Turn on slimming” authorizes automatic local plaintext storage, and restarts or unrelated saves never make that change for you. The page shows just mode, actual/estimated savings, a 14-day trend and original read-back. Off stops future processing and statistics immediately; kept originals can be cleared from the card. Before downgrading, handle the cache as described in [How output Slim works and its limits](docs/output-compactor-design.md).
-
-**How do I tell "mount failed", "connection failed" and "scope isolation failed" apart?** Three different things: **mount failed** = it never attached during session mount; **connection failed** = `mcp-client` cannot connect or ran out of retries; **scope isolation failed** = the connection is fine but its tools are not in the shared scope layer. The detail pane gives the specific reason; see [Design & limits](docs/design.md#连接状态语义).
-
-**Will it touch my other configuration?** No. Global edits only touch the entries declared by `@deepseek-ai/dsh-mcp-client` and managed by this plugin, preserving other plugin entries, comments and `!!js` expressions. Uninstalling leaves your existing MCP entries and project `.dsh/mcp.json` alone.
+In a DSH Web session with 11 call-log records, the collapsed panel drops from **413 to 237 DOM nodes**, folded detail bodies from **11 to 0**, and idle polling backs off from **1 to 3 seconds**. The idle delta response falls from **326 to 199 characters**.
 
 ## Compatibility
 
-| Item | Version 2.6.0 support and verification scope |
+| Item | Supported and verified scope |
 |---|---|
-| DeepSeek Harness | Installation admission is `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`; the release matrix verifies `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2`, with development baseline `0.4.0-rc.1` (Cordis 4.3.0 / Loader·Include 1.3.0) and `0.3.0-rc.5` (Cordis 4.2.1 / Loader·Include 1.2.1). The range excludes `0.3.0-rc.4` and 0.4 alpha/beta; `0.4.0-rc.3`, stable releases and later versions are not blocked by the version gate when host capabilities remain compatible (DSH evaluates `engines.dsh` with `includePrerelease`). |
-| Cordis / loader | `@deepseek-ai/cordis` `>=4.2.1`, `@deepseek-ai/cordis-plugin-loader` `>=1.2.1` |
-| Node.js | the runtime DSH ships with / supports |
-| Platform | Windows, Linux and macOS; the CLI flow uses real Git, ripgrep, grep and PowerShell/Bash, and verifies the DSH `0.4.0-rc.1` native shell entry |
+| DeepSeek Harness | Admission `>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`; the release matrix verifies `0.3.0-rc.5`, `0.4.0-rc.1` and `0.4.0-rc.2`. The current development baseline is `0.4.0-rc.1`. |
+| Cordis / Loader | `@deepseek-ai/cordis` `>=4.2.1`; `@deepseek-ai/cordis-plugin-loader` `>=1.2.1` |
+| Node.js | The runtime supplied or explicitly supported by DSH |
+| Platforms | Windows, Linux and macOS; the three-platform CLI and real-shell checks use the same release artifact |
 
-One package name, one version, one artifact: `engines.dsh` and every DSH peer use **`>=0.3.0-rc.5 <0.4.0-0 || >=0.4.0-rc.1`**, so later versions are no longer declared incompatible up front. The CI host matrix lists the three verified legs (`0.3.0-rc.5`, `0.4.0-rc.1`, `0.4.0-rc.2`); each loads the same candidate tgz in an isolated install tree with that host's declared Cordis / Loader / Include set and runs the full suite. The three-platform CLI flow verifies the same tgz as well. Stable releases publish to `latest`; prereleases containing `-` publish to `next`.
+`engines.dsh` and the DSH peers share the same admission range. Later versions are not declared incompatible in advance; runtime capability checks and weekly drift tests keep validating them. Known-incompatible older versions remain available on npm.
 
 ## Development
 
 ```sh
-npm test        # full suite, including host-level integration tests (real cordis / dsh-tools / dsh-scope / dsh-mcp-client + a real stdio MCP child process)
-dsh web         # start the Web app for hands-on verification
+npm test        # Full suite, including real Cordis / Host / MCP integration and stdio child processes
+dsh web         # Start Web for real interaction checks
+
+npm run client:write      # Build lib/client.js from lib/client/*.js
+npm run contract:write    # Generate contract artifacts from lib/rpc-contract.js
+npm run client:check      # Check client artifacts
+npm run contract:check    # Check the RPC contract
 ```
+
+Do not edit `lib/client.js` or `lib/typert.js` directly; edit their sources and regenerate. See [tools.md](tools.md) for generated-artifact boundaries.
 
 ## Documentation
 
-- [Install & upgrade](docs/installation.en.md) — three install flavours, release flow, troubleshooting
-- [Skills](docs/skills.en.md) — scopes and shadowing, enable/disable, invocation policy, the skill market
-- [JSON import](docs/json-import.en.md) — field mapping and limits
-- [Project MCP lifecycle](docs/project-mcp-lifecycle.en.md) — mounting, the shared connection, scope alignment
-- [Design & limits](docs/design.en.md) — shared connection model, connection-state semantics, known limits, dependency details
-- [DeepSeek Harness plugin publishing guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md)
+- [Install & upgrade](docs/installation.en.md) · [中文](docs/installation.md)
+- [Skill management](docs/skills.en.md) · [中文](docs/skills.md)
+- [JSON import](docs/json-import.en.md) · [中文](docs/json-import.md)
+- [Project MCP lifecycle](docs/project-mcp-lifecycle.en.md) · [中文](docs/project-mcp-lifecycle.md)
+- [Design & limits](docs/design.en.md) · [中文](docs/design.md)
+- [Output Slim design](docs/output-compactor-design.md)
+- [ToolSearch design](docs/mcp-tool-search-design.md)
 
-## Friend link
+## Known limits
 
-<p align="center">
-  <a href="https://linux.do/" title="LINUX DO"><img src="docs/images/linux-do-logo.svg" alt="LINUX DO" width="44" height="44"></a><br>
-  <a href="https://linux.do/">LINUX DO</a>
-</p>
+- Native `read`, unrecognised reader wrappers, explicit Git formats and environment overrides stay raw. Output Slim does not change commands, permissions, approvals or the sandbox.
+- When an adapter omits cache reads/writes, only known token buckets are shown; missing values are never treated as zero. Historical requests without complete start/end times keep first-text, first-token and total time unknown.
+- Original read-back needs a valid local sidecar. Older lossy filters without a sidecar cannot be restored. Sidecars are local plaintext and can be cleared on the Slim page.
+- Call log reads only live sessions in the current Cordis root. It does not restore ended sessions or reuse data across sessions.
 
 ## License
 
-MIT
+[MIT](LICENSE)
